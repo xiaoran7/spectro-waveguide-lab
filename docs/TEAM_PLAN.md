@@ -6,7 +6,7 @@
 
 | 目录 | 成员 | 技术栈 | 当前进展 / 亮点备注 |
 | :--- | :--- | :--- | :--- |
-| `entries/v1/` | | | |
+| `entries/v1/` | Tanner | Vite + React 19 + TS + Canvas + Vitest | 已完成首版全功能赛马原型（课题四全部指标 + AR 衍射光波导拓展 + 单文件离线包） |
 | `entries/v2/` | | | |
 | `entries/v3/` | | | |
 | `entries/v4/` | | | |

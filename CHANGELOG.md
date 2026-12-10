@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.3.0] - 2026-12-10
+
+### Added
+- Built complete Entry v1 prototype in `entries/v1/` (Tanner):
+  - Pure physics engine (`grating.ts`, `spectrometer.ts`, `identifier.ts`, `validation.ts`, `waveguide.ts`, `wavelengthColor.ts`) and 7-source NIST-curated + analytical reference library (`spectraDb.ts`) plus unknown-class Cd/Li rejection sources.
+  - 5 full interactive lab views: Spectrometer Bench (multi-wavelength, finite-N monochromatic, double-slit), Resolution Lab (4 doublets + L-distance trap comparison), Unknown Spectrum Blind Identifier (single + batch trials + CSV), Analytical Validation & Engineering Optimization (8 theory checks + 4 engineering presets), and AR Diffractive Waveguide Lab (TIR zigzag tracing, RGB FOV windows, rainbow effect, single vs 3-layer architecture).
+  - 12-test Vitest verification suite and `vite-plugin-singlefile` offline HTML build.
+- Logged end-to-end QA findings and fixes (detector window alignment across tabs, 3-layer waveguide visual separation, narrow-viewport table caption layout) in `docs/AI_USAGE_LOG.md`.
+
 ## [0.2.0] - 2026-12-10
 
 ### Changed
