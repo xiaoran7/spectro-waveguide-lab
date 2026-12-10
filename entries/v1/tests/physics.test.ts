@@ -253,4 +253,13 @@ describe("5. Absorption Spectra, Photo Calibration & Defense Predict Drills", ()
     expect(nBlue).toBeGreaterThan(nGreen);
     expect(nGreen).toBeGreaterThan(nRed);
   });
+
+  it("decomposes doublet resolution intensity into exact linear superposition of component1 and component2", () => {
+    const res = analyzeDoubletResolution(589.0, 589.6, STANDARD_CONFIG, 1);
+    expect(res.component1.length).toBe(res.samples.length);
+    expect(res.component2.length).toBe(res.samples.length);
+    for (let i = 0; i < res.samples.length; i++) {
+      expect(res.component1[i] + res.component2[i]).toBeCloseTo(res.samples[i].intensity, 8);
+    }
+  });
 });

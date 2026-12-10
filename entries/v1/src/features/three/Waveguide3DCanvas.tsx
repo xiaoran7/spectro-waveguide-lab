@@ -3,92 +3,215 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { WaveguideChannelSpec } from "../../data/opticalCatalog";
 import { wavelengthToRgb } from "../../physics/wavelengthColor";
-import { computeWaveguideCoupling } from "../../physics/waveguide";
+import {
+  computeWaveguideCoupling,
+  type EyeBoxHudMetrics,
+  type WaveguideLightPreset
+} from "../../physics/waveguide";
 import type { WaveguideConfig } from "../../physics/types";
+import {
+  clearThreeGroup,
+  createDetailedIrisTexture,
+  createHolographicGratingTexture,
+  createStudioRenderer,
+  createVolumetricBeam,
+  type StudioRendererBundle
+} from "./threeStudio";
 
 interface Waveguide3DCanvasProps {
   wgConfig: WaveguideConfig;
   channels: WaveguideChannelSpec[];
   enableDispersion: boolean;
   motionEnabled: boolean;
+  hudMetrics: EyeBoxHudMetrics;
+  lightPreset: WaveguideLightPreset;
 }
 
 type WgCamPreset = "glasses" | "section" | "incoupler" | "eye";
 
-const WG_CAMERAS: Record<WgCamPreset, { pos: [number, number, number]; target: [number, number, number]; label: string }> = {
-  glasses: { pos: [2.4, 2.2, 7.6], target: [0, 0.1, 0], label: "眼镜 3D 全景" },
-  section: { pos: [0.0, 6.8, 1.4], target: [0, 0.0, 0], label: "俯视全内反射" },
-  incoupler: { pos: [-4.4, 1.5, 3.8], target: [-2.6, 0.1, 0], label: "耦入光栅特写" },
-  eye: { pos: [1.6, 1.0, -5.6], target: [0.8, 0.0, 0.2], label: "人眼眼盒视角" }
+const WG_CAMERAS: Record<
+  WgCamPreset,
+  { pos: [number, number, number]; target: [number, number, number]; label: string }
+> = {
+  glasses: { pos: [6.2, 3.0, 6.6], target: [1.0, 0.0, 0.2], label: "AR 眼镜全景" },
+  section: { pos: [1.8, 9.2, 2.2], target: [1.8, 0.0, 0.1], label: "俯视全内反射" },
+  incoupler: { pos: [5.4, 1.5, 3.6], target: [3.4, 0.05, 0.1], label: "微光机与耦入特写" },
+  eye: { pos: [1.6, 0.8, -5.8], target: [1.6, 0.0, 1.8], label: "人眼看虚像视角" }
 };
 
-function createSrgPatchTexture(): THREE.CanvasTexture {
-  const c = document.createElement("canvas");
-  c.width = 128;
-  c.height = 128;
-  const ctx = c.getContext("2d")!;
-  const grad = ctx.createLinearGradient(0, 0, 128, 128);
-  grad.addColorStop(0, "rgba(129, 140, 248, 0.35)");
-  grad.addColorStop(0.5, "rgba(56, 189, 248, 0.32)");
-  grad.addColorStop(1, "rgba(52, 211, 153, 0.35)");
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 128, 128);
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.5)";
-  ctx.lineWidth = 1;
-  for (let x = 2; x < 128; x += 5) {
-    ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, 128);
-    ctx.stroke();
-  }
-  return new THREE.CanvasTexture(c);
+/** Builds an ergonomic rounded-rectangle AR eyeglass lens silhouette path. */
+function makeLensContour(cx: number, cy: number, halfW: number, halfH: number, r = 0.36): THREE.Path {
+  const p = new THREE.Path();
+  p.moveTo(cx - halfW + r, cy + halfH);
+  p.lineTo(cx + halfW - r, cy + halfH);
+  p.quadraticCurveTo(cx + halfW, cy + halfH, cx + halfW, cy + halfH - r);
+  p.lineTo(cx + halfW - 0.08, cy - halfH + r * 1.3);
+  p.quadraticCurveTo(cx + halfW - 0.14, cy - halfH, cx + halfW - r * 1.4, cy - halfH);
+  p.lineTo(cx - halfW + r * 1.4, cy - halfH);
+  p.quadraticCurveTo(cx - halfW + 0.14, cy - halfH, cx - halfW + 0.08, cy - halfH + r * 1.3);
+  p.lineTo(cx - halfW, cy + halfH - r);
+  p.quadraticCurveTo(cx - halfW, cy + halfH, cx - halfW + r, cy + halfH);
+  return p;
 }
 
-function makeTube(
-  from: THREE.Vector3,
-  to: THREE.Vector3,
-  radius: number,
-  color: THREE.Color,
-  opacity: number
-): THREE.Mesh {
-  const dir = new THREE.Vector3().subVectors(to, from);
-  const len = Math.max(0.001, dir.length());
-  const geo = new THREE.CylinderGeometry(radius, radius, len, 10, 1, true);
-  const mat = new THREE.MeshBasicMaterial({
-    color,
-    transparent: true,
-    opacity,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false
+/** Extrudes an ergonomic full dual-lens AR smart-glasses front frame with smooth beveled edges. */
+function createGlassesFrameGeometry(): THREE.ExtrudeGeometry {
+  const outer = new THREE.Shape();
+  outer.moveTo(-4.35, 1.24);
+  outer.quadraticCurveTo(-2.3, 1.36, -0.55, 1.12);
+  outer.quadraticCurveTo(0, 1.0, 0.55, 1.12);
+  outer.quadraticCurveTo(2.3, 1.36, 4.35, 1.24);
+  outer.quadraticCurveTo(4.62, 1.2, 4.58, 0.82);
+  outer.lineTo(4.32, -0.82);
+  outer.quadraticCurveTo(4.15, -1.26, 3.5, -1.28);
+  outer.lineTo(1.22, -1.24);
+  outer.quadraticCurveTo(0.68, -1.2, 0.52, -0.54);
+  outer.quadraticCurveTo(0.32, 0.42, 0, 0.44);
+  outer.quadraticCurveTo(-0.32, 0.42, -0.52, -0.54);
+  outer.quadraticCurveTo(-0.68, -1.2, -1.22, -1.24);
+  outer.lineTo(-3.5, -1.28);
+  outer.quadraticCurveTo(-4.15, -1.26, -4.32, -0.82);
+  outer.lineTo(-4.58, 0.82);
+  outer.quadraticCurveTo(-4.62, 1.2, -4.35, 1.24);
+
+  // Left & Right lens apertures
+  outer.holes.push(makeLensContour(-2.48, 0.02, 1.72, 1.02, 0.36));
+  outer.holes.push(makeLensContour(2.48, 0.02, 1.72, 1.02, 0.36));
+
+  const geo = new THREE.ExtrudeGeometry(outer, {
+    depth: 0.24,
+    bevelEnabled: true,
+    bevelThickness: 0.055,
+    bevelSize: 0.045,
+    bevelSegments: 4,
+    curveSegments: 24
   });
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.position.copy(from).addScaledVector(dir, 0.5);
-  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
-  return mesh;
+  geo.translate(0, 0, -0.12);
+  return geo;
+}
+
+/** Paints the live physics-driven Eye-Box AR HUD directly onto a 3D floating hologram texture. */
+function paintFloatingHudTexture(
+  canvas: HTMLCanvasElement,
+  metrics: EyeBoxHudMetrics,
+  multiLayerMode: boolean,
+  lightPreset: WaveguideLightPreset
+): void {
+  const ctx = canvas.getContext("2d")!;
+  const w = canvas.width;
+  const h = canvas.height;
+  ctx.clearRect(0, 0, w, h);
+
+  // Subtle holographic border frame
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.16)";
+  ctx.lineWidth = 2;
+  ctx.strokeRect(4, 4, w - 8, h - 8);
+
+  const degToPx = (w - 40) / 80;
+  const drawChannel = (color: string, dxPx: number, blurPx: number) => {
+    ctx.save();
+    ctx.translate(dxPx, 0);
+    if (blurPx > 0.4 && "filter" in ctx) {
+      ctx.filter = `blur(${Math.min(6, blurPx).toFixed(2)}px)`;
+    }
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = 3;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+
+    const cx = w / 2;
+    const cy = h / 2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 46, -Math.PI * 0.78, Math.PI * 0.78);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(cx, cy + 22);
+    ctx.lineTo(cx, cy - 12);
+    ctx.lineTo(cx + 18, cy - 12);
+    ctx.moveTo(cx + 9, cy - 21);
+    ctx.lineTo(cx + 19, cy - 12);
+    ctx.lineTo(cx + 9, cy - 3);
+    ctx.stroke();
+
+    ctx.strokeRect(cx - 215, cy - 42, 134, 72);
+    ctx.font = '600 22px Inter, "HarmonyOS Sans SC", sans-serif';
+    ctx.textAlign = "left";
+    ctx.fillText("120 m", cx - 200, cy - 8);
+    ctx.font = '500 14px Inter, "HarmonyOS Sans SC", sans-serif';
+    ctx.fillText("前方右转", cx - 200, cy + 16);
+
+    ctx.strokeRect(cx + 82, cy - 42, 134, 72);
+    ctx.font = '600 22px Inter, "HarmonyOS Sans SC", sans-serif';
+    ctx.fillText("24 km/h", cx + 96, cy - 8);
+    ctx.font = '500 14px Inter, "HarmonyOS Sans SC", sans-serif';
+    ctx.fillText(multiLayerMode ? "三层全彩波导" : "单层波导", cx + 96, cy + 16);
+    ctx.restore();
+  };
+
+  const blurPx = metrics.linewidthBlurDeg * degToPx * 0.24;
+  ctx.save();
+  ctx.globalCompositeOperation = "lighter";
+  const specs: Array<{ vp: [number, number] | null; col: string; dx: number }> = [
+    { vp: metrics.channelViewports.red, col: "rgba(255, 72, 72, 0.94)", dx: metrics.redShiftDeg * degToPx },
+    { vp: metrics.channelViewports.green, col: "rgba(68, 255, 118, 0.94)", dx: 0 },
+    { vp: metrics.channelViewports.blue, col: "rgba(72, 148, 255, 0.94)", dx: metrics.blueShiftDeg * degToPx }
+  ];
+  for (const s of specs) {
+    if (!s.vp) continue;
+    const x0 = 20 + s.vp[0] * (w - 40);
+    const x1 = 20 + s.vp[1] * (w - 40);
+    if (x1 <= x0 + 2) continue;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x0, 10, x1 - x0, h - 20);
+    ctx.clip();
+    drawChannel(s.col, s.dx, blurPx);
+    ctx.restore();
+  }
+  ctx.restore();
+
+  if (metrics.rainbowGlareFactor > 0.16 && lightPreset !== "rgb-laser") {
+    const a = Math.min(0.28, metrics.rainbowGlareFactor * 0.28);
+    const rb = ctx.createLinearGradient(0, 0, w, h);
+    rb.addColorStop(0.15, `rgba(99,102,241,${a})`);
+    rb.addColorStop(0.5, `rgba(34,197,94,${a})`);
+    rb.addColorStop(0.85, `rgba(239,68,68,${a})`);
+    ctx.fillStyle = rb;
+    ctx.fillRect(0, 0, w, h);
+  }
 }
 
 export function Waveguide3DCanvas({
   wgConfig,
   channels,
   enableDispersion,
-  motionEnabled
+  motionEnabled,
+  hudMetrics,
+  lightPreset
 }: Waveguide3DCanvasProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [camPreset, setCamPreset] = useState<WgCamPreset>("glasses");
+  const [explodedView, setExplodedView] = useState<boolean>(false);
+  const [showVirtualHud, setShowVirtualHud] = useState<boolean>(true);
   const [webglError, setWebglError] = useState<string | null>(null);
 
   const motionRef = useRef(motionEnabled);
   motionRef.current = motionEnabled;
 
   const stateRef = useRef<{
+    studio: StudioRendererBundle;
     scene: THREE.Scene;
     camera: THREE.PerspectiveCamera;
     controls: OrbitControls;
-    renderer: THREE.WebGLRenderer;
-    lensGroup: THREE.Group;
+    waveguideGroup: THREE.Group;
     rayGroup: THREE.Group;
     pulseGroup: THREE.Group;
     projectorGroup: THREE.Group;
+    hudGroup: THREE.Group;
+    hudCanvas: HTMLCanvasElement;
+    hudTexture: THREE.CanvasTexture;
     pulses: Array<{ mesh: THREE.Mesh; points: THREE.Vector3[]; offset: number }>;
     srgTex: THREE.CanvasTexture;
   } | null>(null);
@@ -97,141 +220,224 @@ export function Waveguide3DCanvas({
     const container = hostRef.current;
     if (!container) return;
 
-    let renderer: THREE.WebGLRenderer;
+    const canvasH = 440;
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color("#09090c");
+
+    const camera = new THREE.PerspectiveCamera(
+      37,
+      (container.clientWidth || 860) / canvasH,
+      0.1,
+      65
+    );
+    camera.position.set(...WG_CAMERAS.glasses.pos);
+
+    let studio: StudioRendererBundle;
     try {
-      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, preserveDrawingBuffer: true });
+      studio = createStudioRenderer(container, scene, camera, canvasH, 0.28);
     } catch {
       setWebglError("当前浏览器未启用 WebGL，可切换 2D 剖面视图继续使用。");
       return;
     }
 
-    const width = container.clientWidth || 860;
-    const height = 370;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.setSize(width, height);
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.12;
-    container.innerHTML = "";
-    container.appendChild(renderer.domElement);
-
-    const scene = new THREE.Scene();
-    scene.background = new THREE.Color("#0c0c0e");
-
-    const camera = new THREE.PerspectiveCamera(38, width / height, 0.1, 60);
-    camera.position.set(...WG_CAMERAS.glasses.pos);
-
-    const controls = new OrbitControls(camera, renderer.domElement);
+    const controls = new OrbitControls(camera, studio.renderer.domElement);
     controls.target.set(...WG_CAMERAS.glasses.target);
     controls.enableDamping = true;
-    controls.dampingFactor = 0.07;
-    controls.minDistance = 2.8;
-    controls.maxDistance = 16;
+    controls.dampingFactor = 0.065;
+    controls.minDistance = 2.6;
+    controls.maxDistance = 18;
 
-    scene.add(new THREE.AmbientLight("#e4e4e7", 0.65));
-    const key = new THREE.DirectionalLight("#ffffff", 1.25);
-    key.position.set(5, 8, 7);
+    const key = new THREE.DirectionalLight("#ffffff", 0.9);
+    key.position.set(6, 9, 8);
     scene.add(key);
-    const back = new THREE.DirectionalLight("#94a3b8", 0.65);
-    back.position.set(-5, 4, -6);
-    scene.add(back);
+    const rim = new THREE.DirectionalLight("#94a3b8", 0.42);
+    rim.position.set(-7, 5, -7);
+    scene.add(rim);
 
-    // Subtle dark studio ground grid for spatial orientation
-    const grid = new THREE.GridHelper(16, 24, "#27272a", "#18181b");
-    grid.position.y = -1.95;
+    // Subtle dark laboratory stage floor grid
+    const grid = new THREE.GridHelper(18, 28, "#27272a", "#141418");
+    grid.position.y = -2.2;
     scene.add(grid);
 
-    // AR Smart Glasses sleek titanium frame silhouette around the active right waveguide lens
+    // Sleek Titanium-Carbon Ergonomic AR Glasses Frame (matte satin finish to avoid specular edge noise)
     const frameMat = new THREE.MeshStandardMaterial({
-      color: "#27272a",
+      color: "#22242a",
+      metalness: 0.65,
+      roughness: 0.38
+    });
+    const hingeMat = new THREE.MeshStandardMaterial({
+      color: "#94a3b8",
       metalness: 0.82,
-      roughness: 0.25
+      roughness: 0.34
+    });
+    const nosePadMat = new THREE.MeshPhysicalMaterial({
+      color: "#e4e4e7",
+      transparent: true,
+      opacity: 0.45,
+      roughness: 0.2
     });
 
-    // Top rim + temple arm + nose bridge accent
-    const topRim = new THREE.Mesh(new THREE.BoxGeometry(6.9, 0.14, 0.26), frameMat);
-    topRim.position.set(0, 1.32, 0);
-    const botRim = new THREE.Mesh(new THREE.BoxGeometry(6.9, 0.1, 0.22), frameMat);
-    botRim.position.set(0, -1.32, 0);
-    const leftSideRim = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.74, 0.26), frameMat);
-    leftSideRim.position.set(-3.45, 0, 0);
-    const rightSideRim = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.74, 0.26), frameMat);
-    rightSideRim.position.set(3.45, 0, 0);
+    const frontFrame = new THREE.Mesh(createGlassesFrameGeometry(), frameMat);
+    scene.add(frontFrame);
 
-    // Temple arm extending backward toward micro-projector
-    const templeArm = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.34, 4.2), frameMat);
-    templeArm.position.set(-3.55, 0.72, -2.0);
-    scene.add(topRim, botRim, leftSideRim, rightSideRim, templeArm);
+    // Ergonomic left & right curved temple arms + metal hinges
+    const makeTempleArm = (side: -1 | 1) => {
+      const g = new THREE.Group();
+      const hinge = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.24, 0.34), hingeMat);
+      hinge.position.set(side * 4.5, 0.76, -0.18);
 
-    // Micro-LED light engine projector mounted near temple side
-    const projectorGroup = new THREE.Group();
-    projectorGroup.position.set(-2.55, 0, 1.45);
-    const projBody = new THREE.Mesh(
-      new THREE.BoxGeometry(0.62, 0.44, 0.72),
-      new THREE.MeshStandardMaterial({ color: "#3f3f46", metalness: 0.7, roughness: 0.3 })
-    );
-    const projLens = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.16, 0.16, 0.18, 20),
-      new THREE.MeshStandardMaterial({
-        color: "#ffffff",
-        emissive: "#e4e4e7",
-        emissiveIntensity: 1.4
+      // Curved temple path sweeping back and curving down behind ear
+      const curve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(side * 4.52, 0.76, -0.25),
+        new THREE.Vector3(side * 4.62, 0.72, -2.1),
+        new THREE.Vector3(side * 4.52, 0.62, -4.3),
+        new THREE.Vector3(side * 4.38, 0.16, -5.2),
+        new THREE.Vector3(side * 4.25, -0.45, -5.45)
+      ]);
+      const armGeo = new THREE.TubeGeometry(curve, 32, 0.125, 12, false);
+      const arm = new THREE.Mesh(armGeo, frameMat);
+      g.add(hinge, arm);
+      return g;
+    };
+    scene.add(makeTempleArm(-1), makeTempleArm(1));
+
+    // Silicone nose pads
+    for (const side of [-1, 1]) {
+      const pad = new THREE.Mesh(new THREE.SphereGeometry(0.14, 14, 14), nosePadMat);
+      pad.scale.set(0.55, 1.35, 0.7);
+      pad.position.set(side * 0.48, 0.08, -0.26);
+      scene.add(pad);
+    }
+
+    // Left passive clear optical glass lens (x = -2.48)
+    const leftShape = new THREE.Shape(makeLensContour(-2.48, 0.02, 1.68, 0.98, 0.34).getPoints(28));
+    const leftLens = new THREE.Mesh(
+      new THREE.ExtrudeGeometry(leftShape, { depth: 0.08, bevelEnabled: false }),
+      new THREE.MeshPhysicalMaterial({
+        color: "#94a3b8",
+        transparent: true,
+        opacity: 0.12,
+        roughness: 0.08,
+        ior: 1.52,
+        reflectivity: 0.35,
+        clearcoat: 0.35,
+        envMapIntensity: 0.35,
+        depthWrite: false
       })
     );
-    projLens.rotation.x = Math.PI / 2;
-    projLens.position.z = -0.36;
-    projectorGroup.add(projBody, projLens);
+    leftLens.position.z = -0.04;
+    scene.add(leftLens);
+
+    // Compact brushed-titanium Micro-LED Light Engine Projector beside right temple
+    const projectorGroup = new THREE.Group();
+    const projBody = new THREE.Mesh(
+      new THREE.BoxGeometry(0.38, 0.24, 0.46),
+      new THREE.MeshStandardMaterial({ color: "#4b505c", metalness: 0.78, roughness: 0.34 })
+    );
+    const projTrim = new THREE.Mesh(
+      new THREE.BoxGeometry(0.4, 0.06, 0.14),
+      hingeMat
+    );
+    projTrim.position.z = 0.06;
+    const projCollar = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.11, 0.13, 0.18, 24),
+      hingeMat
+    );
+    projCollar.rotation.x = Math.PI / 2;
+    projCollar.position.z = 0.3;
+    const projEmitter = new THREE.Mesh(
+      new THREE.CircleGeometry(0.09, 20),
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 1.6, 1.7) })
+    );
+    projEmitter.position.z = 0.4;
+    projectorGroup.add(projBody, projTrim, projCollar, projEmitter);
     scene.add(projectorGroup);
 
-    // Semi-transparent schematic human eyeball behind the EPE out-coupler (z = -2.2)
+    // High-detail 3D Human Eyeball behind right waveguide EPE center (x = 2.05, z = -2.1)
     const eyeGroup = new THREE.Group();
-    eyeGroup.position.set(1.55, 0, -2.25);
-    const eyeball = new THREE.Mesh(
-      new THREE.SphereGeometry(0.72, 24, 24),
+    eyeGroup.position.set(2.05, 0.02, -2.15);
+    const sclera = new THREE.Mesh(
+      new THREE.SphereGeometry(0.7, 32, 32),
       new THREE.MeshPhysicalMaterial({
-        color: "#e4e4e7",
+        color: "#e2e8f0",
         transparent: true,
-        opacity: 0.22,
-        roughness: 0.15
+        opacity: 0.26,
+        roughness: 0.1,
+        clearcoat: 1
       })
     );
-    const iris = new THREE.Mesh(
-      new THREE.RingGeometry(0.14, 0.3, 24),
-      new THREE.MeshBasicMaterial({ color: "#38bdf8", side: THREE.DoubleSide })
+    const irisTex = createDetailedIrisTexture();
+    const irisDisk = new THREE.Mesh(
+      new THREE.CircleGeometry(0.32, 32),
+      new THREE.MeshBasicMaterial({ map: irisTex, transparent: true, side: THREE.DoubleSide })
     );
-    iris.position.z = 0.71;
-    const pupil = new THREE.Mesh(
-      new THREE.CircleGeometry(0.14, 20),
-      new THREE.MeshBasicMaterial({ color: "#09090b", side: THREE.DoubleSide })
-    );
-    pupil.position.z = 0.72;
-    eyeGroup.add(eyeball, iris, pupil);
+    irisDisk.position.z = 0.695;
+    eyeGroup.add(sclera, irisDisk);
     scene.add(eyeGroup);
 
-    const lensGroup = new THREE.Group();
+    // Floating 3D Virtual AR Hologram Screen in front of right eye (z = +3.1) + FOV frustum lines
+    const hudGroup = new THREE.Group();
+    const hudCanvas = document.createElement("canvas");
+    hudCanvas.width = 512;
+    hudCanvas.height = 220;
+    const hudTexture = new THREE.CanvasTexture(hudCanvas);
+    hudTexture.colorSpace = THREE.SRGBColorSpace;
+
+    const hudPlane = new THREE.Mesh(
+      new THREE.PlaneGeometry(3.2, 1.38),
+      new THREE.MeshBasicMaterial({
+        map: hudTexture,
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      })
+    );
+    hudPlane.position.set(1.75, 0.04, 3.65);
+    hudGroup.add(hudPlane);
+
+    // Subtle 4-corner FOV projection frustum rays from eye through right lens to floating AR screen
+    const eyeOrigin = new THREE.Vector3(2.05, 0.02, -1.46);
+    const corners = [
+      new THREE.Vector3(1.75 - 1.6, 0.04 + 0.69, 3.65),
+      new THREE.Vector3(1.75 + 1.6, 0.04 + 0.69, 3.65),
+      new THREE.Vector3(1.75 + 1.6, 0.04 - 0.69, 3.65),
+      new THREE.Vector3(1.75 - 1.6, 0.04 - 0.69, 3.65)
+    ];
+    const frustumPts: THREE.Vector3[] = [];
+    for (const c of corners) frustumPts.push(eyeOrigin, c);
+    const frustumLines = new THREE.LineSegments(
+      new THREE.BufferGeometry().setFromPoints(frustumPts),
+      new THREE.LineBasicMaterial({ color: "#71717a", transparent: true, opacity: 0.28 })
+    );
+    hudGroup.add(frustumLines);
+    scene.add(hudGroup);
+
+    const waveguideGroup = new THREE.Group();
     const rayGroup = new THREE.Group();
     const pulseGroup = new THREE.Group();
-    scene.add(lensGroup, rayGroup, pulseGroup);
+    scene.add(waveguideGroup, rayGroup, pulseGroup);
 
-    const srgTex = createSrgPatchTexture();
+    const srgTex = createHolographicGratingTexture();
 
     stateRef.current = {
+      studio,
       scene,
       camera,
       controls,
-      renderer,
-      lensGroup,
+      waveguideGroup,
       rayGroup,
       pulseGroup,
       projectorGroup,
+      hudGroup,
+      hudCanvas,
+      hudTexture,
       pulses: [],
       srgTex
     };
 
     const resizeObserver = new ResizeObserver(() => {
-      const nextW = container.clientWidth || 860;
-      camera.aspect = nextW / height;
-      camera.updateProjectionMatrix();
-      renderer.setSize(nextW, height);
+      studio.resize(container.clientWidth || 860, canvasH);
     });
     resizeObserver.observe(container);
 
@@ -261,7 +467,7 @@ export function Waveguide3DCanvas({
         for (const p of st.pulses) p.mesh.visible = false;
       }
 
-      renderer.render(scene, camera);
+      studio.composer.render();
     };
     tick();
 
@@ -269,8 +475,10 @@ export function Waveguide3DCanvas({
       cancelAnimationFrame(rafId);
       resizeObserver.disconnect();
       controls.dispose();
+      irisTex.dispose();
       srgTex.dispose();
-      renderer.dispose();
+      hudTexture.dispose();
+      studio.dispose();
       stateRef.current = null;
     };
   }, []);
@@ -284,104 +492,111 @@ export function Waveguide3DCanvas({
     st.controls.update();
   }, [camPreset]);
 
-  // Rebuild 3D waveguide glass slab(s) & internal TIR zigzag rays whenever parameters change
+  // Update floating 3D AR virtual HUD hologram texture
+  useEffect(() => {
+    const st = stateRef.current;
+    if (!st) return;
+    st.hudGroup.visible = showVirtualHud;
+    if (showVirtualHud) {
+      paintFloatingHudTexture(st.hudCanvas, hudMetrics, wgConfig.multiLayerMode, lightPreset);
+      st.hudTexture.needsUpdate = true;
+    }
+  }, [hudMetrics, wgConfig.multiLayerMode, lightPreset, showVirtualHud]);
+
+  // Rebuild right-eye waveguide glass layer(s), exploded spacing, SRG patches, and 3D TIR rays
   useEffect(() => {
     const st = stateRef.current;
     if (!st) return;
 
-    const clearGroup = (g: THREE.Group) => {
-      while (g.children.length > 0) {
-        const obj = g.children[0] as THREE.Mesh;
-        g.remove(obj);
-        obj.geometry?.dispose();
-        if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose());
-        else obj.material?.dispose();
-      }
-    };
-    clearGroup(st.lensGroup);
-    clearGroup(st.rayGroup);
-    clearGroup(st.pulseGroup);
+    clearThreeGroup(st.waveguideGroup);
+    clearThreeGroup(st.rayGroup);
+    clearThreeGroup(st.pulseGroup);
     st.pulses = [];
 
-    // Visual 3D thickness scaled cleanly so internal zigzag reflections are unmistakably clear
-    const totalSlabDepth = 0.42 + wgConfig.substrateThicknessMm * 0.48;
-    const lensWidth = 6.72;
-    const lensHeight = 2.48;
+    const rightShape = new THREE.Shape(makeLensContour(2.48, 0.02, 1.68, 0.98, 0.34).getPoints(28));
+    const totalDepth = 0.28 + wgConfig.substrateThicknessMm * 0.34;
+    const explodeGap = wgConfig.multiLayerMode && explodedView ? 0.52 : 0.035;
 
-    const glassMatBase = new THREE.MeshPhysicalMaterial({
-      color: "#f4f4f5",
+    const glassMat = new THREE.MeshPhysicalMaterial({
+      color: "#94a3b8",
       transparent: true,
-      opacity: 0.16,
-      roughness: 0.06,
-      metalness: 0.04,
-      clearcoat: 1,
+      opacity: wgConfig.multiLayerMode ? 0.095 : 0.14,
+      roughness: 0.08,
+      metalness: 0.0,
+      ior: wgConfig.substrateRefractiveIndex,
+      reflectivity: 0.35,
+      clearcoat: 0.32,
+      envMapIntensity: 0.32,
       side: THREE.DoubleSide,
       depthWrite: false
     });
 
-    if (wgConfig.multiLayerMode) {
-      // Three distinct stacked glass waveguide plates for B / G / R channels
-      const layerDepth = totalSlabDepth / 3 - 0.03;
-      [-1, 0, 1].forEach((slot) => {
-        const plate = new THREE.Mesh(
-          new THREE.BoxGeometry(lensWidth, lensHeight, layerDepth),
-          glassMatBase.clone()
-        );
-        plate.position.z = slot * (layerDepth + 0.045);
-        st.lensGroup.add(plate);
-        const edges = new THREE.LineSegments(
-          new THREE.EdgesGeometry(new THREE.BoxGeometry(lensWidth, lensHeight, layerDepth)),
-          new THREE.LineBasicMaterial({ color: "rgba(255,255,255,0.22)", transparent: true, opacity: 0.28 })
-        );
-        edges.position.z = plate.position.z;
-        st.lensGroup.add(edges);
+    const layerDepth = wgConfig.multiLayerMode ? Math.max(0.12, totalDepth / 3) : totalDepth;
+    const layerCenters = wgConfig.multiLayerMode
+      ? [-(layerDepth + explodeGap), 0, layerDepth + explodeGap]
+      : [0];
+
+    layerCenters.forEach((zc, lIdx) => {
+      const geo = new THREE.ExtrudeGeometry(rightShape, {
+        depth: layerDepth,
+        bevelEnabled: false
       });
-    } else {
-      const slab = new THREE.Mesh(
-        new THREE.BoxGeometry(lensWidth, lensHeight, totalSlabDepth),
-        glassMatBase
-      );
-      st.lensGroup.add(slab);
+      geo.translate(0, 0, zc - layerDepth / 2);
+      const plate = new THREE.Mesh(geo, glassMat.clone());
+      st.waveguideGroup.add(plate);
+
+      const edgeColor = wgConfig.multiLayerMode
+        ? lIdx === 0
+          ? "#60a5fa"
+          : lIdx === 1
+            ? "#4ade80"
+            : "#f87171"
+        : "#e4e4e7";
       const edges = new THREE.LineSegments(
-        new THREE.EdgesGeometry(new THREE.BoxGeometry(lensWidth, lensHeight, totalSlabDepth)),
-        new THREE.LineBasicMaterial({ color: "#e4e4e7", transparent: true, opacity: 0.32 })
+        new THREE.EdgesGeometry(geo, 22),
+        new THREE.LineBasicMaterial({
+          color: edgeColor,
+          transparent: true,
+          opacity: wgConfig.multiLayerMode ? 0.78 : 0.45
+        })
       );
-      st.lensGroup.add(edges);
-    }
+      st.waveguideGroup.add(edges);
+    });
 
-    // In-coupler SRG patch (front face, left/temple side) & EPE out-coupler patch (back face, right/eye side)
+    const frontFaceZ = layerCenters[layerCenters.length - 1] + layerDepth / 2;
+    const backFaceZ = layerCenters[0] - layerDepth / 2;
+
+    // Holographic SRG in-coupler (right temple side x = 3.72) & central EPE out-coupler (x = 2.05)
     const inPatch = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.92, 1.05),
+      new THREE.PlaneGeometry(0.68, 0.78),
       new THREE.MeshBasicMaterial({ map: st.srgTex, transparent: true, side: THREE.DoubleSide })
     );
-    inPatch.position.set(-2.55, 0, totalSlabDepth / 2 + 0.012);
+    inPatch.position.set(3.72, 0.02, frontFaceZ + 0.012);
     const outPatch = new THREE.Mesh(
-      new THREE.PlaneGeometry(2.15, 1.35),
+      new THREE.PlaneGeometry(1.58, 1.05),
       new THREE.MeshBasicMaterial({ map: st.srgTex, transparent: true, side: THREE.DoubleSide })
     );
-    outPatch.position.set(1.55, 0, -(totalSlabDepth / 2 + 0.012));
-    st.lensGroup.add(inPatch, outPatch);
+    outPatch.position.set(2.05, 0.02, backFaceZ - 0.012);
+    st.waveguideGroup.add(inPatch, outPatch);
 
-    // Orient micro-projector toward in-coupler according to theta_i
-    const inX = -2.55;
-    const frontZ = totalSlabDepth / 2;
+    // Orient right-temple Micro-LED projector toward in-coupler by theta_i
+    const inX = 3.72;
     const incRad = (wgConfig.incidentAngleDeg * Math.PI) / 180;
-    const projDist = 1.6;
+    const projDist = 1.15;
     const projPos = new THREE.Vector3(
-      inX - projDist * Math.sin(incRad),
-      0,
-      frontZ + projDist * Math.cos(incRad)
+      inX + projDist * Math.sin(incRad),
+      0.02,
+      frontFaceZ + projDist * Math.cos(incRad)
     );
     st.projectorGroup.position.copy(projPos);
-    st.projectorGroup.lookAt(inX, 0, frontZ);
+    st.projectorGroup.lookAt(inX, 0.02, frontFaceZ);
 
-    // White incident beam from micro-projector to in-coupler
-    const inPoint = new THREE.Vector3(inX, 0, frontZ);
-    st.rayGroup.add(makeTube(projPos, inPoint, 0.04, new THREE.Color("#fafafa"), 0.82));
+    const inHit = new THREE.Vector3(inX, 0.02, frontFaceZ);
+    st.rayGroup.add(createVolumetricBeam(projPos, inHit, 0.044, new THREE.Color("#ffffff"), 0.95));
 
-    // Trace exact 3D TIR zigzag rays for each RGB channel
-    const propSpanX = 5.05; // maps propagationLengthMm across glass width from inX to out-coupler right edge
-    const outZoneStartX = 0.52;
+    // Propagate RGB rays leftward from right-temple in-coupler (x = 3.72) across right lens to EPE (x = 1.25)
+    const propSpanX = 2.48;
+    const epeMaxX = 2.85;
 
     channels.forEach((ch, chIdx) => {
       const coupling = computeWaveguideCoupling(ch.wavelengthNm, wgConfig, enableDispersion);
@@ -390,57 +605,51 @@ export function Waveguide3DCanvas({
       const rgb = wavelengthToRgb(ch.wavelengthNm, 1);
       const col = new THREE.Color(rgb.r / 255, rgb.g / 255, rgb.b / 255);
 
-      // In 3-layer mode, each channel propagates inside its dedicated glass layer slab along Z;
-      // in single-layer mode, all 3 bounce between frontZ and -frontZ with tiny vertical Y offset for legibility
-      const layerDepth = totalSlabDepth / 3 - 0.03;
-      const layerCenterZ = wgConfig.multiLayerMode ? (chIdx - 1) * (layerDepth + 0.045) : 0;
-      const halfZ = wgConfig.multiLayerMode ? layerDepth / 2 : totalSlabDepth / 2;
-      const rayY = wgConfig.multiLayerMode ? (chIdx - 1) * 0.16 : (chIdx - 1) * 0.12;
+      const zCenter = wgConfig.multiLayerMode ? layerCenters[chIdx] : 0;
+      const halfZ = layerDepth / 2;
+      const rayY = 0.02 + (chIdx - 1) * (explodedView ? 0.14 : 0.11);
 
       const pts3D = coupling.rayPoints.map((pt) => {
-        const x3 = inX + (pt.xMm / wgConfig.propagationLengthMm) * propSpanX;
-        // yMm = 0 -> front surface (+halfZ), yMm = t -> back surface (-halfZ)
+        const x3 = inX - (pt.xMm / wgConfig.propagationLengthMm) * propSpanX;
         const normDepth = pt.yMm / Math.max(0.01, wgConfig.substrateThicknessMm);
-        const z3 = layerCenterZ + halfZ - normDepth * (2 * halfZ);
+        const z3 = zCenter + halfZ - normDepth * (2 * halfZ);
         return new THREE.Vector3(x3, rayY, z3);
       });
 
       for (let i = 0; i < pts3D.length - 1; i++) {
         st.rayGroup.add(
-          makeTube(pts3D[i], pts3D[i + 1], 0.026, col, coupling.trappedByTir ? 0.88 : 0.35)
+          createVolumetricBeam(pts3D[i], pts3D[i + 1], 0.026, col, coupling.trappedByTir ? 1.0 : 0.35)
         );
       }
 
       if (!coupling.trappedByTir) {
-        // Show leaked ray escaping out the back face of glass
         const last = pts3D[pts3D.length - 1];
-        const leakedEnd = last.clone().add(new THREE.Vector3(0.45, 0, -1.2));
-        st.rayGroup.add(makeTube(last, leakedEnd, 0.022, col, 0.3));
+        const leaked = last.clone().add(new THREE.Vector3(-0.35, 0, -1.1));
+        st.rayGroup.add(createVolumetricBeam(last, leaked, 0.022, col, 0.32));
       } else {
-        // Animated photon dot along 3D zigzag trajectory
         const dot = new THREE.Mesh(
-          new THREE.SphereGeometry(0.052, 10, 10),
-          new THREE.MeshBasicMaterial({ color: col })
+          new THREE.SphereGeometry(0.048, 10, 10),
+          new THREE.MeshBasicMaterial({ color: col.clone().multiplyScalar(1.6) })
         );
         st.pulseGroup.add(dot);
         st.pulses.push({ mesh: dot, points: pts3D, offset: chIdx * 0.22 });
 
-        // EPE out-coupled beams shooting backward into the eye pupil
-        const backHits = pts3D.filter((p) => p.x >= outZoneStartX && p.z <= layerCenterZ - halfZ + 0.06);
+        // EPE out-coupled beams shooting back into eyeball pupil at (2.05, 0.02, -1.45)
+        const backHits = pts3D.filter((p) => p.x <= epeMaxX && p.z <= zCenter - halfZ + 0.05);
         const emitters = backHits.length > 0 ? backHits : [pts3D[pts3D.length - 1]];
         emitters.forEach((origin, eIdx) => {
-          const exitEnd = new THREE.Vector3(
-            origin.x + 1.55 * Math.sin(incRad),
-            rayY * 0.4,
-            -(totalSlabDepth / 2 + 1.55 * Math.cos(incRad))
+          const exitTarget = new THREE.Vector3(
+            origin.x - 1.38 * Math.sin(incRad),
+            rayY * 0.45,
+            backFaceZ - 1.38 * Math.cos(incRad)
           );
           st.rayGroup.add(
-            makeTube(origin, exitEnd, 0.024, col, Math.max(0.42, 0.88 - eIdx * 0.16))
+            createVolumetricBeam(origin, exitTarget, 0.024, col, Math.max(0.45, 0.92 - eIdx * 0.14))
           );
         });
       }
     });
-  }, [wgConfig, channels, enableDispersion]);
+  }, [wgConfig, channels, enableDispersion, explodedView]);
 
   if (webglError) {
     return <div className="callout">{webglError}</div>;
@@ -448,46 +657,97 @@ export function Waveguide3DCanvas({
 
   return (
     <div style={{ position: "relative" }}>
-      <div ref={hostRef} style={{ width: "100%", height: 370, cursor: "grab" }} />
+      <div ref={hostRef} style={{ width: "100%", height: 440, cursor: "grab" }} />
       <div
         style={{
           position: "absolute",
           top: 12,
           left: 12,
-          display: "inline-flex",
-          gap: 4,
-          padding: 3,
-          borderRadius: 9,
-          background: "rgba(9, 9, 11, 0.78)",
-          backdropFilter: "blur(8px)",
-          border: "1px solid rgba(255, 255, 255, 0.1)"
+          right: 12,
+          display: "flex",
+          flexWrap: "wrap",
+          justifyContent: "space-between",
+          gap: 8,
+          pointerEvents: "none"
         }}
       >
-        {(Object.keys(WG_CAMERAS) as WgCamPreset[]).map((key) => (
+        <div
+          style={{
+            display: "inline-flex",
+            gap: 3,
+            padding: 3,
+            borderRadius: 9,
+            background: "rgba(9, 9, 11, 0.78)",
+            backdropFilter: "blur(10px)",
+            border: "1px solid rgba(255, 255, 255, 0.12)",
+            pointerEvents: "auto"
+          }}
+        >
+          {(Object.keys(WG_CAMERAS) as WgCamPreset[]).map((key) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setCamPreset(key)}
+              style={{
+                height: 26,
+                padding: "0 10px",
+                borderRadius: 6,
+                border: "none",
+                fontSize: 12,
+                fontWeight: 500,
+                cursor: "pointer",
+                background: camPreset === key ? "#fafafa" : "transparent",
+                color: camPreset === key ? "#09090b" : "#a1a1aa"
+              }}
+            >
+              {WG_CAMERAS[key].label}
+            </button>
+          ))}
+        </div>
+
+        <div style={{ display: "inline-flex", gap: 6, pointerEvents: "auto" }}>
+          {wgConfig.multiLayerMode ? (
+            <button
+              type="button"
+              onClick={() => setExplodedView((v) => !v)}
+              style={{
+                height: 32,
+                padding: "0 11px",
+                borderRadius: 9,
+                border: "1px solid rgba(255, 255, 255, 0.16)",
+                background: explodedView ? "#fafafa" : "rgba(9, 9, 11, 0.78)",
+                color: explodedView ? "#09090b" : "#d4d4d8",
+                fontSize: 12,
+                fontWeight: 600,
+                cursor: "pointer"
+              }}
+            >
+              {explodedView ? "三层爆炸展开：开" : "三层爆炸展开"}
+            </button>
+          ) : null}
           <button
-            key={key}
             type="button"
-            onClick={() => setCamPreset(key)}
+            onClick={() => setShowVirtualHud((v) => !v)}
             style={{
-              height: 26,
-              padding: "0 9px",
-              borderRadius: 6,
-              border: "none",
+              height: 32,
+              padding: "0 11px",
+              borderRadius: 9,
+              border: "1px solid rgba(255, 255, 255, 0.16)",
+              background: showVirtualHud ? "rgba(250, 250, 250, 0.92)" : "rgba(9, 9, 11, 0.78)",
+              color: showVirtualHud ? "#09090b" : "#d4d4d8",
               fontSize: 12,
               fontWeight: 500,
-              cursor: "pointer",
-              background: camPreset === key ? "#fafafa" : "transparent",
-              color: camPreset === key ? "#09090b" : "#a1a1aa"
+              cursor: "pointer"
             }}
           >
-            {WG_CAMERAS[key].label}
+            {showVirtualHud ? "空间虚像屏：开" : "空间虚像屏：关"}
           </button>
-        ))}
+        </div>
       </div>
       <div className="viewport-footer">
-        <span>3D AR 镜片可自由旋转缩放 · 切换「三层分色」可观察三片独立玻璃波导层</span>
+        <span>3D AR 智能眼镜 · 支持 360° 观察波导内部全内反射与眼前悬浮全息 AR 虚像</span>
         <span>
-          Cauchy 色散：<strong>{enableDispersion ? "已开启" : "关闭"}</strong> · θᵢ ={" "}
+          Cauchy 色散：<strong>{enableDispersion ? "开" : "关"}</strong> · θᵢ ={" "}
           <strong>{wgConfig.incidentAngleDeg}°</strong>
         </span>
       </div>

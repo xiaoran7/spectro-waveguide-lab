@@ -9,6 +9,7 @@ import {
   runAnalyticalValidationSuite
 } from "../../physics/validation";
 import type { SpectrometerConfig, WaveguideConfig } from "../../physics/types";
+import { EngineeringRadarChart } from "./EngineeringRadarChart";
 
 interface OptimizationViewProps {
   config: SpectrometerConfig;
@@ -208,6 +209,8 @@ export function OptimizationView({ config, wgConfig, onApplyPreset }: Optimizati
             />
           </div>
         </div>
+
+        <EngineeringRadarChart rows={comparisonRows} />
 
         <div
           tabIndex={0}

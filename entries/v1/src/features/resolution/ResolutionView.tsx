@@ -22,6 +22,7 @@ export function ResolutionView({ config, onConfigChange }: ResolutionViewProps) 
   const [doubletId, setDoubletId] = useState<string>("sodium-d");
   const [order, setOrder] = useState<number>(1);
   const [draggingPhase, setDraggingPhase] = useState(false);
+  const [phaseHover, setPhaseHover] = useState<{ g: number; slit: number } | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const phaseCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -53,7 +54,7 @@ export function ResolutionView({ config, onConfigChange }: ResolutionViewProps) 
 
     const dpr = window.devicePixelRatio || 1;
     const cssW = 860;
-    const cssH = 285;
+    const cssH = 314;
     canvas.width = cssW * dpr;
     canvas.height = cssH * dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -61,36 +62,39 @@ export function ResolutionView({ config, onConfigChange }: ResolutionViewProps) 
     ctx.fillStyle = "#0c0c0e";
     ctx.fillRect(0, 0, cssW, cssH);
 
-    const padL = 54;
+    const padL = 58;
     const padR = 24;
     const stripTop = 18;
     const stripH = 48;
-    const plotTop = 88;
-    const plotH = 158;
+    const plotTop = 94;
+    const plotH = 166;
+    const baselineY = plotTop + plotH;
     const plotW = cssW - padL - padR;
 
     const samples = analysis.samples;
     if (samples.length < 2) return;
 
-    ctx.fillStyle = "#050507";
+    ctx.fillStyle = "#040406";
     ctx.fillRect(padL, stripTop, plotW, stripH);
     const midWl = (preset.lambda1Nm + preset.lambda2Nm) / 2;
 
     for (let i = 0; i < samples.length; i++) {
       const s = samples[i];
       const x = padL + (i / (samples.length - 1)) * plotW;
-      const w = Math.max(1.4, plotW / samples.length + 0.6);
+      const w = Math.max(1.5, plotW / samples.length + 0.6);
       const { r, g, b } = wavelengthToRgb(midWl, Math.min(1, s.intensity));
       ctx.fillStyle = `rgb(${r},${g},${b})`;
       ctx.fillRect(x, stripTop + 2, w, stripH - 4);
     }
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.16)";
+    ctx.lineWidth = 1;
     ctx.strokeRect(padL, stripTop, plotW, stripH);
 
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.07)";
-    ctx.lineWidth = 1;
+    // Grid & Y ticks
     for (let g = 0; g <= 4; g++) {
       const y = plotTop + (plotH * g) / 4;
+      ctx.strokeStyle = g === 4 ? "rgba(255, 255, 255, 0.18)" : "rgba(255, 255, 255, 0.065)";
+      ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(padL, y);
       ctx.lineTo(padL + plotW, y);
@@ -101,44 +105,188 @@ export function ResolutionView({ config, onConfigChange }: ResolutionViewProps) 
       ctx.fillText((1 - g * 0.25).toFixed(2), padL - 8, y + 4);
     }
 
+    ctx.save();
+    ctx.translate(15, plotTop + plotH / 2);
+    ctx.rotate(-Math.PI / 2);
+    ctx.fillStyle = "#71717a";
+    ctx.font = '500 11px Inter, "HarmonyOS Sans SC", sans-serif';
+    ctx.textAlign = "center";
+    ctx.fillText("相对光强 I / I₀", 0, 0);
+    ctx.restore();
+
+    // Rayleigh 0.81 reference line
     const rayleighY = plotTop + plotH * (1 - 0.81);
-    ctx.strokeStyle = "rgba(52, 211, 153, 0.42)";
+    ctx.strokeStyle = "rgba(52, 211, 153, 0.45)";
     ctx.setLineDash([4, 4]);
     ctx.beginPath();
     ctx.moveTo(padL, rayleighY);
     ctx.lineTo(padL + plotW, rayleighY);
     ctx.stroke();
     ctx.setLineDash([]);
-    ctx.fillStyle = "rgba(52, 211, 153, 0.82)";
-    ctx.font = "500 10.5px Inter, sans-serif";
+    ctx.fillStyle = "rgba(52, 211, 153, 0.88)";
+    ctx.font = '500 10.5px Inter, "HarmonyOS Sans SC", sans-serif';
     ctx.textAlign = "right";
     ctx.fillText("瑞利判据波谷线 (0.81)", padL + plotW - 6, rayleighY - 5);
 
+    // Individual physically broadened component curves (lambda1 & lambda2) as dashed overlays
+    const drawComponentCurve = (vals: number[], stroke: string, fill: string) => {
+      if (vals.length !== samples.length) return;
+      ctx.beginPath();
+      for (let i = 0; i < vals.length; i++) {
+        const x = padL + (i / (vals.length - 1)) * plotW;
+        const y = baselineY - Math.min(1, Math.max(0, vals[i])) * plotH;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([5, 4]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.lineTo(padL + plotW, baselineY);
+      ctx.lineTo(padL, baselineY);
+      ctx.closePath();
+      ctx.fillStyle = fill;
+      ctx.fill();
+    };
+
+    drawComponentCurve(analysis.component1, "rgba(56, 189, 248, 0.82)", "rgba(56, 189, 248, 0.08)");
+    drawComponentCurve(analysis.component2, "rgba(251, 146, 60, 0.85)", "rgba(251, 146, 60, 0.08)");
+
+    // Solid summed waveform + vertical spectral gradient fill
     const strokeCol = wavelengthToCss(midWl);
+    const { r: sr, g: sg, b: sb } = wavelengthToRgb(midWl, 1);
+    const sumGrad = ctx.createLinearGradient(0, plotTop, 0, baselineY);
+    sumGrad.addColorStop(0, `rgba(${sr},${sg},${sb},0.34)`);
+    sumGrad.addColorStop(1, `rgba(${sr},${sg},${sb},0.02)`);
+
     ctx.beginPath();
     for (let i = 0; i < samples.length; i++) {
       const x = padL + (i / (samples.length - 1)) * plotW;
-      const y = plotTop + plotH - Math.min(1, samples[i].intensity) * plotH;
+      const y = baselineY - Math.min(1, samples[i].intensity) * plotH;
       if (i === 0) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
     }
     ctx.strokeStyle = strokeCol;
-    ctx.lineWidth = 2.3;
+    ctx.lineWidth = 2.4;
     ctx.stroke();
 
-    ctx.lineTo(padL + plotW, plotTop + plotH);
-    ctx.lineTo(padL, plotTop + plotH);
+    ctx.lineTo(padL + plotW, baselineY);
+    ctx.lineTo(padL, baselineY);
     ctx.closePath();
-    ctx.fillStyle = strokeCol.replace("rgb(", "rgba(").replace(")", ", 0.14)");
+    ctx.fillStyle = sumGrad;
     ctx.fill();
 
-    if (samples.length <= 140) {
+    // Mark exact positions of lambda1, lambda2 and valley dip contrast callout
+    const minPos = samples[0].positionMm;
+    const maxPos = samples[samples.length - 1].positionMm;
+    const posSpan = Math.max(1e-6, maxPos - minPos);
+    const posToX = (mm: number) => padL + ((mm - minPos) / posSpan) * plotW;
+
+    if (analysis.line1PositionMm !== null && analysis.line2PositionMm !== null) {
+      const x1 = posToX(analysis.line1PositionMm);
+      const x2 = posToX(analysis.line2PositionMm);
+      ctx.font = '500 10.5px Inter, "HarmonyOS Sans SC", sans-serif';
+      for (const [lx, col, label, align] of [
+        [x1, "rgba(56, 189, 248, 0.92)", `λ₁ ${analysis.lambda1Nm} nm`, "right"],
+        [x2, "rgba(251, 146, 60, 0.95)", `λ₂ ${analysis.lambda2Nm} nm`, "left"]
+      ] as const) {
+        if (lx >= padL && lx <= padL + plotW) {
+          ctx.strokeStyle = col;
+          ctx.setLineDash([2, 3]);
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(lx, plotTop + 4);
+          ctx.lineTo(lx, baselineY);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          const tw = ctx.measureText(label).width + 10;
+          const tx = align === "right" ? lx - tw - 6 : lx + 6;
+          const clampedTx = Math.max(padL + 2, Math.min(padL + plotW - tw - 2, tx));
+          const ty = plotTop + 4;
+          ctx.fillStyle = "rgba(12, 12, 16, 0.88)";
+          ctx.fillRect(clampedTx, ty, tw, 16);
+          ctx.strokeStyle = col;
+          ctx.lineWidth = 0.9;
+          ctx.strokeRect(clampedTx, ty, tw, 16);
+          ctx.fillStyle = col;
+          ctx.textAlign = "center";
+          ctx.fillText(label, clampedTx + tw / 2, ty + 11.5);
+        }
+      }
+
+      // Draw double-headed dip contrast callout right in the valley
+      const midX = (x1 + x2) / 2;
+      if (analysis.dipContrast > 0.025 && midX > padL + 10 && midX < padL + plotW - 10) {
+        const midIdx = Math.max(
+          0,
+          Math.min(samples.length - 1, Math.round(((midX - padL) / plotW) * (samples.length - 1)))
+        );
+        const valleyI = samples[midIdx].intensity;
+        const yPeak = baselineY - plotH;
+        const yValley = baselineY - Math.min(1, valleyI) * plotH;
+        if (yValley - yPeak > 10) {
+          ctx.strokeStyle = "#fafafa";
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.moveTo(midX, yPeak + 2);
+          ctx.lineTo(midX, yValley - 2);
+          ctx.stroke();
+
+          ctx.fillStyle = "#fafafa";
+          ctx.beginPath();
+          ctx.arc(midX, yValley, 3.2, 0, Math.PI * 2);
+          ctx.fill();
+
+          const badgeText = `波谷下陷 ${(analysis.dipContrast * 100).toFixed(1)}%`;
+          ctx.font = '600 10.5px Inter, "HarmonyOS Sans SC", sans-serif';
+          const bw = ctx.measureText(badgeText).width + 12;
+          const bx = Math.max(padL + 6, Math.min(padL + plotW - bw - 6, midX - bw / 2));
+          const by = Math.min(baselineY - 24, yValley + 7);
+          ctx.fillStyle = "rgba(15, 15, 19, 0.9)";
+          ctx.fillRect(bx, by, bw, 18);
+          ctx.strokeStyle = "rgba(255, 255, 255, 0.22)";
+          ctx.strokeRect(bx, by, bw, 18);
+          ctx.fillStyle = "#fafafa";
+          ctx.textAlign = "center";
+          ctx.fillText(badgeText, bx + bw / 2, by + 12.5);
+        }
+      }
+    }
+
+    // Inline legend in top-left of chart
+    const legendY = plotTop - 10;
+    ctx.font = '500 10.5px Inter, "HarmonyOS Sans SC", sans-serif';
+    ctx.textAlign = "left";
+    const items = [
+      { col: strokeCol, dash: false, label: "叠加总光强" },
+      { col: "#38bdf8", dash: true, label: "λ₁ 独立展宽" },
+      { col: "#fb923c", dash: true, label: "λ₂ 独立展宽" }
+    ];
+    let lxCursor = padL;
+    for (const item of items) {
+      ctx.strokeStyle = item.col;
+      ctx.lineWidth = 2;
+      ctx.setLineDash(item.dash ? [4, 3] : []);
+      ctx.beginPath();
+      ctx.moveTo(lxCursor, legendY - 3);
+      ctx.lineTo(lxCursor + 18, legendY - 3);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = "#d4d4d8";
+      ctx.fillText(item.label, lxCursor + 23, legendY);
+      lxCursor += 23 + ctx.measureText(item.label).width + 18;
+    }
+
+    if (samples.length <= 120) {
       ctx.fillStyle = "#fafafa";
       for (let i = 0; i < samples.length; i++) {
         const x = padL + (i / (samples.length - 1)) * plotW;
-        const y = plotTop + plotH - Math.min(1, samples[i].intensity) * plotH;
+        const y = baselineY - Math.min(1, samples[i].intensity) * plotH;
         ctx.beginPath();
-        ctx.arc(x, y, 2.2, 0, Math.PI * 2);
+        ctx.arc(x, y, 2.0, 0, Math.PI * 2);
         ctx.fill();
       }
     }
@@ -151,8 +299,13 @@ export function ResolutionView({ config, onConfigChange }: ResolutionViewProps) 
       const x = padL + (t / 4) * plotW;
       const wlTxt = s.invertedWavelengthNm ? `${s.invertedWavelengthNm.toFixed(2)} nm` : "—";
       ctx.textAlign = t === 0 ? "left" : t === 4 ? "right" : "center";
-      ctx.fillText(`${s.positionMm.toFixed(2)} mm (${wlTxt})`, x, plotTop + plotH + 22);
+      ctx.fillText(`${s.positionMm.toFixed(2)} mm (${wlTxt})`, x, baselineY + 19);
     }
+
+    ctx.fillStyle = "#71717a";
+    ctx.font = '500 11px Inter, "HarmonyOS Sans SC", sans-serif';
+    ctx.textAlign = "center";
+    ctx.fillText("观察屏放大坐标 x (mm) · 反演波长 λ (nm)", padL + plotW / 2, cssH - 9);
   }, [analysis, preset]);
 
   useEffect(() => {
@@ -163,7 +316,7 @@ export function ResolutionView({ config, onConfigChange }: ResolutionViewProps) 
 
     const dpr = window.devicePixelRatio || 1;
     const cssW = 860;
-    const cssH = 216;
+    const cssH = 238;
     canvas.width = cssW * dpr;
     canvas.height = cssH * dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -171,18 +324,18 @@ export function ResolutionView({ config, onConfigChange }: ResolutionViewProps) 
     ctx.fillStyle = "#0c0c0e";
     ctx.fillRect(0, 0, cssW, cssH);
 
-    const padL = 62;
+    const padL = 72;
     const padR = 24;
     const padT = 16;
-    const padB = 34;
+    const padB = 46;
     const plotW = cssW - padL - padR;
     const plotH = cssH - padT - padB;
 
     const midWl = (preset.lambda1Nm + preset.lambda2Nm) / 2;
     const deltaWl = Math.abs(preset.lambda2Nm - preset.lambda1Nm);
 
-    const cols = 42;
-    const rows = 22;
+    const cols = 56;
+    const rows = 28;
     const cellW = plotW / cols;
     const cellH = plotH / rows;
 
@@ -200,12 +353,12 @@ export function ResolutionView({ config, onConfigChange }: ResolutionViewProps) 
         if (br.linearDispersionMmPerNm <= 0) {
           color = "rgba(63, 63, 70, 0.35)";
         } else if (ratio < 0.85) {
-          const strength = Math.max(0.28, Math.min(0.75, 1 - ratio * 0.52));
+          const strength = Math.max(0.26, Math.min(0.76, 1 - ratio * 0.52));
           color = `rgba(16, 185, 129, ${strength.toFixed(2)})`;
-        } else if (ratio < 1.18) {
+        } else if (ratio < 1.15) {
           color = "rgba(245, 158, 11, 0.48)";
         } else {
-          const depth = Math.min(0.5, 0.16 + (ratio - 1.18) * 0.11);
+          const depth = Math.min(0.52, 0.16 + (ratio - 1.15) * 0.11);
           color = `rgba(225, 29, 72, ${depth.toFixed(2)})`;
         }
         ctx.fillStyle = color;
@@ -213,7 +366,66 @@ export function ResolutionView({ config, onConfigChange }: ResolutionViewProps) 
       }
     }
 
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
+    // Solve exact Rayleigh critical contour curve (totalFwhmNm(g, slit) === deltaWl) via bisection
+    const contourPts: Array<{ x: number; y: number }> = [];
+    for (let i = 0; i <= 60; i++) {
+      const g = PHASE_G_MIN + (i / 60) * (PHASE_G_MAX - PHASE_G_MIN);
+      const evalRatio = (s: number) => {
+        const br = computeBroadeningBreakdown(midWl, order, {
+          ...config,
+          grooveDensityPerMm: g,
+          slitWidthMm: s
+        });
+        return br.linearDispersionMmPerNm <= 0 ? 99 : br.totalFwhmNm / Math.max(1e-6, deltaWl);
+      };
+      const rLow = evalRatio(PHASE_SLIT_MIN);
+      const rHigh = evalRatio(PHASE_SLIT_MAX);
+      if (rLow <= 1.0 && rHigh >= 1.0) {
+        let lo = PHASE_SLIT_MIN;
+        let hi = PHASE_SLIT_MAX;
+        for (let iter = 0; iter < 12; iter++) {
+          const mid = (lo + hi) / 2;
+          if (evalRatio(mid) < 1.0) lo = mid;
+          else hi = mid;
+        }
+        const sCrit = (lo + hi) / 2;
+        contourPts.push({
+          x: padL + ((g - PHASE_G_MIN) / (PHASE_G_MAX - PHASE_G_MIN)) * plotW,
+          y: padT + ((sCrit - PHASE_SLIT_MIN) / (PHASE_SLIT_MAX - PHASE_SLIT_MIN)) * plotH
+        });
+      }
+    }
+
+    if (contourPts.length >= 2) {
+      ctx.save();
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.92)";
+      ctx.lineWidth = 2;
+      ctx.shadowColor = "rgba(255, 255, 255, 0.5)";
+      ctx.shadowBlur = 5;
+      ctx.beginPath();
+      contourPts.forEach((pt, idx) => {
+        if (idx === 0) ctx.moveTo(pt.x, pt.y);
+        else ctx.lineTo(pt.x, pt.y);
+      });
+      ctx.stroke();
+      ctx.restore();
+
+      const labelPt = contourPts[Math.floor(contourPts.length * 0.62)];
+      const tag = "瑞利界线 (FWHM = Δλ)";
+      ctx.font = '600 10.5px Inter, "HarmonyOS Sans SC", sans-serif';
+      const tw = ctx.measureText(tag).width + 12;
+      const lx = Math.max(padL + 6, Math.min(padL + plotW - tw - 6, labelPt.x - tw / 2));
+      const ly = Math.max(padT + 4, Math.min(padT + plotH - 22, labelPt.y - 22));
+      ctx.fillStyle = "rgba(12, 12, 16, 0.88)";
+      ctx.fillRect(lx, ly, tw, 18);
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.25)";
+      ctx.strokeRect(lx, ly, tw, 18);
+      ctx.fillStyle = "#fafafa";
+      ctx.textAlign = "center";
+      ctx.fillText(tag, lx + tw / 2, ly + 12.5);
+    }
+
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.16)";
     ctx.strokeRect(padL, padT, plotW, plotH);
 
     ctx.fillStyle = "#a1a1aa";
@@ -221,7 +433,7 @@ export function ResolutionView({ config, onConfigChange }: ResolutionViewProps) 
     [300, 500, 700, 900, 1000].forEach((g, idx, arr) => {
       const x = padL + ((g - PHASE_G_MIN) / (PHASE_G_MAX - PHASE_G_MIN)) * plotW;
       ctx.textAlign = idx === 0 ? "left" : idx === arr.length - 1 ? "right" : "center";
-      ctx.fillText(`${g} 条/mm`, x, padT + plotH + 18);
+      ctx.fillText(`${g} 条/mm`, x, padT + plotH + 17);
     });
 
     [0.05, 0.2, 0.4, 0.6].forEach((s) => {
@@ -229,6 +441,17 @@ export function ResolutionView({ config, onConfigChange }: ResolutionViewProps) 
       ctx.textAlign = "right";
       ctx.fillText(`${s.toFixed(2)} mm`, padL - 8, y + 4);
     });
+
+    ctx.fillStyle = "#71717a";
+    ctx.font = '500 11px Inter, "HarmonyOS Sans SC", sans-serif';
+    ctx.textAlign = "center";
+    ctx.fillText("光栅刻线密度 g (条/mm)", padL + plotW / 2, cssH - 9);
+
+    ctx.save();
+    ctx.translate(16, padT + plotH / 2);
+    ctx.rotate(-Math.PI / 2);
+    ctx.fillText("入射狭缝 wₛ (mm)", 0, 0);
+    ctx.restore();
 
     const clampedG = Math.max(PHASE_G_MIN, Math.min(PHASE_G_MAX, config.grooveDensityPerMm));
     const clampedSlit = Math.max(PHASE_SLIT_MIN, Math.min(PHASE_SLIT_MAX, config.slitWidthMm));
@@ -253,26 +476,59 @@ export function ResolutionView({ config, onConfigChange }: ResolutionViewProps) 
     ctx.arc(curX, curY, 6.2, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-  }, [preset, order, config]);
 
-  const applyPhasePointer = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    // Live hover phase readout card
+    if (phaseHover) {
+      const hBr = computeBroadeningBreakdown(midWl, order, {
+        ...config,
+        grooveDensityPerMm: phaseHover.g,
+        slitWidthMm: phaseHover.slit
+      });
+      const hx = padL + ((phaseHover.g - PHASE_G_MIN) / (PHASE_G_MAX - PHASE_G_MIN)) * plotW;
+      const hy = padT + ((phaseHover.slit - PHASE_SLIT_MIN) / (PHASE_SLIT_MAX - PHASE_SLIT_MIN)) * plotH;
+      const ratio = hBr.totalFwhmNm / Math.max(1e-6, deltaWl);
+      const stateStr = ratio < 0.85 ? "可清晰分辨" : ratio < 1.15 ? "临界" : "混叠";
+      const txt1 = `g = ${phaseHover.g} 条/mm · wₛ = ${phaseHover.slit.toFixed(2)} mm`;
+      const txt2 = `FWHM = ${hBr.totalFwhmNm.toFixed(3)} nm · ${stateStr}`;
+      const bw = 204;
+      const bh = 40;
+      const bx = hx + 12 + bw > padL + plotW ? hx - 12 - bw : hx + 12;
+      const by = Math.max(padT + 4, Math.min(padT + plotH - bh - 4, hy - bh / 2));
+      ctx.fillStyle = "rgba(12, 12, 16, 0.93)";
+      ctx.fillRect(bx, by, bw, bh);
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.2)";
+      ctx.strokeRect(bx, by, bw, bh);
+      ctx.fillStyle = "#fafafa";
+      ctx.font = '600 11px Inter, "HarmonyOS Sans SC", sans-serif';
+      ctx.textAlign = "left";
+      ctx.fillText(txt1, bx + 9, by + 16);
+      ctx.fillStyle = ratio < 0.85 ? "#34d399" : ratio < 1.15 ? "#fbbf24" : "#fb7185";
+      ctx.font = '500 11px Inter, "HarmonyOS Sans SC", sans-serif';
+      ctx.fillText(txt2, bx + 9, by + 32);
+    }
+  }, [preset, order, config, phaseHover]);
+
+  const pointerToPhaseParams = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     const x = ((e.clientX - rect.left) / rect.width) * 860;
-    const y = ((e.clientY - rect.top) / rect.height) * 216;
-    const padL = 62;
+    const y = ((e.clientY - rect.top) / rect.height) * 238;
+    const padL = 72;
     const padR = 24;
     const padT = 16;
-    const padB = 34;
+    const padB = 46;
     const plotW = 860 - padL - padR;
-    const plotH = 216 - padT - padB;
-
+    const plotH = 238 - padT - padB;
     const fx = Math.max(0, Math.min(1, (x - padL) / plotW));
     const fy = Math.max(0, Math.min(1, (y - padT) / plotH));
+    return {
+      g: Math.round((PHASE_G_MIN + fx * (PHASE_G_MAX - PHASE_G_MIN)) / 10) * 10,
+      slit: Math.round((PHASE_SLIT_MIN + fy * (PHASE_SLIT_MAX - PHASE_SLIT_MIN)) * 100) / 100
+    };
+  };
 
-    const nextG = Math.round((PHASE_G_MIN + fx * (PHASE_G_MAX - PHASE_G_MIN)) / 10) * 10;
-    const nextSlit =
-      Math.round((PHASE_SLIT_MIN + fy * (PHASE_SLIT_MAX - PHASE_SLIT_MIN)) * 100) / 100;
-    onConfigChange({ ...config, grooveDensityPerMm: nextG, slitWidthMm: nextSlit });
+  const applyPhasePointer = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const { g, slit } = pointerToPhaseParams(e);
+    onConfigChange({ ...config, grooveDensityPerMm: g, slitWidthMm: slit });
   };
 
   const handleApplySodiumOptimal = () => {
@@ -432,7 +688,11 @@ export function ResolutionView({ config, onConfigChange }: ResolutionViewProps) 
                   applyPhasePointer(e);
                 }}
                 onPointerMove={(e) => {
+                  setPhaseHover(pointerToPhaseParams(e));
                   if (draggingPhase) applyPhasePointer(e);
+                }}
+                onPointerLeave={() => {
+                  if (!draggingPhase) setPhaseHover(null);
                 }}
                 onPointerUp={(e) => {
                   if (draggingPhase) {

@@ -139,6 +139,12 @@ export interface ResolutionAnalysis {
   status: "resolved" | "marginal" | "unresolved";
   statusLabel: string;
   samples: DetectorSample[];
+  /** Individual normalized spectral profile of lambda1 (component1 + component2 === samples.intensity). */
+  component1: number[];
+  /** Individual normalized spectral profile of lambda2 (component1 + component2 === samples.intensity). */
+  component2: number[];
+  line1PositionMm: number | null;
+  line2PositionMm: number | null;
 }
 
 export interface DetectedPeak {

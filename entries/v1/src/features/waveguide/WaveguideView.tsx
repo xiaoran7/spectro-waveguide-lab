@@ -536,6 +536,8 @@ export function WaveguideView({
                   channels={DEFAULT_WAVEGUIDE_CHANNELS}
                   enableDispersion={enableDispersion}
                   motionEnabled={motionEnabled}
+                  hudMetrics={hudMetrics}
+                  lightPreset={lightPreset}
                 />
               ) : (
                 <canvas
@@ -585,7 +587,7 @@ export function WaveguideView({
                 视效评分 {hudMetrics.visualQualityScore} / 100
               </span>
             </div>
-            <div ref={wgViewportRef} className="viewport-frame">
+            <div className="viewport-frame">
               <EyeBoxHudCanvas
                 metrics={hudMetrics}
                 refractiveIndex={wgConfig.substrateRefractiveIndex}
@@ -646,7 +648,7 @@ export function WaveguideView({
                 <h3 className="panel-title">耦出端彩虹色散角分布</h3>
                 <span className="panel-hint">展宽 {rainbow.angularSpreadDeg.toFixed(1)}°</span>
               </div>
-              <div ref={wgViewportRef} className="viewport-frame">
+              <div className="viewport-frame">
                 <canvas ref={rainbowCanvasRef} />
               </div>
             </section>

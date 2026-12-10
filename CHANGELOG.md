@@ -2,6 +2,30 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.7.0] - 2026-12-10
+
+### Added
+- **Cinema-Grade 3D Optical Rendering (`src/features/three/threeStudio.ts`)**:
+  - Added studio IBL reflections (`RoomEnvironment` + `PMREMGenerator`) and HDR selective laser glow (`EffectComposer` with `HalfFloatType` render target + `UnrealBloomPass` threshold `> 1.0`, so only optical laser cores & emitters glow while brushed steel rails and glass slabs stay crisp).
+  - Added procedural PBR textures: anodized M6 optical breadboard with engraved millimeter ruler, iridescent holographic diffraction grating, and detailed radial-fiber human iris.
+- **Industrial-Grade 3D Optical Bench (`Spectrometer3DCanvas.tsx`)**:
+  - Upgraded to Thorlabs-style optical hardware: twin dovetail stainless rails, 7-fin cooling lamp house, rotating knurled micrometer entrance slit, lathe-turned biconvex glass collimator with brass retaining ring, rotary holographic grating stage, and high-resolution movable observation screen.
+  - Added a toggleable **128-slice exact radiating 3D volumetric dispersion curtain** (`色散光幕：开/关`) following the exact grating equation, carving straight dark Fraunhofer absorption corridors in 3D space during absorption mode.
+- **Ergonomic 3D AR Smart Glasses (`Waveguide3DCanvas.tsx`)**:
+  - Modeled beveled dual-lens ergonomic AR smart glasses with curved `TubeGeometry` temple arms, metal hinges, silicone nose pads, brushed-titanium micro-LED projector, detailed radial-iris eyeball, and a live **3D floating holographic AR HUD plane + FOV frustum cone** (`空间虚像屏`).
+  - Added **3-Layer Exploded View** (`三层爆炸展开`) separating R/G/B glass waveguide plates along Z with color-coded edges and independent per-layer TIR zigzag beams.
+- **Publication-Grade 2D Scientific Visualizations**:
+  - **Tab 1 (`SpectrometerView.tsx`)**: Per-column true 380–780 nm spectral gradient waterfall fill, two-tier anti-overlap auto peak callout tags, explicit physical axis titles, and interactive floating dark-glass probe cards across all 4 modes.
+  - **Tab 2 (`ResolutionView.tsx`)**: Exact physical linear-superposition decomposition of doublet components ($\lambda_1$ and $\lambda_2$ dashed profiles summing strictly to total intensity), valley-dip contrast callout, and crisp white Rayleigh critical contour curve ($\text{FWHM} = \Delta\lambda$) + live hover readout on the 2D `g × wₛ` phase map.
+  - **Tab 3 (`IdentifierView.tsx`)**: Top unknown darkroom spectral fingerprint strip, spectral waterfall fill, and interactive color-coded batch blind-test matrix tiles (known hit / unknown rejection / miss).
+  - **Tab 4 (`EngineeringRadarChart.tsx`)**: Interactive 4-axis engineering trade-off radar chart (Visible Coverage, Resolution, Throughput, Compactness) with click-to-lock highlighting and PNG export.
+- Expanded Vitest physics verification suite to **18 automated tests** (added exact doublet component linear superposition check).
+
+### Fixed
+- Fixed `clearThreeGroup` texture disposal to protect persistent shared textures (`srgTex`) from premature disposal on parameter updates.
+- Fixed `WaveguideView.tsx` duplicate `wgViewportRef` assignment so 3D PNG export captures the waveguide viewport accurately.
+- Fixed micro-LED projector `lookAt` nozzle orientation and 3D absorption screen grating-equation mapping alignment.
+
 ## [0.6.0] - 2026-12-10
 
 ### Added

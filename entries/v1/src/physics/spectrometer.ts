@@ -408,6 +408,21 @@ export function analyzeDoubletResolution(
 
   const sim = simulateSpectrometer(doubletSource, localConfig);
 
+  // Compute exact individual broadened component profiles under the identical localConfig
+  const sim1 = simulateSpectrometer(
+    { ...doubletSource, id: "doublet-c1", lines: [{ wavelengthNm: low, intensity: 1.0 }] },
+    localConfig
+  );
+  const sim2 = simulateSpectrometer(
+    { ...doubletSource, id: "doublet-c2", lines: [{ wavelengthNm: high, intensity: 1.0 }] },
+    localConfig
+  );
+  const normBase = sim.maxRawIntensity > 1e-12 ? sim.maxRawIntensity : 1;
+  const scale1 = sim1.maxRawIntensity / normBase;
+  const scale2 = sim2.maxRawIntensity / normBase;
+  const component1 = sim1.samples.map((s) => s.intensity * scale1);
+  const component2 = sim2.samples.map((s) => s.intensity * scale2);
+
   // Measure actual dip contrast between the two exact line positions
   let dipContrast = 0;
   if (
@@ -484,6 +499,10 @@ export function analyzeDoubletResolution(
     dipContrast,
     status,
     statusLabel,
-    samples: sim.samples
+    samples: sim.samples,
+    component1,
+    component2,
+    line1PositionMm: pos1.valid ? pos1.screenPositionMm : null,
+    line2PositionMm: pos2.valid ? pos2.screenPositionMm : null
   };
 }
