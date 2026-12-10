@@ -1,6 +1,6 @@
+import { Download, Upload } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { HelpTip } from "../../components/HelpTip";
-import { DownloadIcon } from "../../components/LabIcons";
 import { REFERENCE_SOURCES } from "../../data/spectraDb";
 import {
   calibratedStripToDetectorSamples,
@@ -17,9 +17,9 @@ interface PhotoCalibratorPanelProps {
 }
 
 const DEMO_PHOTO_SOURCES = [
-  { id: "mercury", label: "模拟实拍：高压汞灯 (Hg)" },
-  { id: "hydrogen", label: "模拟实拍：氢灯巴尔末系 (H)" },
-  { id: "neon", label: "模拟实拍：氖气放电灯 (Ne)" }
+  { id: "mercury", label: "模拟实拍：汞灯 (Hg)" },
+  { id: "hydrogen", label: "模拟实拍：氢灯 (H)" },
+  { id: "neon", label: "模拟实拍：氖灯 (Ne)" }
 ] as const;
 
 export function PhotoCalibratorPanel({ idConfig }: PhotoCalibratorPanelProps) {
@@ -28,7 +28,6 @@ export function PhotoCalibratorPanel({ idConfig }: PhotoCalibratorPanelProps) {
   const [photoWidth, setPhotoWidth] = useState<number>(600);
   const [rowLuminance, setRowLuminance] = useState<number[]>([]);
 
-  // Two draggable pixel-to-wavelength calibration markers
   const [calAx, setCalAx] = useState<number>(121);
   const [calAWl, setCalAWl] = useState<number>(435.83);
   const [calBx, setCalBx] = useState<number>(280);
@@ -39,11 +38,8 @@ export function PhotoCalibratorPanel({ idConfig }: PhotoCalibratorPanelProps) {
   const curveCanvasRef = useRef<HTMLCanvasElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Load built-in simulated smartphone+CD strip photo when uploadedUrl is null
   useEffect(() => {
-    if (uploadedUrl) {
-      return;
-    }
+    if (uploadedUrl) return;
     const src = REFERENCE_SOURCES.find((s) => s.id === demoSourceId) ?? REFERENCE_SOURCES[2];
     const sim = generateSimulatedPhotoStrip(src, 600, 120, 2026);
     setPhotoWidth(sim.width);
@@ -52,7 +48,6 @@ export function PhotoCalibratorPanel({ idConfig }: PhotoCalibratorPanelProps) {
     setCalBx(sim.trueCalB.pixelX);
     setCalBWl(Number(sim.trueCalB.wavelengthNm.toFixed(2)));
 
-    // Extract central 40% luminance profile
     const lum = new Array<number>(sim.width).fill(0);
     const y0 = Math.floor(sim.height * 0.3);
     const y1 = Math.floor(sim.height * 0.7);
@@ -79,7 +74,6 @@ export function PhotoCalibratorPanel({ idConfig }: PhotoCalibratorPanelProps) {
     }
   }, [demoSourceId, uploadedUrl]);
 
-  // Load user-uploaded smartphone spectral photo
   const handleUploadFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -116,19 +110,15 @@ export function PhotoCalibratorPanel({ idConfig }: PhotoCalibratorPanelProps) {
         if (viewCanvas) {
           viewCanvas.width = targetW;
           viewCanvas.height = targetH;
-          const vctx = viewCanvas.getContext("2d");
-          vctx?.drawImage(offscreen, 0, 0);
+          viewCanvas.getContext("2d")?.drawImage(offscreen, 0, 0);
         }
       }
     };
     img.src = url;
   };
 
-  // Compute calibrated spectrum & run real identification engine
   const calibrationOutput = useMemo(() => {
-    if (rowLuminance.length < 16 || Math.abs(calBx - calAx) < 5) {
-      return null;
-    }
+    if (rowLuminance.length < 16 || Math.abs(calBx - calAx) < 5) return null;
     const { samples, nmPerPixel } = calibratePixelStripToSamples(
       rowLuminance,
       { pixelX: calAx, wavelengthNm: calAWl },
@@ -143,7 +133,6 @@ export function PhotoCalibratorPanel({ idConfig }: PhotoCalibratorPanelProps) {
     return { samples, nmPerPixel, prediction };
   }, [rowLuminance, calAx, calAWl, calBx, calBWl, idConfig]);
 
-  // Draw extracted calibrated intensity curve
   useEffect(() => {
     const canvas = curveCanvasRef.current;
     if (!canvas || !calibrationOutput) return;
@@ -157,25 +146,25 @@ export function PhotoCalibratorPanel({ idConfig }: PhotoCalibratorPanelProps) {
     canvas.height = cssH * dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    ctx.fillStyle = "#060b14";
+    ctx.fillStyle = "#0c0c0e";
     ctx.fillRect(0, 0, cssW, cssH);
 
-    const padL = 52;
+    const padL = 50;
     const padR = 24;
-    const padT = 20;
-    const plotH = 148;
+    const padT = 22;
+    const plotH = 146;
     const plotW = cssW - padL - padR;
 
     const wlToX = (wl: number) => padL + ((wl - 380) / 400) * plotW;
 
-    ctx.strokeStyle = "rgba(148, 163, 184, 0.14)";
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.07)";
     for (let g = 0; g <= 4; g++) {
       const y = padT + (plotH * g) / 4;
       ctx.beginPath();
       ctx.moveTo(padL, y);
       ctx.lineTo(padL + plotW, y);
       ctx.stroke();
-      ctx.fillStyle = "#94a3b8";
+      ctx.fillStyle = "#a1a1aa";
       ctx.font = "11px Inter, sans-serif";
       ctx.textAlign = "right";
       ctx.fillText((1 - g * 0.25).toFixed(2), padL - 8, y + 4);
@@ -193,12 +182,11 @@ export function PhotoCalibratorPanel({ idConfig }: PhotoCalibratorPanelProps) {
         if (idx === 0) ctx.moveTo(x, y);
         else ctx.lineTo(x, y);
       });
-      ctx.strokeStyle = "#38bdf8";
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = "#f4f4f5";
+      ctx.lineWidth = 1.9;
       ctx.stroke();
     }
 
-    // Highlight detected peaks
     for (const pk of calibrationOutput.prediction.detectedPeaks) {
       const x = wlToX(pk.wavelengthNm);
       const y = padT + plotH - Math.min(1, pk.intensity) * plotH;
@@ -207,7 +195,7 @@ export function PhotoCalibratorPanel({ idConfig }: PhotoCalibratorPanelProps) {
       ctx.beginPath();
       ctx.arc(x, y, 4.2, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = "#f8fafc";
+      ctx.fillStyle = "#fafafa";
       ctx.font = "11px Inter, sans-serif";
       ctx.textAlign = "center";
       ctx.fillText(`${pk.wavelengthNm.toFixed(1)}`, x, Math.max(13, y - 8));
@@ -215,7 +203,7 @@ export function PhotoCalibratorPanel({ idConfig }: PhotoCalibratorPanelProps) {
 
     [380, 460, 540, 620, 700, 780].forEach((wl, idx, arr) => {
       const x = wlToX(wl);
-      ctx.fillStyle = "#94a3b8";
+      ctx.fillStyle = "#a1a1aa";
       ctx.textAlign = idx === 0 ? "left" : idx === arr.length - 1 ? "right" : "center";
       ctx.fillText(`${wl} nm`, x, padT + plotH + 20);
     });
@@ -242,221 +230,221 @@ export function PhotoCalibratorPanel({ idConfig }: PhotoCalibratorPanelProps) {
   };
 
   return (
-    <div className="control-stack" style={{ gap: 20 }}>
-      <section className="card">
-        <div className="card-header">
-          <div className="card-title-group">
-            <h3 className="card-title">实物照片光谱提取与两点波长标定（支持手机 + CD 简易光谱仪）</h3>
-            <HelpTip
-              title="两点标定原理"
-              body="拍摄已知光源（如日光灯/汞灯）光谱后，将蓝/绿两条标定游标分别拖到 435.8 nm 与 546.1 nm 亮线中心，建立线性标尺 λ(x) = λ₁ + (x − x₁)·Δλ/Δx，即可反演任意实拍谱线并自动识别元素。"
-            />
-          </div>
-          <div className="row-wrap">
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/*"
-              style={{ display: "none" }}
-              onChange={handleUploadFile}
-            />
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => fileInputRef.current?.click()}
-            >
-              上传本地实拍光谱照片
-            </button>
-            <button type="button" className="btn" onClick={handleExportCalibratedCsv}>
-              <DownloadIcon />
-              <span>导出标定曲线 CSV</span>
-            </button>
-          </div>
+    <section className="panel">
+      <div className="panel-header">
+        <div className="panel-title-wrap">
+          <h2 className="panel-title">实物照片两点波长标定（手机 + CD 简易光谱仪）</h2>
+          <HelpTip
+            title="两点线性标定原理"
+            body="将照片上的蓝/绿游标 A、B 分别拖到两条已知参考亮线中心，建立标尺 λ(x) = λ₁ + (x − x₁)·Δλ/Δx，即可自动提取光强曲线并识别元素。"
+          />
         </div>
-
-        <div className="row-wrap" style={{ marginBottom: 14 }}>
-          {DEMO_PHOTO_SOURCES.map((d) => (
-            <button
-              key={d.id}
-              type="button"
-              className={`choice-btn ${!uploadedUrl && demoSourceId === d.id ? "active" : ""}`}
-              style={{ padding: "0 14px" }}
-              onClick={() => {
-                setUploadedUrl(null);
-                setDemoSourceId(d.id);
-              }}
-            >
-              {d.label}
-            </button>
-          ))}
-        </div>
-
-        {/* Interactive photo strip with draggable A / B calibration cursors */}
-        <div className="canvas-stage" style={{ userSelect: "none", marginBottom: 16 }}>
-          <div
-            style={{ position: "relative" }}
-            onPointerMove={handleMarkerPointerMove}
-            onPointerUp={() => setDragMarker(null)}
-            onPointerLeave={() => setDragMarker(null)}
+        <div className="row-inline">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*"
+            style={{ display: "none" }}
+            onChange={handleUploadFile}
+          />
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={() => fileInputRef.current?.click()}
           >
-            <canvas ref={photoCanvasRef} style={{ height: 132, objectFit: "fill" }} />
+            <Upload size={14} strokeWidth={1.75} />
+            <span>上传实拍光谱照片</span>
+          </button>
+          <button type="button" className="btn btn-sm" onClick={handleExportCalibratedCsv}>
+            <Download size={14} strokeWidth={1.75} />
+            <span>导出标定 CSV</span>
+          </button>
+        </div>
+      </div>
 
-            {/* Calibration Marker A */}
-            <div
-              role="slider"
-              aria-label="标定游标 A 像素位置"
-              aria-valuemin={0}
-              aria-valuemax={photoWidth}
-              aria-valuenow={calAx}
-              tabIndex={0}
-              onPointerDown={(e) => {
-                e.preventDefault();
-                e.currentTarget.setPointerCapture(e.pointerId);
-                setDragMarker("A");
-              }}
+      <div className="row-inline" style={{ marginBottom: 14 }}>
+        {DEMO_PHOTO_SOURCES.map((d) => (
+          <button
+            key={d.id}
+            type="button"
+            className={`choice-tile ${!uploadedUrl && demoSourceId === d.id ? "active" : ""}`}
+            style={{ padding: "0 13px" }}
+            onClick={() => {
+              setUploadedUrl(null);
+              setDemoSourceId(d.id);
+            }}
+          >
+            {d.label}
+          </button>
+        ))}
+      </div>
+
+      <div className="viewport-frame" style={{ userSelect: "none", marginBottom: 14 }}>
+        <div
+          style={{ position: "relative" }}
+          onPointerMove={handleMarkerPointerMove}
+          onPointerUp={() => setDragMarker(null)}
+          onPointerLeave={() => setDragMarker(null)}
+        >
+          <canvas ref={photoCanvasRef} style={{ height: 132, objectFit: "fill" }} />
+
+          <div
+            role="slider"
+            aria-label="标定游标 A"
+            aria-valuemin={0}
+            aria-valuemax={photoWidth}
+            aria-valuenow={calAx}
+            tabIndex={0}
+            onPointerDown={(e) => {
+              e.preventDefault();
+              e.currentTarget.setPointerCapture(e.pointerId);
+              setDragMarker("A");
+            }}
+            style={{
+              position: "absolute",
+              left: `${(calAx / photoWidth) * 100}%`,
+              top: 0,
+              bottom: 0,
+              width: 20,
+              transform: "translateX(-50%)",
+              cursor: "ew-resize",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center"
+            }}
+          >
+            <span
               style={{
-                position: "absolute",
-                left: `${(calAx / photoWidth) * 100}%`,
-                top: 0,
-                bottom: 0,
-                width: 20,
-                transform: "translateX(-50%)",
-                cursor: "ew-resize",
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "center"
+                marginTop: 4,
+                padding: "2px 7px",
+                borderRadius: 6,
+                background: "#0284c7",
+                color: "#fff",
+                fontSize: 11,
+                fontWeight: 600,
+                whiteSpace: "nowrap"
               }}
             >
-              <span
-                style={{
-                  marginTop: 4,
-                  padding: "2px 7px",
-                  borderRadius: 6,
-                  background: "#0284c7",
-                  color: "#fff",
-                  fontSize: 11,
-                  fontWeight: 600,
-                  whiteSpace: "nowrap",
-                  boxShadow: "0 2px 6px rgba(0,0,0,0.45)"
-                }}
-              >
-                A: {calAWl} nm
-              </span>
-              <div style={{ width: 2, flex: 1, background: "#38bdf8" }} />
-            </div>
-
-            {/* Calibration Marker B */}
-            <div
-              role="slider"
-              aria-label="标定游标 B 像素位置"
-              aria-valuemin={0}
-              aria-valuemax={photoWidth}
-              aria-valuenow={calBx}
-              tabIndex={0}
-              onPointerDown={(e) => {
-                e.preventDefault();
-                e.currentTarget.setPointerCapture(e.pointerId);
-                setDragMarker("B");
-              }}
-              style={{
-                position: "absolute",
-                left: `${(calBx / photoWidth) * 100}%`,
-                top: 0,
-                bottom: 0,
-                width: 20,
-                transform: "translateX(-50%)",
-                cursor: "ew-resize",
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "center"
-              }}
-            >
-              <span
-                style={{
-                  marginTop: 4,
-                  padding: "2px 7px",
-                  borderRadius: 6,
-                  background: "#059669",
-                  color: "#fff",
-                  fontSize: 11,
-                  fontWeight: 600,
-                  whiteSpace: "nowrap",
-                  boxShadow: "0 2px 6px rgba(0,0,0,0.45)"
-                }}
-              >
-                B: {calBWl} nm
-              </span>
-              <div style={{ width: 2, flex: 1, background: "#34d399" }} />
-            </div>
+              A: {calAWl} nm
+            </span>
+            <div style={{ width: 2, flex: 1, background: "#38bdf8" }} />
           </div>
 
-          <div className="canvas-readout">
-            <span>左右拖动照片上的蓝/绿游标 A、B 对准两条已知谱线完成标定</span>
-            <span>
-              标定色散率：{calibrationOutput ? `${calibrationOutput.nmPerPixel.toFixed(3)} nm/px` : "—"}
+          <div
+            role="slider"
+            aria-label="标定游标 B"
+            aria-valuemin={0}
+            aria-valuemax={photoWidth}
+            aria-valuenow={calBx}
+            tabIndex={0}
+            onPointerDown={(e) => {
+              e.preventDefault();
+              e.currentTarget.setPointerCapture(e.pointerId);
+              setDragMarker("B");
+            }}
+            style={{
+              position: "absolute",
+              left: `${(calBx / photoWidth) * 100}%`,
+              top: 0,
+              bottom: 0,
+              width: 20,
+              transform: "translateX(-50%)",
+              cursor: "ew-resize",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center"
+            }}
+          >
+            <span
+              style={{
+                marginTop: 4,
+                padding: "2px 7px",
+                borderRadius: 6,
+                background: "#059669",
+                color: "#fff",
+                fontSize: 11,
+                fontWeight: 600,
+                whiteSpace: "nowrap"
+              }}
+            >
+              B: {calBWl} nm
+            </span>
+            <div style={{ width: 2, flex: 1, background: "#34d399" }} />
+          </div>
+        </div>
+
+        <div className="viewport-footer">
+          <span>左右拖动游标 A、B 对准两条已知特征亮线</span>
+          <span>
+            标定色散率：
+            <strong>
+              {calibrationOutput ? `${calibrationOutput.nmPerPixel.toFixed(3)} nm/px` : "—"}
+            </strong>
+          </span>
+        </div>
+      </div>
+
+      <div className="two-col" style={{ marginBottom: 16 }}>
+        <div className="slider-field">
+          <label htmlFor="cal-a-wl" className="slider-label">
+            标定点 A 已知波长（x = {calAx} px）
+          </label>
+          <input
+            id="cal-a-wl"
+            className="num-input"
+            type="number"
+            min={380}
+            max={780}
+            step={0.1}
+            value={calAWl}
+            onChange={(e) => setCalAWl(Number(e.target.value))}
+          />
+        </div>
+        <div className="slider-field">
+          <label htmlFor="cal-b-wl" className="slider-label">
+            标定点 B 已知波长（x = {calBx} px）
+          </label>
+          <input
+            id="cal-b-wl"
+            className="num-input"
+            type="number"
+            min={380}
+            max={780}
+            step={0.1}
+            value={calBWl}
+            onChange={(e) => setCalBWl(Number(e.target.value))}
+          />
+        </div>
+      </div>
+
+      {calibrationOutput ? (
+        <>
+          <div className="panel-header" style={{ marginBottom: 10 }}>
+            <h3 className="panel-title">提取光强曲线与自动元素识别</h3>
+            <span
+              className={`status-chip ${calibrationOutput.prediction.rejected ? "warn" : "ok"}`}
+            >
+              <span className="status-dot" />
+              {calibrationOutput.prediction.predictedName}（
+              {(calibrationOutput.prediction.confidence * 100).toFixed(1)}%）
             </span>
           </div>
-        </div>
-
-        <div className="two-col-grid" style={{ marginBottom: 16 }}>
-          <div className="field-group">
-            <label htmlFor="cal-a-wl" className="field-label-row">
-              <span>标定点 A 已知波长（像素 x = {calAx}）</span>
-            </label>
-            <input
-              id="cal-a-wl"
-              className="text-input"
-              type="number"
-              min={380}
-              max={780}
-              step={0.1}
-              value={calAWl}
-              onChange={(e) => setCalAWl(Number(e.target.value))}
-            />
-          </div>
-          <div className="field-group">
-            <label htmlFor="cal-b-wl" className="field-label-row">
-              <span>标定点 B 已知波长（像素 x = {calBx}）</span>
-            </label>
-            <input
-              id="cal-b-wl"
-              className="text-input"
-              type="number"
-              min={380}
-              max={780}
-              step={0.1}
-              value={calBWl}
-              onChange={(e) => setCalBWl(Number(e.target.value))}
-            />
-          </div>
-        </div>
-
-        {calibrationOutput ? (
-          <>
-            <div className="card-header" style={{ marginBottom: 10 }}>
-              <h4 className="card-title">从照片提取的标定光强曲线与自动元素识别</h4>
-              <span
-                className={`pill ${calibrationOutput.prediction.rejected ? "pill-warn" : "pill-ok"}`}
-              >
-                识别结果：{calibrationOutput.prediction.predictedName}（
-                {(calibrationOutput.prediction.confidence * 100).toFixed(1)}%）
-              </span>
-            </div>
-            <div className="canvas-stage">
-              <canvas ref={curveCanvasRef} />
-              <div className="canvas-readout">
-                <span>
-                  提取主峰：
+          <div className="viewport-frame">
+            <canvas ref={curveCanvasRef} />
+            <div className="viewport-footer">
+              <span>
+                主峰：
+                <strong>
                   {calibrationOutput.prediction.detectedPeaks
                     .map((p) => `${p.wavelengthNm.toFixed(1)} nm`)
-                    .join(" · ") || "无明显尖峰"}
-                </span>
-                <span>{calibrationOutput.prediction.reason}</span>
-              </div>
+                    .join(" · ") || "无孤立尖峰"}
+                </strong>
+              </span>
+              <span>{calibrationOutput.prediction.reason}</span>
             </div>
-          </>
-        ) : null}
-      </section>
-    </div>
+          </div>
+        </>
+      ) : null}
+    </section>
   );
 }

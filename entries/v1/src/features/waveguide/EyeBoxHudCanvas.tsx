@@ -36,11 +36,11 @@ export function EyeBoxHudCanvas({
     canvas.height = cssH * dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    // 1. Real-world dark twilight street background seen through transparent AR lens
+    // 1. Neutral twilight street scene seen through transparent AR waveguide lens
     const sky = ctx.createLinearGradient(0, 0, 0, cssH);
-    sky.addColorStop(0, "#0b1325");
-    sky.addColorStop(0.55, "#152238");
-    sky.addColorStop(1, "#0b101b");
+    sky.addColorStop(0, "#0b0b0e");
+    sky.addColorStop(0.55, "#15161c");
+    sky.addColorStop(1, "#0b0b0e");
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, cssW, cssH);
 

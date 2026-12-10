@@ -1,29 +1,35 @@
-import { useEffect, useRef, useState } from "react";
 import {
-  BenchIcon,
-  BrandPrismIcon,
-  IdentifyIcon,
-  OptimizationIcon,
-  PlayMotionIcon,
-  ResolutionIcon,
-  WaveguideIcon
-} from "./components/LabIcons";
+  Activity,
+  Glasses,
+  Pause,
+  Play,
+  ScanSearch,
+  SlidersHorizontal,
+  Sparkles,
+  Waves
+} from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { ThemeToggle } from "./components/ThemeToggle";
 import { IdentifierView } from "./features/identifier/IdentifierView";
 import { OptimizationView } from "./features/optimization/OptimizationView";
 import { ResolutionView } from "./features/resolution/ResolutionView";
 import { SpectrometerView } from "./features/spectrometer/SpectrometerView";
 import { WaveguideView } from "./features/waveguide/WaveguideView";
-import type { SpectrometerConfig } from "./physics/types";
+import type { SpectrometerConfig, WaveguideConfig } from "./physics/types";
+import type { WaveguideLightPreset } from "./physics/waveguide";
 
 type LabTabId = "spectrometer" | "resolution" | "identifier" | "optimization" | "waveguide";
 
-const NAV_ITEMS: Array<{ id: LabTabId; label: string; Icon: () => React.JSX.Element }> = [
-  { id: "spectrometer", label: "光谱仪实验台", Icon: BenchIcon },
-  { id: "resolution", label: "分辨能力实验", Icon: ResolutionIcon },
-  { id: "identifier", label: "未知光源识别", Icon: IdentifyIcon },
-  { id: "optimization", label: "验证与工程优化", Icon: OptimizationIcon },
-  { id: "waveguide", label: "AR 衍射光波导", Icon: WaveguideIcon }
+const NAV_ITEMS: Array<{
+  id: LabTabId;
+  label: string;
+  Icon: typeof Waves;
+}> = [
+  { id: "spectrometer", label: "光谱实验台", Icon: Waves },
+  { id: "resolution", label: "分辨能力", Icon: Activity },
+  { id: "identifier", label: "未知识别", Icon: ScanSearch },
+  { id: "optimization", label: "验证与优化", Icon: SlidersHorizontal },
+  { id: "waveguide", label: "AR 光波导", Icon: Glasses }
 ];
 
 const INITIAL_CONFIG: SpectrometerConfig = {
@@ -37,9 +43,21 @@ const INITIAL_CONFIG: SpectrometerConfig = {
   orders: [0, 1]
 };
 
+const INITIAL_WG_CONFIG: WaveguideConfig = {
+  gratingPeriodNm: 420,
+  substrateRefractiveIndex: 1.8,
+  substrateThicknessMm: 0.75,
+  propagationLengthMm: 22,
+  incidentAngleDeg: 0,
+  order: 1,
+  multiLayerMode: false
+};
+
 export function App() {
   const [activeTab, setActiveTab] = useState<LabTabId>("spectrometer");
   const [config, setConfig] = useState<SpectrometerConfig>(INITIAL_CONFIG);
+  const [wgConfig, setWgConfig] = useState<WaveguideConfig>(INITIAL_WG_CONFIG);
+  const [wgLightPreset, setWgLightPreset] = useState<WaveguideLightPreset>("broadband-led");
   const [motionEnabled, setMotionEnabled] = useState<boolean>(true);
   const mainRef = useRef<HTMLElement>(null);
 
@@ -53,72 +71,74 @@ export function App() {
   };
 
   return (
-    <div className="app-shell">
-      <header className="app-header">
-        <div className="header-brand">
-          <span className="brand-badge">
-            <BrandPrismIcon />
+    <div className="studio-shell">
+      <header className="studio-header">
+        <div className="studio-brand">
+          <span className="brand-mark" aria-hidden="true">
+            <Sparkles size={16} strokeWidth={1.9} />
           </span>
-          <h1 className="brand-title">SpectroLab</h1>
-          <span className="brand-tag">智能光谱分析仪与衍射光波导虚拟实验室</span>
+          <h1 className="brand-name">SpectroLab</h1>
+          <span className="brand-divider" aria-hidden="true" />
+          <span className="brand-meta">
+            {config.grooveDensityPerMm} 条/mm · L {config.screenDistanceMm} mm
+          </span>
         </div>
 
-        <div className="header-actions">
+        <nav className="studio-nav" aria-label="实验模块导航">
+          {NAV_ITEMS.map(({ id, label, Icon }) => (
+            <button
+              key={id}
+              type="button"
+              className={`studio-nav-btn ${activeTab === id ? "active" : ""}`}
+              aria-current={activeTab === id ? "page" : undefined}
+              onClick={() => setActiveTab(id)}
+            >
+              <Icon size={15} strokeWidth={1.75} />
+              <span>{label}</span>
+            </button>
+          ))}
+        </nav>
+
+        <div className="studio-actions">
           <button
             type="button"
-            className="btn btn-sm"
+            className="btn btn-ghost btn-icon"
             aria-pressed={motionEnabled}
             onClick={() => setMotionEnabled((m) => !m)}
-            title="开启或暂停光束能量流光动效"
+            title={motionEnabled ? "暂停光束流动动效" : "开启光束流动动效"}
+            aria-label={motionEnabled ? "暂停光束流动动效" : "开启光束流动动效"}
           >
-            <PlayMotionIcon playing={motionEnabled} />
-            <span>{motionEnabled ? "光束动效：开" : "光束动效：关"}</span>
+            {motionEnabled ? <Pause size={15} strokeWidth={1.75} /> : <Play size={15} strokeWidth={1.75} />}
           </button>
           <ThemeToggle />
         </div>
       </header>
 
-      <div className="app-body">
-        <nav className="app-sidebar" aria-label="实验室模块导航">
-          {NAV_ITEMS.map(({ id, label, Icon }) => (
-            <button
-              key={id}
-              type="button"
-              className={`nav-item ${activeTab === id ? "active" : ""}`}
-              aria-current={activeTab === id ? "page" : undefined}
-              onClick={() => setActiveTab(id)}
-            >
-              <Icon />
-              <span>{label}</span>
-            </button>
-          ))}
-
-          <div className="sidebar-status">
-            <span className="sidebar-status-title">当前光学基准</span>
-            <span>光栅：{config.grooveDensityPerMm} 条/mm</span>
-            <span>屏距：L = {config.screenDistanceMm} mm</span>
-            <span>狭缝：wₛ = {config.slitWidthMm.toFixed(2)} mm</span>
-          </div>
-        </nav>
-
-        <main ref={mainRef} className="app-main">
-          {activeTab === "spectrometer" ? (
-            <SpectrometerView
-              config={config}
-              motionEnabled={motionEnabled}
-              onConfigChange={setConfig}
-            />
-          ) : null}
-          {activeTab === "resolution" ? (
-            <ResolutionView config={config} onConfigChange={setConfig} />
-          ) : null}
-          {activeTab === "identifier" ? <IdentifierView config={config} /> : null}
-          {activeTab === "optimization" ? (
-            <OptimizationView config={config} onApplyPreset={handleApplyPreset} />
-          ) : null}
-          {activeTab === "waveguide" ? <WaveguideView motionEnabled={motionEnabled} /> : null}
-        </main>
-      </div>
+      <main ref={mainRef} className="studio-main">
+        {activeTab === "spectrometer" ? (
+          <SpectrometerView
+            config={config}
+            motionEnabled={motionEnabled}
+            onConfigChange={setConfig}
+          />
+        ) : null}
+        {activeTab === "resolution" ? (
+          <ResolutionView config={config} onConfigChange={setConfig} />
+        ) : null}
+        {activeTab === "identifier" ? <IdentifierView config={config} /> : null}
+        {activeTab === "optimization" ? (
+          <OptimizationView config={config} onApplyPreset={handleApplyPreset} />
+        ) : null}
+        {activeTab === "waveguide" ? (
+          <WaveguideView
+            wgConfig={wgConfig}
+            lightPreset={wgLightPreset}
+            motionEnabled={motionEnabled}
+            onWgConfigChange={setWgConfig}
+            onLightPresetChange={setWgLightPreset}
+          />
+        ) : null}
+      </main>
     </div>
   );
 }

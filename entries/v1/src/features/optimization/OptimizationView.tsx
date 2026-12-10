@@ -1,6 +1,6 @@
+import { ArrowRight, CheckCircle2, Download } from "lucide-react";
 import { useMemo, useState } from "react";
 import { HelpTip } from "../../components/HelpTip";
-import { DownloadIcon } from "../../components/LabIcons";
 import { ENGINEERING_PRESETS } from "../../data/spectraDb";
 import { DEFENSE_PREDICT_CHALLENGES } from "../../physics/predictChallenge";
 import {
@@ -22,7 +22,6 @@ export function OptimizationView({ config, onApplyPreset }: OptimizationViewProp
     [config]
   );
 
-  // Oral-defense Predict -> Simulate -> Verify drill state
   const [drillIdx, setDrillIdx] = useState(0);
   const [selectedOption, setSelectedOption] = useState<string | null>(null);
   const [verified, setVerified] = useState(false);
@@ -111,38 +110,39 @@ export function OptimizationView({ config, onApplyPreset }: OptimizationViewProp
   };
 
   return (
-    <div className="page-wrap">
-      <div className="page-header">
-        <div>
-          <h2 className="page-title">理论验证、工程优化与答辩演练</h2>
-          <p className="page-lead">
-            自动对照解析解与程序仿真值（误差要求 ≤ 5%），定量权衡四套光谱仪工程方案，并提供现场随机改参预测核验。
+    <div className="studio-container">
+      <div className="view-toolbar">
+        <div className="view-heading-group">
+          <h2 className="view-title">理论验证、工程权衡与答辩演练</h2>
+          <p className="view-subtitle">
+            8 组解析对照验证（误差上限 ≤ 5%）、多方案同基准工程权衡及随机改参预测核验。
           </p>
         </div>
-        <div className="row-wrap">
-          <button type="button" className="btn" onClick={handleExportValidationCsv}>
-            <DownloadIcon />
-            <span>导出验证表 CSV</span>
+        <div className="row-inline">
+          <button type="button" className="btn btn-sm" onClick={handleExportValidationCsv}>
+            <Download size={14} strokeWidth={1.75} />
+            <span>导出验证 CSV</span>
           </button>
-          <button type="button" className="btn btn-primary" onClick={handleExportEngineeringCsv}>
-            <DownloadIcon />
-            <span>导出方案对比 CSV</span>
+          <button type="button" className="btn btn-primary btn-sm" onClick={handleExportEngineeringCsv}>
+            <Download size={14} strokeWidth={1.75} />
+            <span>导出工程方案 CSV</span>
           </button>
         </div>
       </div>
 
-      {/* Section 1: Analytical Validation */}
-      <section className="card">
-        <div className="card-header">
-          <div className="card-title-group">
-            <h3 className="card-title">一、物理模型理论值与仿真值对照验证（8 组工况）</h3>
+      {/* Analytical Validation Table */}
+      <section className="panel">
+        <div className="panel-header">
+          <div className="panel-title-wrap">
+            <h3 className="panel-title">一、解析公式理论值与仿真值对照验证（8 组工况）</h3>
             <HelpTip
-              title="验证口径说明"
-              body="涵盖双缝条纹间距、光栅衍射角、屏上位置、高刻线色散、二级衍射、理想分辨本领、钠双线色散间距以及 AR 波导全内反射角，直接用于项目报告理论验证章节。"
+              title="理论对照口径"
+              body="覆盖双缝间距、光栅衍射角、屏上位置、高刻线色散、二级衍射、理论分辨本领、钠双线间距与 AR 波导全内反射角。"
             />
           </div>
-          <span className="pill pill-ok">
-            全部通过 · 最大相对误差 {maxErrorPct.toFixed(4)}%（要求 ≤ 5%）
+          <span className="status-chip ok">
+            <span className="status-dot" />
+            全部通过 · 最大误差 {maxErrorPct.toFixed(4)}%
           </span>
         </div>
 
@@ -150,11 +150,11 @@ export function OptimizationView({ config, onApplyPreset }: OptimizationViewProp
           tabIndex={0}
           role="region"
           aria-labelledby="validation-caption"
-          className="table-wrapper table-auto-height"
+          className="table-wrapper auto-h"
         >
           <table className="data-table">
             <caption id="validation-caption">
-              解析公式理论值与仿真计算结果自动比对（单位均按国际标准折算）
+              解析理论值与程序仿真计算值自动核对（全部采用标准 SI 折算单位）
             </caption>
             <thead>
               <tr>
@@ -164,7 +164,7 @@ export function OptimizationView({ config, onApplyPreset }: OptimizationViewProp
                 <th>仿真值</th>
                 <th>单位</th>
                 <th>相对误差</th>
-                <th>结论</th>
+                <th>状态</th>
               </tr>
             </thead>
             <tbody>
@@ -174,10 +174,13 @@ export function OptimizationView({ config, onApplyPreset }: OptimizationViewProp
                   <td data-label="测试工况">{row.caseDescription}</td>
                   <td data-label="理论值">{row.theoreticalValue.toFixed(4)}</td>
                   <td data-label="仿真值">{row.simulatedValue.toFixed(4)}</td>
-                  <td data-label="单位" style={{ whiteSpace: "nowrap" }}>{row.unit}</td>
+                  <td data-label="单位" style={{ whiteSpace: "nowrap" }}>
+                    {row.unit}
+                  </td>
                   <td data-label="相对误差">{row.relativeErrorPercent.toFixed(4)}%</td>
-                  <td data-label="结论">
-                    <span className={`pill ${row.passed ? "pill-ok" : "pill-danger"}`}>
+                  <td data-label="状态">
+                    <span className={`status-chip ${row.passed ? "ok" : "danger"}`}>
+                      <span className="status-dot" />
                       {row.passed ? "通过" : "超差"}
                     </span>
                   </td>
@@ -188,14 +191,14 @@ export function OptimizationView({ config, onApplyPreset }: OptimizationViewProp
         </div>
       </section>
 
-      {/* Section 2: Engineering Comparison */}
-      <section className="card">
-        <div className="card-header">
-          <div className="card-title-group">
-            <h3 className="card-title">二、光谱仪工程设计方案定量对比（任务一 &amp; 任务二）</h3>
+      {/* Engineering Design Comparison */}
+      <section className="panel">
+        <div className="panel-header">
+          <div className="panel-title-wrap">
+            <h3 className="panel-title">二、光谱仪工程方案定量对比（任务一 &amp; 任务二）</h3>
             <HelpTip
               title="统一评价基准"
-              body="所有方案均在完全相同的物理模型下评估 +1 级波段覆盖、589 nm 处综合 FWHM、钠 D 双线瑞利分辨状态、相对进光通量及近似光路尺寸，绝不修改评判标准。"
+              body="四套方案与当前实验台配置在完全一致的物理模型下评估波段覆盖、589 nm FWHM、钠 D 线分辨、相对光通量与近似尺寸。"
             />
           </div>
         </div>
@@ -204,22 +207,22 @@ export function OptimizationView({ config, onApplyPreset }: OptimizationViewProp
           tabIndex={0}
           role="region"
           aria-labelledby="engineering-caption"
-          className="table-wrapper table-auto-height"
-          style={{ marginBottom: 16 }}
+          className="table-wrapper auto-h"
+          style={{ marginBottom: 14 }}
         >
           <table className="data-table">
             <caption id="engineering-caption">
-              四套典型设计方案与当前实验台参数的多指标横向权衡
+              四套工程预设与当前实验台参数的多维横向权衡
             </caption>
             <thead>
               <tr>
                 <th>设计方案</th>
-                <th>核心参数 (g / W / wₛ / L)</th>
+                <th>参数 (g / W / wₛ / L)</th>
                 <th>+1 级覆盖波段</th>
                 <th>理论 R</th>
                 <th>589 nm FWHM</th>
-                <th>分钠 D 线</th>
-                <th>相对光通量</th>
+                <th>钠 D 线</th>
+                <th>光通量</th>
                 <th>近似尺寸</th>
                 <th>操作</th>
               </tr>
@@ -230,7 +233,7 @@ export function OptimizationView({ config, onApplyPreset }: OptimizationViewProp
                 return (
                   <tr key={row.id}>
                     <th>{row.name}</th>
-                    <td data-label="核心参数">
+                    <td data-label="参数">
                       {row.grooveDensityPerMm} / {row.illuminatedWidthMm} mm / {row.slitWidthMm} mm /{" "}
                       {row.screenDistanceMm} mm
                     </td>
@@ -241,19 +244,20 @@ export function OptimizationView({ config, onApplyPreset }: OptimizationViewProp
                           : "未对准"}
                       </span>
                       {row.coversVisible380to780 ? (
-                        <span className="pill pill-ok" style={{ marginLeft: 6 }}>
-                          380–780 覆盖
+                        <span className="status-chip ok" style={{ marginLeft: 6 }}>
+                          380–780
                         </span>
                       ) : null}
                     </td>
                     <td data-label="理论 R">{Math.round(row.theoreticalR)}</td>
                     <td data-label="589 nm FWHM">{row.effectiveFwhmAt589Nm.toFixed(3)} nm</td>
-                    <td data-label="分钠 D 线">
-                      <span className={`pill ${row.resolvesSodiumD ? "pill-ok" : "pill-warn"}`}>
-                        {row.resolvesSodiumD ? "可分辨" : "不可分"}
+                    <td data-label="钠 D 线">
+                      <span className={`status-chip ${row.resolvesSodiumD ? "ok" : "warn"}`}>
+                        <span className="status-dot" />
+                        {row.resolvesSodiumD ? "可分" : "不可分"}
                       </span>
                     </td>
-                    <td data-label="相对光通量">{row.relativeThroughput.toFixed(2)}×</td>
+                    <td data-label="光通量">{row.relativeThroughput.toFixed(2)}×</td>
                     <td data-label="近似尺寸">约 {row.footprintMm} mm</td>
                     <td data-label="操作">
                       {presetObj ? (
@@ -265,7 +269,7 @@ export function OptimizationView({ config, onApplyPreset }: OptimizationViewProp
                           载入实验台
                         </button>
                       ) : (
-                        <span className="pill pill-brand">当前生效</span>
+                        <span className="status-chip">当前生效</span>
                       )}
                     </td>
                   </tr>
@@ -275,11 +279,11 @@ export function OptimizationView({ config, onApplyPreset }: OptimizationViewProp
           </table>
         </div>
 
-        <div className="two-col-grid">
+        <div className="two-col">
           {ENGINEERING_PRESETS.map((p) => (
-            <div key={p.id} className="note-box">
+            <div key={p.id} className="callout">
               <strong>{p.name}</strong>
-              <div style={{ fontSize: 12.5, color: "var(--brand)", margin: "2px 0 6px" }}>
+              <div style={{ fontSize: 12, color: "var(--text-muted)", margin: "2px 0 4px" }}>
                 {p.targetUse}
               </div>
               {p.notes}
@@ -288,28 +292,28 @@ export function OptimizationView({ config, onApplyPreset }: OptimizationViewProp
         </div>
       </section>
 
-      {/* Section 3: Oral-Defense Predict -> Simulate -> Verify Drill */}
-      <section className="card">
-        <div className="card-header">
-          <div className="card-title-group">
-            <h3 className="card-title">三、答辩随机改参预测演练（先预测趋势 → 再跑仿真验证）</h3>
+      {/* Oral Defense Predict -> Simulate -> Verify */}
+      <section className="panel">
+        <div className="panel-header">
+          <div className="panel-title-wrap">
+            <h3 className="panel-title">三、答辩随机改参预测演练（先预测 → 再实算核验）</h3>
             <HelpTip
-              title="对应任务书答辩要求"
-              body="任务书第 14 页建议：答辩时随机改变一个物理参数，要求成员先预测结果并解释原因，再运行仿真验证。每题验证数值均由物理内核实时演算。"
+              title="答辩抽查机制"
+              body="按任务书要求模拟随机修改物理参数后先盲猜物理趋势、再由物理求解器现场实算核对的闭环演练。"
             />
           </div>
-          <span className="pill pill-brand">
+          <span className="status-chip">
             第 {drillIdx + 1} / {DEFENSE_PREDICT_CHALLENGES.length} 题 · {currentDrill.topic}
           </span>
         </div>
 
-        <div className="row-wrap" style={{ marginBottom: 16 }}>
+        <div className="row-inline" style={{ marginBottom: 14 }}>
           {DEFENSE_PREDICT_CHALLENGES.map((ch, idx) => (
             <button
               key={ch.id}
               type="button"
-              className={`choice-btn ${idx === drillIdx ? "active" : ""}`}
-              style={{ padding: "0 12px" }}
+              className={`choice-tile ${idx === drillIdx ? "active" : ""}`}
+              style={{ padding: "0 11px" }}
               onClick={() => handleSelectDrill(idx)}
             >
               {idx + 1}. {ch.topic}
@@ -317,24 +321,24 @@ export function OptimizationView({ config, onApplyPreset }: OptimizationViewProp
           ))}
         </div>
 
-        <p style={{ margin: "0 0 14px", fontSize: 15.5, fontWeight: 500, color: "var(--text-primary)" }}>
+        <p style={{ margin: "0 0 12px", fontSize: 15, fontWeight: 500, color: "var(--text-primary)" }}>
           {currentDrill.question}
         </p>
 
-        <div className="control-stack" style={{ gap: 10, marginBottom: 16 }}>
+        <div className="stack-sm" style={{ marginBottom: 14 }}>
           {currentDrill.options.map((opt) => {
-            let extraClass = "";
+            let extra = "";
             if (verified) {
-              if (opt.id === currentDrill.correctOptionId) extraClass = "correct";
-              else if (opt.id === selectedOption) extraClass = "wrong";
+              if (opt.id === currentDrill.correctOptionId) extra = "correct";
+              else if (opt.id === selectedOption) extra = "wrong";
             } else if (opt.id === selectedOption) {
-              extraClass = "selected";
+              extra = "selected";
             }
             return (
               <button
                 key={opt.id}
                 type="button"
-                className={`option-card ${extraClass}`}
+                className={`option-card ${extra}`}
                 onClick={() => {
                   if (!verified) setSelectedOption(opt.id);
                 }}
@@ -345,44 +349,47 @@ export function OptimizationView({ config, onApplyPreset }: OptimizationViewProp
           })}
         </div>
 
-        <div className="row-wrap">
+        <div className="row-inline">
           <button
             type="button"
-            className="btn btn-primary"
+            className="btn btn-primary btn-sm"
             disabled={!selectedOption}
             onClick={() => setVerified(true)}
-            style={{ opacity: selectedOption ? 1 : 0.55 }}
+            style={{ opacity: selectedOption ? 1 : 0.45 }}
           >
-            运行真实物理仿真核验
+            <CheckCircle2 size={14} strokeWidth={1.8} />
+            <span>运行物理仿真核验</span>
           </button>
           <button
             type="button"
-            className="btn"
+            className="btn btn-sm"
             onClick={() => handleSelectDrill((drillIdx + 1) % DEFENSE_PREDICT_CHALLENGES.length)}
           >
-            下一道抽查题
+            <span>下一题</span>
+            <ArrowRight size={14} strokeWidth={1.75} />
           </button>
         </div>
 
         {verified && drillResult ? (
-          <div className="note-box" style={{ marginTop: 16 }}>
-            <div className="row-wrap" style={{ marginBottom: 8 }}>
+          <div className="callout" style={{ marginTop: 14 }}>
+            <div style={{ marginBottom: 6 }}>
               <span
-                className={`pill ${selectedOption === currentDrill.correctOptionId ? "pill-ok" : "pill-danger"}`}
+                className={`status-chip ${selectedOption === currentDrill.correctOptionId ? "ok" : "danger"}`}
               >
-                {selectedOption === currentDrill.correctOptionId ? "预测正确" : "预测偏差，请核对物理机理"}
+                <span className="status-dot" />
+                {selectedOption === currentDrill.correctOptionId ? "预测正确" : "预测偏差"}
               </span>
             </div>
             <div>
-              <strong>改参前实算：</strong>
+              <strong>改参前：</strong>
               {drillResult.beforeSummary}
             </div>
             <div>
-              <strong>改参后实算：</strong>
+              <strong>改参后：</strong>
               {drillResult.afterSummary}
             </div>
-            <div style={{ marginTop: 6 }}>
-              <strong>物理解释：</strong>
+            <div style={{ marginTop: 4 }}>
+              <strong>物理原因：</strong>
               {drillResult.explanation}
             </div>
           </div>

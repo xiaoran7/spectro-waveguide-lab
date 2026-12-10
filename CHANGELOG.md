@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.5.0] - 2026-12-10
+
+### Changed
+- Modernized the entire `entries/v1/` component stack and visual design language:
+  - Replaced legacy native `<input type="range">`, `<select>`, `<input type="checkbox">`, and ad-hoc tooltips with **Radix UI Primitives** (`@radix-ui/react-slider`, `select`, `switch`, `popover`) and **`lucide-react`** iconography.
+  - Redesigned into a cohesive **Neutral Zinc Studio** aesthetic (monochrome high-contrast surfaces paired with `#0c0c0e` neutral darkroom optical viewports so physical 380–780 nm spectra and lasers remain the sole color focus).
+  - Replaced the left sidebar + multi-box KPI cards with a **centered studio top segmented bar**, **frameless hairline metric ribbon**, and **right-hand Figma/Spline-style Inspector** across all 5 labs.
+  - Lifted AR waveguide state to `App.tsx` so user adjustments persist across tab switches.
+
 ## [0.4.0] - 2026-12-10
 
 ### Added

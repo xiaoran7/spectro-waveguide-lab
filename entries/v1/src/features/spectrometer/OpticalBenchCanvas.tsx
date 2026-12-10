@@ -169,11 +169,11 @@ export function OpticalBenchCanvas({
       }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      // Subtle darkroom optical bench grid
-      ctx.fillStyle = "#060b14";
+      // Subtle neutral darkroom optical bench grid
+      ctx.fillStyle = "#0c0c0e";
       ctx.fillRect(0, 0, CSS_W, CSS_H);
 
-      ctx.strokeStyle = "rgba(148, 163, 184, 0.06)";
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.04)";
       ctx.lineWidth = 1;
       for (let gx = 40; gx < CSS_W; gx += 40) {
         ctx.beginPath();
@@ -234,7 +234,7 @@ export function OpticalBenchCanvas({
 
       const lampGrad = ctx.createRadialGradient(SOURCE_X, AXIS_Y, 4, SOURCE_X, AXIS_Y, 34);
       lampGrad.addColorStop(0, beamColor);
-      lampGrad.addColorStop(1, "rgba(6, 11, 20, 0)");
+      lampGrad.addColorStop(1, "rgba(12, 12, 14, 0)");
       ctx.fillStyle = lampGrad;
       ctx.beginPath();
       ctx.arc(SOURCE_X, AXIS_Y, 34, 0, Math.PI * 2);

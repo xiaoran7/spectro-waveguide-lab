@@ -1,5 +1,5 @@
+import { Moon, Sun } from "lucide-react";
 import { useEffect } from "react";
-import { MoonIcon, SunIcon } from "./LabIcons";
 
 function getSystemScheme(): "light" | "dark" {
   return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
@@ -21,10 +21,6 @@ function applyMetaScheme(scheme: "light" | "dark" | null) {
   }
 }
 
-/**
- * Two-state theme toggle backed by <meta name="color-scheme"> and localStorage.
- * Reverts to system default (removes stored value) when toggling back to OS preference.
- */
 export function ThemeToggle() {
   useEffect(() => {
     const onStorage = (ev: StorageEvent) => {
@@ -45,27 +41,32 @@ export function ThemeToggle() {
       try {
         localStorage.removeItem("color-scheme");
       } catch {
-        /* ignore storage block */
+        /* ignore */
       }
       applyMetaScheme(null);
     } else {
       try {
         localStorage.setItem("color-scheme", target);
       } catch {
-        /* ignore storage block */
+        /* ignore */
       }
       applyMetaScheme(target);
     }
   };
 
   return (
-    <button type="button" className="btn btn-icon" onClick={handleToggle} title="切换浅色 / 深色主题">
-      <span className="theme-toggle-icon-dark">
-        <MoonIcon />
+    <button
+      type="button"
+      className="btn btn-ghost btn-icon"
+      onClick={handleToggle}
+      title="切换浅色 / 深色主题"
+    >
+      <span className="theme-icon-dark">
+        <Moon size={16} strokeWidth={1.75} />
         <span className="sr-only">切换到深色主题</span>
       </span>
-      <span className="theme-toggle-icon-light">
-        <SunIcon />
+      <span className="theme-icon-light">
+        <Sun size={16} strokeWidth={1.75} />
         <span className="sr-only">切换到浅色主题</span>
       </span>
     </button>

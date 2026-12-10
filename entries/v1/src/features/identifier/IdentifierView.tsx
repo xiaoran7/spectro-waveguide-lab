@@ -1,7 +1,8 @@
+import { Camera, Download, Eye, EyeOff, RefreshCw, Shuffle } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { HelpTip } from "../../components/HelpTip";
-import { CameraIcon, DownloadIcon } from "../../components/LabIcons";
 import { SliderControl } from "../../components/SliderControl";
+import { StudioSwitch } from "../../components/StudioPrimitives";
 import { EXTRA_SOURCES, REFERENCE_SOURCES } from "../../data/spectraDb";
 import { computeGratingLinePosition } from "../../physics/grating";
 import {
@@ -24,7 +25,6 @@ interface IdentifierViewProps {
 }
 
 type IdSubTab = "blind-box" | "photo-cal";
-
 const UNKNOWN_POOL = EXTRA_SOURCES.filter((s) => s.id.endsWith("-unknown"));
 
 export function IdentifierView({ config }: IdentifierViewProps) {
@@ -43,20 +43,16 @@ export function IdentifierView({ config }: IdentifierViewProps) {
   const chartCanvasRef = useRef<HTMLCanvasElement>(null);
 
   const idConfig: SpectrometerConfig = useMemo(() => {
-    if (!autoAlignVisible) {
-      return { ...config, orders: [1] };
-    }
+    if (!autoAlignVisible) return { ...config, orders: [1] };
     const g = config.grooveDensityPerMm;
     const L = config.screenDistanceMm;
     const pMin = computeGratingLinePosition(375, 1, g, L);
     const pMax = computeGratingLinePosition(785, 1, g, L);
     if (pMin.valid && pMax.valid && pMin.screenPositionMm !== null && pMax.screenPositionMm !== null) {
-      const center = (pMin.screenPositionMm + pMax.screenPositionMm) / 2;
-      const width = Math.max(36, (pMax.screenPositionMm - pMin.screenPositionMm) * 1.04);
       return {
         ...config,
-        detectorCenterMm: center,
-        detectorWidthMm: width,
+        detectorCenterMm: (pMin.screenPositionMm + pMax.screenPositionMm) / 2,
+        detectorWidthMm: Math.max(36, (pMax.screenPositionMm - pMin.screenPositionMm) * 1.04),
         orders: [1]
       };
     }
@@ -90,7 +86,6 @@ export function IdentifierView({ config }: IdentifierViewProps) {
       rejectionThreshold
     );
 
-    // Clean theoretical template of true source (only displayed when user clicks Reveal)
     const trueTemplateSim = simulateSpectrometer(hiddenSource, idConfig);
 
     return {
@@ -125,31 +120,30 @@ export function IdentifierView({ config }: IdentifierViewProps) {
 
     const dpr = window.devicePixelRatio || 1;
     const cssW = 860;
-    const cssH = 240;
+    const cssH = 232;
     canvas.width = cssW * dpr;
     canvas.height = cssH * dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    ctx.fillStyle = "#060b14";
+    ctx.fillStyle = "#0c0c0e";
     ctx.fillRect(0, 0, cssW, cssH);
 
-    const padL = 52;
+    const padL = 50;
     const padR = 24;
-    const padT = 26;
-    const plotH = 164;
+    const padT = 24;
+    const plotH = 160;
     const plotW = cssW - padL - padR;
 
     const wlToX = (wl: number) => padL + ((wl - 380) / 400) * plotW;
 
-    ctx.strokeStyle = "rgba(148, 163, 184, 0.14)";
-    ctx.lineWidth = 1;
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.07)";
     for (let g = 0; g <= 4; g++) {
       const y = padT + (plotH * g) / 4;
       ctx.beginPath();
       ctx.moveTo(padL, y);
       ctx.lineTo(padL + plotW, y);
       ctx.stroke();
-      ctx.fillStyle = "#94a3b8";
+      ctx.fillStyle = "#a1a1aa";
       ctx.font = "11px Inter, sans-serif";
       ctx.textAlign = "right";
       ctx.fillText((1 - g * 0.25).toFixed(2), padL - 8, y + 4);
@@ -157,12 +151,11 @@ export function IdentifierView({ config }: IdentifierViewProps) {
 
     [380, 460, 540, 620, 700, 780].forEach((wl, idx, arr) => {
       const x = wlToX(wl);
-      ctx.fillStyle = "#94a3b8";
+      ctx.fillStyle = "#a1a1aa";
       ctx.textAlign = idx === 0 ? "left" : idx === arr.length - 1 ? "right" : "center";
       ctx.fillText(`${wl} nm`, x, padT + plotH + 22);
     });
 
-    // When revealed, draw clean theoretical reference overlay (amber dashed) to compare peak shift/noise
     if (revealed) {
       const refPts = singleBlindCase.trueTemplateSamples.filter(
         (s) => s.invertedWavelengthNm !== null && s.invertedWavelengthNm >= 380 && s.invertedWavelengthNm <= 780
@@ -175,7 +168,7 @@ export function IdentifierView({ config }: IdentifierViewProps) {
           if (idx === 0) ctx.moveTo(x, y);
           else ctx.lineTo(x, y);
         });
-        ctx.strokeStyle = "rgba(251, 191, 36, 0.72)";
+        ctx.strokeStyle = "rgba(251, 191, 36, 0.78)";
         ctx.setLineDash([5, 4]);
         ctx.lineWidth = 1.5;
         ctx.stroke();
@@ -183,7 +176,6 @@ export function IdentifierView({ config }: IdentifierViewProps) {
       }
     }
 
-    // Observed noisy curve
     const validPts = singleBlindCase.samples.filter(
       (s) => s.invertedWavelengthNm !== null && s.invertedWavelengthNm >= 380 && s.invertedWavelengthNm <= 780
     );
@@ -195,12 +187,11 @@ export function IdentifierView({ config }: IdentifierViewProps) {
         if (idx === 0) ctx.moveTo(x, y);
         else ctx.lineTo(x, y);
       });
-      ctx.strokeStyle = "#38bdf8";
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = "#f4f4f5";
+      ctx.lineWidth = 1.9;
       ctx.stroke();
     }
 
-    // Detected peaks
     for (const pk of singleBlindCase.prediction.detectedPeaks) {
       const x = wlToX(pk.wavelengthNm);
       const y = padT + plotH - Math.min(1, pk.intensity) * plotH;
@@ -218,7 +209,7 @@ export function IdentifierView({ config }: IdentifierViewProps) {
       ctx.arc(x, y, 4.2, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.fillStyle = "#f8fafc";
+      ctx.fillStyle = "#fafafa";
       ctx.font = "11px Inter, sans-serif";
       ctx.textAlign = "center";
       ctx.fillText(`${pk.wavelengthNm.toFixed(1)}`, x, Math.max(14, y - 9));
@@ -263,7 +254,7 @@ export function IdentifierView({ config }: IdentifierViewProps) {
       chartCanvasRef.current,
       `report_blind_sample_${singleRound}.png`,
       `未知光源盲测反演曲线：预测 ${singleBlindCase.prediction.predictedName}（${(singleBlindCase.prediction.confidence * 100).toFixed(1)}%）`,
-      `噪声 ${(noiseLevel * 100).toFixed(1)}%，最大偏移 ±${calibrationShiftMm.toFixed(2)} mm，批量正确率 ${(batchSummary.accuracy * 100).toFixed(1)}%（${batchSummary.correctCount}/${batchSummary.totalCount}）`
+      `噪声 ${(noiseLevel * 100).toFixed(1)}%，最大偏移 ±${calibrationShiftMm.toFixed(2)} mm，批量正确率 ${(batchSummary.accuracy * 100).toFixed(1)}%`
     );
   };
 
@@ -273,246 +264,157 @@ export function IdentifierView({ config }: IdentifierViewProps) {
       singleBlindCase.prediction.predictedId === singleBlindCase.hiddenSource.id;
 
   return (
-    <div className="page-wrap">
-      <div className="page-header">
-        <div>
-          <h2 className="page-title">未知光源智能识别与实拍标定</h2>
-          <p className="page-lead">
-            基于 7 类参考光谱库，仅从探测器像素反演波长并融合峰值与余弦相似度分类；支持库外拒识与实物照片两点标定分析。
-          </p>
+    <div className="studio-container">
+      <div className="view-toolbar">
+        <div className="seg-group" role="tablist" aria-label="识别模式">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subTab === "blind-box"}
+            className={`seg-btn ${subTab === "blind-box" ? "active" : ""}`}
+            onClick={() => setSubTab("blind-box")}
+          >
+            隐藏标签盲盒与批量测试
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subTab === "photo-cal"}
+            className={`seg-btn ${subTab === "photo-cal" ? "active" : ""}`}
+            onClick={() => setSubTab("photo-cal")}
+          >
+            实拍光谱图标定分析
+          </button>
         </div>
-        <div className="row-wrap">
-          <div className="segmented" role="tablist" aria-label="识别模式">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={subTab === "blind-box"}
-              className={`seg-btn ${subTab === "blind-box" ? "active" : ""}`}
-              onClick={() => setSubTab("blind-box")}
-            >
-              隐藏标签盲盒与批量测试
+
+        {subTab === "blind-box" ? (
+          <div className="row-inline">
+            <button type="button" className="btn btn-primary btn-sm" onClick={handleDrawNext}>
+              <Shuffle size={14} strokeWidth={1.75} />
+              <span>抽取下一组盲盒</span>
             </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={subTab === "photo-cal"}
-              className={`seg-btn ${subTab === "photo-cal" ? "active" : ""}`}
-              onClick={() => setSubTab("photo-cal")}
-            >
-              实拍光谱图标定分析
+            <button type="button" className="btn btn-sm" onClick={handleExportPng}>
+              <Camera size={14} strokeWidth={1.75} />
+              <span>导出报告图</span>
+            </button>
+            <button type="button" className="btn btn-sm" onClick={handleExportBlindCsv}>
+              <Download size={14} strokeWidth={1.75} />
+              <span>导出 CSV</span>
             </button>
           </div>
-          {subTab === "blind-box" ? (
-            <>
-              <button type="button" className="btn btn-primary" onClick={handleDrawNext}>
-                抽取下一组盲盒
-              </button>
-              <button type="button" className="btn" onClick={handleExportPng}>
-                <CameraIcon />
-                <span>导出报告图</span>
-              </button>
-              <button type="button" className="btn" onClick={handleExportBlindCsv}>
-                <DownloadIcon />
-                <span>导出盲测 CSV</span>
-              </button>
-            </>
-          ) : null}
-        </div>
+        ) : null}
       </div>
 
       {subTab === "photo-cal" ? (
         <PhotoCalibratorPanel idConfig={idConfig} />
       ) : (
-        <div className="workspace-grid">
-          <section className="card control-stack">
-            <div className="card-header" style={{ marginBottom: 4 }}>
-              <div className="card-title-group">
-                <h3 className="card-title">盲测与抗干扰设置</h3>
-                <HelpTip
-                  title="无标签泄露盲测机制"
-                  body="识别算法只能读取探测器采样数组 I(x_k) 与标定几何 (L, d)，通过 λ = (d/m)·sin(atan(x/L)) 独立反演波长，严禁读取隐藏光源 ID。"
-                />
+        <div className="workbench-split">
+          <div className="stage-column">
+            <div className="metric-strip cols-3">
+              <div className="metric-cell">
+                <span className="metric-cell-label">批量总准确率</span>
+                <strong className="metric-cell-value">
+                  {(batchSummary.accuracy * 100).toFixed(1)}%
+                </strong>
+                <span className="metric-cell-sub">
+                  {batchSummary.correctCount} / {batchSummary.totalCount} 正确
+                </span>
+              </div>
+              <div className="metric-cell">
+                <span className="metric-cell-label">已知类别准确率</span>
+                <strong className="metric-cell-value">
+                  {(batchSummary.knownAccuracy * 100).toFixed(1)}%
+                </strong>
+                <span className="metric-cell-sub">
+                  {batchSummary.knownCorrect} / {batchSummary.knownTotal}（目标 ≥ 80%）
+                </span>
+              </div>
+              <div className="metric-cell">
+                <span className="metric-cell-label">库外未知拒识</span>
+                <strong className="metric-cell-value">
+                  {batchSummary.unknownTotal > 0
+                    ? `${batchSummary.unknownRejectedCorrect} / ${batchSummary.unknownTotal}`
+                    : "未启用"}
+                </strong>
+                <span className="metric-cell-sub">Cd / Li 未知防误报</span>
               </div>
             </div>
 
-            <SliderControl
-              label="探测器高斯噪声"
-              value={noiseLevel}
-              min={0}
-              max={0.12}
-              step={0.005}
-              formatValue={(v) => `${(v * 100).toFixed(1)}%`}
-              onChange={setNoiseLevel}
-            />
-
-            <SliderControl
-              label="最大机械标定偏移"
-              value={calibrationShiftMm}
-              min={0}
-              max={0.6}
-              step={0.02}
-              formatValue={(v) => `±${v.toFixed(2)} mm`}
-              onChange={setCalibrationShiftMm}
-            />
-
-            <SliderControl
-              label="未知类别拒识阈值"
-              value={rejectionThreshold}
-              min={0.45}
-              max={0.85}
-              step={0.02}
-              formatValue={(v) => `${Math.round(v * 100)}%`}
-              onChange={setRejectionThreshold}
-            />
-
-            <div className="field-group">
-              <span className="field-label-row">批量独立盲测次数</span>
-              <div className="preset-grid-3">
-                {[10, 20, 40].map((cnt) => (
-                  <button
-                    key={cnt}
-                    type="button"
-                    className={`choice-btn ${trialCount === cnt ? "active" : ""}`}
-                    onClick={() => setTrialCount(cnt)}
-                  >
-                    {cnt} 次
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <label className="checkbox-row">
-              <input
-                type="checkbox"
-                checked={includeUnknowns}
-                onChange={(e) => setIncludeUnknowns(e.target.checked)}
-              />
-              <span>混入库外未知源（Cd / Li）拒识</span>
-            </label>
-
-            <label className="checkbox-row">
-              <input
-                type="checkbox"
-                checked={autoAlignVisible}
-                onChange={(e) => setAutoAlignVisible(e.target.checked)}
-              />
-              <span>自动对准 380–780 nm 全可见光采集窗</span>
-            </label>
-
-            <button type="button" className="btn" onClick={() => setSeed((s) => s + 137)}>
-              更换随机种子重跑（当前 #{seed}）
-            </button>
-
-            <div className="note-box">
-              <strong>参考数据库（7 类）：</strong>
-              {REFERENCE_SOURCES.map((s) => s.shortName).join("、")}
-            </div>
-          </section>
-
-          <div className="control-stack" style={{ gap: 18 }}>
-            <section className="card">
-              <div className="card-header">
-                <div className="card-title-group">
-                  <h3 className="card-title">单次未知样本反演（样本 #{singleRound}）</h3>
+            <section className="panel" style={{ padding: 16 }}>
+              <div className="panel-header" style={{ marginBottom: 12 }}>
+                <div className="panel-title-wrap">
+                  <h2 className="panel-title">单次盲测反演（样本 #{singleRound}）</h2>
                   <span
-                    className={`pill ${singleBlindCase.prediction.rejected ? "pill-warn" : "pill-brand"}`}
+                    className={`status-chip ${singleBlindCase.prediction.rejected ? "warn" : "ok"}`}
                   >
-                    预测：{singleBlindCase.prediction.predictedName}（
-                    {(singleBlindCase.prediction.confidence * 100).toFixed(1)}%）
+                    <span className="status-dot" />
+                    {singleBlindCase.prediction.predictedName} ·{" "}
+                    {(singleBlindCase.prediction.confidence * 100).toFixed(1)}%
                   </span>
                 </div>
-                <button type="button" className="btn" onClick={() => setRevealed((r) => !r)}>
-                  {revealed ? "隐藏真实标签" : "揭晓真实标签并叠加对照"}
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => setRevealed((r) => !r)}
+                >
+                  {revealed ? <EyeOff size={14} /> : <Eye size={14} />}
+                  <span>{revealed ? "隐藏标签" : "揭晓真实标签"}</span>
                 </button>
               </div>
 
               {revealed ? (
-                <div className="note-box" style={{ marginBottom: 14 }}>
+                <div className="callout" style={{ marginBottom: 12 }}>
                   <strong>真实隐藏光源：</strong>
-                  {singleBlindCase.hiddenSource.name}（图中黄色虚线为无噪理论对照谱）· 实际标定偏移{" "}
-                  {singleBlindCase.appliedShift.toFixed(3)} mm ·
-                  <span
-                    className={`pill ${singleCorrect ? "pill-ok" : "pill-danger"}`}
-                    style={{ marginLeft: 8 }}
-                  >
+                  {singleBlindCase.hiddenSource.name}（黄虚线为理论对照）· 偏移{" "}
+                  {singleBlindCase.appliedShift.toFixed(3)} mm ·{" "}
+                  <span className={`status-chip ${singleCorrect ? "ok" : "danger"}`}>
+                    <span className="status-dot" />
                     {singleCorrect ? "识别正确" : "识别失误"}
                   </span>
                 </div>
               ) : null}
 
-              <div className="canvas-stage" style={{ marginBottom: 14 }}>
+              <div className="viewport-frame" style={{ marginBottom: 14 }}>
                 <canvas ref={chartCanvasRef} />
-                <div className="canvas-readout">
+                <div className="viewport-footer">
                   <span>
-                    反演检测主峰（{singleBlindCase.prediction.detectedPeaks.length} 个）：
-                    {singleBlindCase.prediction.detectedPeaks.length > 0
-                      ? singleBlindCase.prediction.detectedPeaks
-                          .map((p) => `${p.wavelengthNm.toFixed(1)} nm`)
-                          .join(" · ")
-                      : "连续宽谱（无孤立尖峰）"}
+                    主峰（{singleBlindCase.prediction.detectedPeaks.length}）：
+                    <strong>
+                      {singleBlindCase.prediction.detectedPeaks.length > 0
+                        ? singleBlindCase.prediction.detectedPeaks
+                            .map((p) => `${p.wavelengthNm.toFixed(1)} nm`)
+                            .join(" · ")
+                        : "连续宽谱"}
+                    </strong>
                   </span>
-                  <span>依据：{singleBlindCase.prediction.reason}</span>
+                  <span>{singleBlindCase.prediction.reason}</span>
                 </div>
               </div>
 
-              <div className="control-stack" style={{ gap: 10 }}>
+              <div className="stack-sm">
                 {singleBlindCase.prediction.candidates.slice(0, 4).map((cand) => (
-                  <div key={cand.sourceId} className="field-group" style={{ gap: 4 }}>
-                    <div className="field-label-row" style={{ fontSize: 13.5 }}>
-                      <span>{cand.sourceName}</span>
-                      <span className="field-value">{(cand.score * 100).toFixed(1)}%</span>
+                  <div key={cand.sourceId} className="slider-field" style={{ gap: 4 }}>
+                    <div className="slider-header">
+                      <span className="slider-label">{cand.sourceName}</span>
+                      <span className="slider-value">{(cand.score * 100).toFixed(1)}%</span>
                     </div>
-                    <div className="progress-bar-track">
+                    <div className="progress-track">
                       <div
-                        className="progress-bar-fill"
+                        className="progress-fill"
                         style={{ width: `${Math.round(cand.score * 100)}%` }}
                       />
                     </div>
-                    <span className="metric-sub">{cand.evidence}</span>
+                    <span className="panel-hint">{cand.evidence}</span>
                   </div>
                 ))}
               </div>
             </section>
 
-            <section className="card">
-              <div className="card-header">
-                <h3 className="card-title">批量独立盲测统计（共 {batchSummary.totalCount} 次）</h3>
-                <span
-                  className={`pill ${batchSummary.knownAccuracy >= 0.8 ? "pill-ok" : "pill-warn"}`}
-                >
-                  总正确率 {(batchSummary.accuracy * 100).toFixed(1)}% · 已知类{" "}
-                  {(batchSummary.knownAccuracy * 100).toFixed(1)}%
-                </span>
+            <section className="panel" style={{ padding: 16 }}>
+              <div className="panel-header" style={{ marginBottom: 10 }}>
+                <h2 className="panel-title">批量独立盲测明细（共 {batchSummary.totalCount} 次）</h2>
+                <span className="panel-hint">随机种子 #{seed}</span>
               </div>
-
-              <div className="metrics-grid-3" style={{ marginBottom: 16 }}>
-                <div className="metric-card">
-                  <span className="metric-label">总正确 / 总测试</span>
-                  <strong className="metric-value">
-                    {batchSummary.correctCount} / {batchSummary.totalCount}
-                  </strong>
-                  <span className="metric-sub">任务书低噪目标 ≥ 80%</span>
-                </div>
-                <div className="metric-card">
-                  <span className="metric-label">已知类别准确率</span>
-                  <strong className="metric-value">
-                    {(batchSummary.knownAccuracy * 100).toFixed(1)}%
-                  </strong>
-                  <span className="metric-sub">
-                    {batchSummary.knownCorrect} / {batchSummary.knownTotal} 命中
-                  </span>
-                </div>
-                <div className="metric-card">
-                  <span className="metric-label">库外未知拒识成功</span>
-                  <strong className="metric-value">
-                    {batchSummary.unknownTotal > 0
-                      ? `${batchSummary.unknownRejectedCorrect} / ${batchSummary.unknownTotal}`
-                      : "未启用"}
-                  </strong>
-                  <span className="metric-sub">Cd / Li 未知元素防误报</span>
-                </div>
-              </div>
-
               <div
                 tabIndex={0}
                 role="region"
@@ -521,16 +423,16 @@ export function IdentifierView({ config }: IdentifierViewProps) {
               >
                 <table className="data-table">
                   <caption id="blind-table-caption">
-                    逐次隐藏标签盲测记录（种子 #{seed}，噪声 {(noiseLevel * 100).toFixed(1)}%）
+                    逐次隐藏标签独立盲测记录（严格从像素坐标反演，零标签泄露）
                   </caption>
                   <thead>
                     <tr>
                       <th>序号</th>
                       <th>真实隐藏光源</th>
-                      <th>算法预测结果</th>
+                      <th>算法预测</th>
                       <th>匹配度</th>
                       <th>偏移 (mm)</th>
-                      <th>判定</th>
+                      <th>结果</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -538,11 +440,12 @@ export function IdentifierView({ config }: IdentifierViewProps) {
                       <tr key={t.trialIndex}>
                         <th>#{t.trialIndex}</th>
                         <td data-label="真实隐藏光源">{t.trueSourceName}</td>
-                        <td data-label="算法预测结果">{t.predictedName}</td>
+                        <td data-label="算法预测">{t.predictedName}</td>
                         <td data-label="匹配度">{(t.confidence * 100).toFixed(1)}%</td>
                         <td data-label="偏移 (mm)">{t.calibrationShiftMm.toFixed(3)}</td>
-                        <td data-label="判定">
-                          <span className={`pill ${t.correct ? "pill-ok" : "pill-danger"}`}>
+                        <td data-label="结果">
+                          <span className={`status-chip ${t.correct ? "ok" : "danger"}`}>
+                            <span className="status-dot" />
                             {t.correct ? "正确" : "失误"}
                           </span>
                         </td>
@@ -553,6 +456,86 @@ export function IdentifierView({ config }: IdentifierViewProps) {
               </div>
             </section>
           </div>
+
+          <aside className="inspector" aria-label="盲测控制参数">
+            <div className="inspector-section">
+              <div className="inspector-heading">
+                <span>干扰与噪声</span>
+                <HelpTip
+                  title="无标签泄露盲测"
+                  body="识别器仅接收带噪探测器像素数组，经 λ = (d/m)·sin(atan(x/L)) 独立反演波长并比对 7 类参考库。"
+                />
+              </div>
+              <SliderControl
+                label="高斯白噪声"
+                value={noiseLevel}
+                min={0}
+                max={0.12}
+                step={0.005}
+                formatValue={(v) => `${(v * 100).toFixed(1)}%`}
+                onChange={setNoiseLevel}
+              />
+              <SliderControl
+                label="最大标定偏移"
+                value={calibrationShiftMm}
+                min={0}
+                max={0.6}
+                step={0.02}
+                formatValue={(v) => `±${v.toFixed(2)} mm`}
+                onChange={setCalibrationShiftMm}
+              />
+              <SliderControl
+                label="拒识阈值"
+                value={rejectionThreshold}
+                min={0.45}
+                max={0.85}
+                step={0.02}
+                formatValue={(v) => `${Math.round(v * 100)}%`}
+                onChange={setRejectionThreshold}
+              />
+            </div>
+
+            <div className="inspector-section">
+              <span className="inspector-heading">测试批次</span>
+              <div className="choice-grid-3">
+                {[10, 20, 40].map((cnt) => (
+                  <button
+                    key={cnt}
+                    type="button"
+                    className={`choice-tile ${trialCount === cnt ? "active" : ""}`}
+                    onClick={() => setTrialCount(cnt)}
+                  >
+                    {cnt} 次
+                  </button>
+                ))}
+              </div>
+              <StudioSwitch
+                label="混入库外未知源（Cd / Li）"
+                checked={includeUnknowns}
+                onCheckedChange={setIncludeUnknowns}
+              />
+              <StudioSwitch
+                label="自动对准 380–780 nm 窗"
+                checked={autoAlignVisible}
+                onCheckedChange={setAutoAlignVisible}
+              />
+              <button
+                type="button"
+                className="btn btn-full"
+                onClick={() => setSeed((s) => s + 137)}
+              >
+                <RefreshCw size={14} strokeWidth={1.75} />
+                <span>切换随机种子（#{seed}）</span>
+              </button>
+            </div>
+
+            <div className="inspector-section">
+              <div className="callout">
+                <strong>参考库（7 类）：</strong>
+                {REFERENCE_SOURCES.map((s) => s.shortName).join("、")}
+              </div>
+            </div>
+          </aside>
         </div>
       )}
     </div>
