@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { HelpTip } from "../../components/HelpTip";
 import { SliderControl } from "../../components/SliderControl";
 import { StudioSwitch } from "../../components/StudioPrimitives";
+import { DEFAULT_SPECTROMETER_CONFIG } from "../../data/opticalCatalog";
 import { EXTRA_SOURCES, REFERENCE_SOURCES } from "../../data/spectraDb";
 import { computeGratingLinePosition } from "../../physics/grating";
 import {
@@ -57,11 +58,7 @@ export function IdentifierView({ config }: IdentifierViewProps) {
       };
     }
     return {
-      ...config,
-      grooveDensityPerMm: 600,
-      screenDistanceMm: 200,
-      detectorCenterMm: 76,
-      detectorWidthMm: 78,
+      ...DEFAULT_SPECTROMETER_CONFIG,
       orders: [1]
     };
   }, [config, autoAlignVisible]);

@@ -318,12 +318,18 @@ export function simulateSpectrometer(
     };
   }
 
+  const coverage = computeDetectorCoverageNm(config);
+  const centerWl =
+    coverage !== null
+      ? Math.max(380, Math.min(780, (coverage[0] + coverage[1]) / 2))
+      : 550;
+
   return {
     samples,
     mappedLines,
-    broadeningAt550Nm: computeBroadeningBreakdown(550, 1, config),
+    broadeningAt550Nm: computeBroadeningBreakdown(centerWl, 1, config),
     relativeThroughput,
-    wavelengthCoverageNm: computeDetectorCoverageNm(config),
+    wavelengthCoverageNm: coverage,
     maxRawIntensity
   };
 }

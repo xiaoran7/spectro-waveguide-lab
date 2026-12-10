@@ -1,32 +1,38 @@
-import { ArrowRight, CheckCircle2, Download } from "lucide-react";
+import { ArrowRight, CheckCircle2, Download, RefreshCw } from "lucide-react";
 import { useMemo, useState } from "react";
 import { HelpTip } from "../../components/HelpTip";
 import { ENGINEERING_PRESETS } from "../../data/spectraDb";
-import { DEFENSE_PREDICT_CHALLENGES } from "../../physics/predictChallenge";
+import { buildDefenseChallengeSet } from "../../physics/predictChallenge";
 import {
   downloadCsv,
   evaluateEngineeringDesigns,
   runAnalyticalValidationSuite
 } from "../../physics/validation";
-import type { SpectrometerConfig } from "../../physics/types";
+import type { SpectrometerConfig, WaveguideConfig } from "../../physics/types";
 
 interface OptimizationViewProps {
   config: SpectrometerConfig;
+  wgConfig: WaveguideConfig;
   onApplyPreset: (next: SpectrometerConfig) => void;
 }
 
-export function OptimizationView({ config, onApplyPreset }: OptimizationViewProps) {
+export function OptimizationView({ config, wgConfig, onApplyPreset }: OptimizationViewProps) {
   const validationRows = useMemo(() => runAnalyticalValidationSuite(), []);
   const comparisonRows = useMemo(
     () => evaluateEngineeringDesigns(ENGINEERING_PRESETS, config),
     [config]
   );
 
+  const [drillBatchSeed, setDrillBatchSeed] = useState(0);
   const [drillIdx, setDrillIdx] = useState(0);
   const [selectedOption, setSelectedOption] = useState<string | null>(null);
   const [verified, setVerified] = useState(false);
 
-  const currentDrill = DEFENSE_PREDICT_CHALLENGES[drillIdx];
+  const challenges = useMemo(
+    () => buildDefenseChallengeSet(config, wgConfig, drillBatchSeed),
+    [config, wgConfig, drillBatchSeed]
+  );
+  const currentDrill = challenges[drillIdx] ?? challenges[0];
   const drillResult = useMemo(
     () => (verified ? currentDrill.verifySimulation() : null),
     [currentDrill, verified]
@@ -302,13 +308,27 @@ export function OptimizationView({ config, onApplyPreset }: OptimizationViewProp
               body="按任务书要求模拟随机修改物理参数后先盲猜物理趋势、再由物理求解器现场实算核对的闭环演练。"
             />
           </div>
-          <span className="status-chip">
-            第 {drillIdx + 1} / {DEFENSE_PREDICT_CHALLENGES.length} 题 · {currentDrill.topic}
-          </span>
+          <div className="row-inline">
+            <span className="status-chip">
+              第 {drillIdx + 1} / {challenges.length} 题 · {currentDrill.topic}
+            </span>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => {
+                setDrillBatchSeed((s) => s + 1);
+                setSelectedOption(null);
+                setVerified(false);
+              }}
+            >
+              <RefreshCw size={13} strokeWidth={1.8} />
+              <span>基于当前参数随机刷新题组</span>
+            </button>
+          </div>
         </div>
 
         <div className="row-inline" style={{ marginBottom: 14 }}>
-          {DEFENSE_PREDICT_CHALLENGES.map((ch, idx) => (
+          {challenges.map((ch, idx) => (
             <button
               key={ch.id}
               type="button"
@@ -363,7 +383,7 @@ export function OptimizationView({ config, onApplyPreset }: OptimizationViewProp
           <button
             type="button"
             className="btn btn-sm"
-            onClick={() => handleSelectDrill((drillIdx + 1) % DEFENSE_PREDICT_CHALLENGES.length)}
+            onClick={() => handleSelectDrill((drillIdx + 1) % challenges.length)}
           >
             <span>下一题</span>
             <ArrowRight size={14} strokeWidth={1.75} />

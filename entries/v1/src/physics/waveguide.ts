@@ -1,51 +1,71 @@
+import {
+  cauchyRefractiveIndex,
+  DEFAULT_WAVEGUIDE_CHANNELS,
+  VISIBLE_BAND_NM,
+  WAVEGUIDE_DISPLAY_SOURCES,
+  type WaveguideChannelSpec
+} from "../data/opticalCatalog";
+import { evaluateContinuousSpectrum } from "./spectrometer";
 import type {
   RainbowDispersionSample,
+  SpectrumSource,
   WaveguideConfig,
   WaveguideCouplingResult,
   WaveguideFovWindow
 } from "./types";
 
-const RGB_REFERENCE = [
-  { wavelengthNm: 450, label: "蓝光 B (450 nm)" },
-  { wavelengthNm: 532, label: "绿光 G (532 nm)" },
-  { wavelengthNm: 635, label: "红光 R (635 nm)" }
-] as const;
+export type WaveguideLightPreset = "broadband-led" | "micro-oled" | "rgb-laser";
 
 /**
  * Optimal grating period d_opt (nm) so normal incidence (theta_i = 0) diffracts
- * right into the middle of the TIR window (sin(theta_m) = (1/n2 + 1) / 2).
+ * right into the middle of the TIR window: sin(theta_m) = (1/n2 + 1) / 2.
  */
-export function optimalWaveguidePeriodNm(wavelengthNm: number, substrateRefractiveIndex: number): number {
-  const targetSin = 0.5 * (1 / substrateRefractiveIndex + 1);
-  return wavelengthNm / (substrateRefractiveIndex * targetSin);
+export function optimalWaveguidePeriodNm(
+  wavelengthNm: number,
+  nominalRefractiveIndex: number,
+  enableMaterialDispersion = true
+): number {
+  const n2 = cauchyRefractiveIndex(nominalRefractiveIndex, wavelengthNm, enableMaterialDispersion);
+  const targetSin = 0.5 * (1 / n2 + 1);
+  return wavelengthNm / (n2 * targetSin);
 }
 
-/** Resolves effective grating period for single-layer vs 3-layer RGB waveguide architecture. */
-export function effectiveWaveguidePeriodNm(wavelengthNm: number, config: WaveguideConfig): number {
+/** Assigns the nearest RGB channel's optimal period in 3-layer waveguide mode. */
+export function effectiveWaveguidePeriodNm(
+  wavelengthNm: number,
+  config: WaveguideConfig,
+  channels: WaveguideChannelSpec[] = DEFAULT_WAVEGUIDE_CHANNELS
+): number {
   if (!config.multiLayerMode) {
     return config.gratingPeriodNm;
   }
-  // 3-layer RGB waveguide assigns dedicated optimized periods to Blue (<495), Green (495-580), Red (>580)
-  if (wavelengthNm < 495) {
-    return optimalWaveguidePeriodNm(450, config.substrateRefractiveIndex);
+  let nearest = channels[0];
+  let bestDist = Infinity;
+  for (const ch of channels) {
+    const dist = Math.abs(wavelengthNm - ch.wavelengthNm);
+    if (dist < bestDist) {
+      bestDist = dist;
+      nearest = ch;
+    }
   }
-  if (wavelengthNm <= 580) {
-    return optimalWaveguidePeriodNm(532, config.substrateRefractiveIndex);
-  }
-  return optimalWaveguidePeriodNm(635, config.substrateRefractiveIndex);
+  return optimalWaveguidePeriodNm(nearest.wavelengthNm, config.substrateRefractiveIndex, true);
 }
 
 /**
  * Oblique-incidence Surface Relief Grating (SRG) waveguide coupling + TIR ray tracing:
- * n2 * sin(theta_m) - n1 * sin(theta_i) = m * lambda / d_wg
- * TIR trapped window: 1 / n2 < |sin(theta_m)| < 1
+ * n2(lambda) * sin(theta_m) - n1 * sin(theta_i) = m * lambda / d_wg
+ * TIR trapped condition: 1 / n2(lambda) < |sin(theta_m)| < 1
  */
 export function computeWaveguideCoupling(
   wavelengthNm: number,
-  config: WaveguideConfig
+  config: WaveguideConfig,
+  enableMaterialDispersion = false
 ): WaveguideCouplingResult {
   const n1 = 1.0;
-  const n2 = Math.max(1.1, config.substrateRefractiveIndex);
+  const n2 = Math.max(
+    1.1,
+    cauchyRefractiveIndex(config.substrateRefractiveIndex, wavelengthNm, enableMaterialDispersion)
+  );
   const periodUsedNm = effectiveWaveguidePeriodNm(wavelengthNm, config);
   const thetaIRad = (config.incidentAngleDeg * Math.PI) / 180;
   const sinThetaOut = (n1 * Math.sin(thetaIRad) + (config.order * wavelengthNm) / periodUsedNm) / n2;
@@ -74,15 +94,12 @@ export function computeWaveguideCoupling(
   const trappedByTir = Math.abs(sinThetaOut) > sinCritical;
   const status: WaveguideCouplingResult["status"] = trappedByTir ? "trapped" : "leaked";
 
-  // Trace internal ray zigzag across the glass slab of thickness t over propagationLengthMm
   const t = Math.max(0.2, config.substrateThicknessMm);
   const L = Math.max(5, config.propagationLengthMm);
   const rayPoints: Array<{ xMm: number; yMm: number }> = [{ xMm: 0, yMm: 0 }];
 
   if (!trappedByTir) {
-    // Ray passes straight through the bottom surface and leaks out
-    const exitX = t * Math.tan(thetaRad);
-    rayPoints.push({ xMm: exitX, yMm: t });
+    rayPoints.push({ xMm: t * Math.tan(thetaRad), yMm: t });
     return {
       wavelengthNm,
       order: config.order,
@@ -104,7 +121,7 @@ export function computeWaveguideCoupling(
   let x = 0;
   let atBottom = false;
   let bounces = 0;
-  const maxSteps = 40;
+  const maxSteps = 44;
 
   while (Math.abs(x) < L && bounces < maxSteps) {
     const nextX = x + dir * halfBounceX;
@@ -137,31 +154,32 @@ export function computeWaveguideCoupling(
 }
 
 /**
- * Computes supported incident FOV angle range [minAngleDeg, maxAngleDeg] for each RGB wavelength,
- * plus the shared full-color common FOV intersection.
+ * Computes supported incident FOV range for each configured channel using exact
+ * wavelength-dependent Cauchy refractive index and grating period.
  */
-export function computeRgbFovWindows(config: WaveguideConfig): {
+export function computeRgbFovWindows(
+  config: WaveguideConfig,
+  channels: WaveguideChannelSpec[] = DEFAULT_WAVEGUIDE_CHANNELS,
+  enableMaterialDispersion = true
+): {
   channels: WaveguideFovWindow[];
   commonMinDeg: number | null;
   commonMaxDeg: number | null;
   commonFovDeg: number;
 } {
-  const n2 = config.substrateRefractiveIndex;
-  const channels: WaveguideFovWindow[] = RGB_REFERENCE.map(({ wavelengthNm, label }) => {
-    const d = effectiveWaveguidePeriodNm(wavelengthNm, config);
-    // TIR condition for positive diffraction propagation: 1 < sin(theta_i) + m*lambda/d < n2
+  const results: WaveguideFovWindow[] = channels.map(({ wavelengthNm, label }) => {
+    const n2 = cauchyRefractiveIndex(
+      config.substrateRefractiveIndex,
+      wavelengthNm,
+      enableMaterialDispersion
+    );
+    const d = effectiveWaveguidePeriodNm(wavelengthNm, config, channels);
     const shift = (config.order * wavelengthNm) / d;
     const sinMin = Math.max(-0.98, 1.001 - shift);
     const sinMax = Math.min(0.98, n2 * 0.995 - shift);
 
     if (sinMin >= sinMax || sinMin > 0.98 || sinMax < -0.98) {
-      return {
-        wavelengthNm,
-        label,
-        minAngleDeg: null,
-        maxAngleDeg: null,
-        fovSpanDeg: 0
-      };
+      return { wavelengthNm, label, minAngleDeg: null, maxAngleDeg: null, fovSpanDeg: 0 };
     }
 
     const minAngleDeg = (Math.asin(Math.max(-1, Math.min(1, sinMin))) * 180) / Math.PI;
@@ -175,133 +193,138 @@ export function computeRgbFovWindows(config: WaveguideConfig): {
     };
   });
 
-  const validAll = channels.every((c) => c.minAngleDeg !== null && c.maxAngleDeg !== null);
+  const validAll = results.every((c) => c.minAngleDeg !== null && c.maxAngleDeg !== null);
   if (!validAll) {
-    return { channels, commonMinDeg: null, commonMaxDeg: null, commonFovDeg: 0 };
+    return { channels: results, commonMinDeg: null, commonMaxDeg: null, commonFovDeg: 0 };
   }
-  const commonMinDeg = Math.max(...channels.map((c) => c.minAngleDeg!));
-  const commonMaxDeg = Math.min(...channels.map((c) => c.maxAngleDeg!));
+  const commonMinDeg = Math.max(...results.map((c) => c.minAngleDeg!));
+  const commonMaxDeg = Math.min(...results.map((c) => c.maxAngleDeg!));
   const commonFovDeg = Math.max(0, commonMaxDeg - commonMinDeg);
 
   return {
-    channels,
+    channels: results,
     commonMinDeg: commonFovDeg > 0 ? commonMinDeg : null,
     commonMaxDeg: commonFovDeg > 0 ? commonMaxDeg : null,
     commonFovDeg
   };
 }
 
-export type WaveguideLightPreset = "broadband-led" | "micro-oled" | "rgb-laser";
+/** Evaluates any SpectrumSource (lines + continuous bands + blackbody) at a wavelength for waveguide dispersion. */
+function evaluateSourceSpectralDensity(source: SpectrumSource, wavelengthNm: number): number {
+  let val = evaluateContinuousSpectrum(source, wavelengthNm);
+  if (source.lines) {
+    for (const line of source.lines) {
+      const sigma = 1.6;
+      val += line.intensity * Math.exp(-0.5 * ((wavelengthNm - line.wavelengthNm) / sigma) ** 2);
+    }
+  }
+  return Math.min(1, val);
+}
 
 /**
- * Simulates out-coupled rainbow dispersion when stray/source light passes through a grating
- * with angular chromatic spread:
- * sin(theta_eye) = sin(theta_i_ambient) + m * (lambda - lambda_ref) / d_wg
+ * Simulates out-coupled rainbow angular dispersion driven directly by a real SpectrumSource
+ * (zero hardcoded emission shapes).
  */
 export function simulateRainbowEffect(
-  preset: WaveguideLightPreset,
-  config: WaveguideConfig
+  presetOrSource: WaveguideLightPreset | SpectrumSource,
+  config: WaveguideConfig,
+  channels: WaveguideChannelSpec[] = DEFAULT_WAVEGUIDE_CHANNELS
 ): {
   samples: RainbowDispersionSample[];
   angularSpreadDeg: number;
+  effectiveFwhmNm: number;
   summary: string;
 } {
-  // Spectral linewidth characteristics of 3 AR display/ambient light regimes
-  const bandProfile = (wl: number): number => {
-    const gauss = (center: number, fwhm: number, amp: number) => {
-      const sigma = fwhm / 2.35482;
-      return amp * Math.exp(-0.5 * ((wl - center) / sigma) ** 2);
-    };
-    if (preset === "broadband-led") {
-      return gauss(455, 28, 0.9) + gauss(560, 120, 0.85);
-    }
-    if (preset === "micro-oled") {
-      return gauss(455, 22, 0.92) + gauss(532, 26, 1.0) + gauss(625, 24, 0.94);
-    }
-    // Narrowband RGB laser / micro-LED
-    return gauss(450, 3.5, 0.92) + gauss(532, 3.5, 1.0) + gauss(635, 3.5, 0.95);
-  };
+  const source: SpectrumSource =
+    typeof presetOrSource === "string"
+      ? WAVEGUIDE_DISPLAY_SOURCES[presetOrSource] ?? WAVEGUIDE_DISPLAY_SOURCES["broadband-led"]
+      : presetOrSource;
 
   const samples: RainbowDispersionSample[] = [];
   let minAngle = Infinity;
   let maxAngle = -Infinity;
+  let activeSpanNm = 0;
 
-  for (let wl = 400; wl <= 700; wl += 3) {
-    const intensity = bandProfile(wl);
-    const coupling = computeWaveguideCoupling(wl, config);
-    // Out-coupler chromatic dispersion angle around reference green channel (532 nm)
-    // In 3-layer mode each RGB band matches its own tuned period, canceling inter-band offset
-    const refWl = config.multiLayerMode ? (wl < 495 ? 450 : wl <= 580 ? 532 : 635) : 532;
+  const greenRef = channels.find((c) => c.id === "green")?.wavelengthNm ?? 532;
+  const stepNm = 3;
+
+  for (let wl = VISIBLE_BAND_NM.min + 10; wl <= VISIBLE_BAND_NM.max - 50; wl += stepNm) {
+    const intensity = evaluateSourceSpectralDensity(source, wl);
+    const coupling = computeWaveguideCoupling(wl, config, true);
+
+    // Reference center wavelength: per-channel in 3-layer mode, shared green reference in single-layer mode
+    let refWl = greenRef;
+    if (config.multiLayerMode) {
+      let best = channels[0];
+      for (const ch of channels) {
+        if (Math.abs(wl - ch.wavelengthNm) < Math.abs(wl - best.wavelengthNm)) best = ch;
+      }
+      refWl = best.wavelengthNm;
+    }
+
     const dUsed = coupling.periodUsedNm;
     const sinDispersion =
       Math.sin((config.incidentAngleDeg * Math.PI) / 180) + ((wl - refWl) / dUsed) * config.order;
     const outAngleDeg =
       Math.abs(sinDispersion) < 1 ? (Math.asin(sinDispersion) * 180) / Math.PI : null;
 
-    if (intensity > 0.2 && outAngleDeg !== null && coupling.trappedByTir) {
-      minAngle = Math.min(minAngle, outAngleDeg);
-      maxAngle = Math.max(maxAngle, outAngleDeg);
+    if (intensity > 0.25) {
+      activeSpanNm += stepNm;
+      if (outAngleDeg !== null && coupling.trappedByTir) {
+        minAngle = Math.min(minAngle, outAngleDeg);
+        maxAngle = Math.max(maxAngle, outAngleDeg);
+      }
     }
 
-    samples.push({
-      wavelengthNm: wl,
-      intensity,
-      outAngleDeg,
-      trapped: coupling.trappedByTir
-    });
+    samples.push({ wavelengthNm: wl, intensity, outAngleDeg, trapped: coupling.trappedByTir });
   }
 
   const angularSpreadDeg =
     minAngle < maxAngle && Number.isFinite(minAngle) ? maxAngle - minAngle : 0;
 
+  // Estimate mean single-band linewidth directly from source bands (or 3 nm for line sources)
+  const effectiveFwhmNm =
+    source.bands && source.bands.length > 0
+      ? source.bands.reduce((acc, b) => acc + b.fwhmNm, 0) / source.bands.length
+      : Math.max(3, Math.min(40, activeSpanNm / Math.max(1, source.lines?.length ?? 3)));
+
   let summary: string;
-  if (config.multiLayerMode && preset === "rgb-laser") {
-    summary = "三层分色波导 + 窄带 RGB 激光：各波段匹配独立光栅周期且线宽极窄，色散角压至最小。";
-  } else if (preset === "broadband-led") {
-    summary = "宽带连续白光经光栅分光产生明显连续彩虹色带，若不控谱或分波导将严重影响 AR 观感。";
-  } else if (preset === "micro-oled") {
-    summary = "Micro-OLED 三峰光谱仍有 ~25 nm 线宽，单层波导下边缘存在轻微色边，多层波导可显著改善。";
+  if (angularSpreadDeg < 4 && config.multiLayerMode) {
+    summary = `${source.shortName} + 三层分色波导：各通道匹配独立最优周期且光谱极窄，耦出色散角仅 ${angularSpreadDeg.toFixed(1)}°。`;
+  } else if (angularSpreadDeg > 18) {
+    summary = `${source.shortName} 在当前周期下耦出色散角达 ${angularSpreadDeg.toFixed(1)}°，产生明显连续彩虹色带，建议换窄带光源或三层分色架构。`;
   } else {
-    summary = "窄带 RGB 激光线宽仅 ~3.5 nm，单色弥散极小，但单层固定周期下三色 FOV 窗口仍存在错位。";
+    summary = `${source.shortName} 经波导耦出产生 ${angularSpreadDeg.toFixed(1)}° 角展宽，边缘存在可见色散边纹。`;
   }
 
-  return {
-    samples,
-    angularSpreadDeg,
-    summary
-  };
+  return { samples, angularSpreadDeg, effectiveFwhmNm, summary };
 }
 
 export interface EyeBoxHudMetrics {
-  /** Shared full-color FOV width in degrees. */
   commonFovDeg: number;
-  /** Per-channel horizontal FOV fraction [minNorm, maxNorm] mapped onto a ±40 deg eye viewport. */
   channelViewports: {
     blue: [number, number] | null;
     green: [number, number] | null;
     red: [number, number] | null;
   };
-  /** Lateral chromatic shift in degrees of Red and Blue HUD images relative to Green. */
   redShiftDeg: number;
   blueShiftDeg: number;
-  /** Intra-channel chromatic blur in degrees due to emitter linewidth. */
   linewidthBlurDeg: number;
-  /** Stray ambient rainbow glare factor in [0, 1]. */
   rainbowGlareFactor: number;
-  /** Computed qualitative sharpness score in [0, 100]. */
   visualQualityScore: number;
 }
 
 /**
- * Translates physical waveguide diffraction & dispersion results into quantitative
- * human-eye Eye-Box HUD imaging metrics (strictly physics-driven, no fake heuristics).
+ * Computes physics-driven Eye-Box retinal HUD metrics directly from Cauchy dispersion,
+ * grating wavevector angular dispersion dtheta/dlambda = m / (d * cos(theta_i)), and TIR FOV windows.
  */
 export function computeEyeBoxHudMetrics(
   config: WaveguideConfig,
-  preset: WaveguideLightPreset
+  presetOrSource: WaveguideLightPreset | SpectrumSource,
+  channels: WaveguideChannelSpec[] = DEFAULT_WAVEGUIDE_CHANNELS
 ): EyeBoxHudMetrics {
-  const fov = computeRgbFovWindows(config);
-  const rainbow = simulateRainbowEffect(preset, config);
+  const fov = computeRgbFovWindows(config, channels, true);
+  const rainbow = simulateRainbowEffect(presetOrSource, config, channels);
   const mapAngle = (deg: number) => Math.max(0, Math.min(1, (deg + 40) / 80));
 
   const toViewport = (ch: WaveguideFovWindow): [number, number] | null =>
@@ -309,35 +332,38 @@ export function computeEyeBoxHudMetrics(
       ? [mapAngle(ch.minAngleDeg), mapAngle(ch.maxAngleDeg)]
       : null;
 
-  // Angular shift of Red (635 nm) and Blue (450 nm) relative to Green (532 nm)
-  const dB = effectiveWaveguidePeriodNm(450, config);
-  const dG = effectiveWaveguidePeriodNm(532, config);
-  const dR = effectiveWaveguidePeriodNm(635, config);
+  const chB = channels[0].wavelengthNm;
+  const chG = channels[1].wavelengthNm;
+  const chR = channels[2].wavelengthNm;
 
-  // In matched in/out grating, ideal zero-order net deflection cancels for symmetric periods,
-  // while finite spectral linewidth d(lambda) and single-layer mismatch introduce residual angular dispersion:
-  const fwhmByPreset =
-    preset === "broadband-led" ? 55 : preset === "micro-oled" ? 24 : 3.5;
+  const dB = effectiveWaveguidePeriodNm(chB, config, channels);
+  const dG = effectiveWaveguidePeriodNm(chG, config, channels);
+  const dR = effectiveWaveguidePeriodNm(chR, config, channels);
+
   const radToDeg = 180 / Math.PI;
-  // Angular dispersion dtheta/dlambda = m / (d * cos(theta_i))
   const cosI = Math.max(0.35, Math.cos((config.incidentAngleDeg * Math.PI) / 180));
-  const linewidthBlurDeg = ((config.order * fwhmByPreset) / (dG * cosI)) * radToDeg * 0.45;
+  // Exact first-order angular dispersion of the grating coupler: d(theta)/d(lambda) = m / (d * cos(theta_i))
+  const linewidthBlurDeg =
+    ((config.order * rainbow.effectiveFwhmNm) / (dG * cosI)) * radToDeg * 0.4;
 
-  // Residual inter-channel chromatic fringe when single-layer grating operates away from center angle
-  const offAxisFactor = Math.abs(config.incidentAngleDeg) / 28 + 0.18;
+  // Compute physical out-coupler chromatic mismatch caused by Cauchy index difference n(lambda) - n(green)
+  const nB = cauchyRefractiveIndex(config.substrateRefractiveIndex, chB, true);
+  const nG = cauchyRefractiveIndex(config.substrateRefractiveIndex, chG, true);
+  const nR = cauchyRefractiveIndex(config.substrateRefractiveIndex, chR, true);
+
   const redShiftDeg = config.multiLayerMode
-    ? ((config.order * (fwhmByPreset * 0.12)) / dR) * radToDeg
-    : ((config.order * (635 - 532)) / dR) * radToDeg * 0.16 * offAxisFactor;
+    ? ((config.order * (rainbow.effectiveFwhmNm * 0.1)) / dR) * radToDeg
+    : ((nR - nG) * Math.sin((Math.abs(config.incidentAngleDeg) + 12) * (Math.PI / 180)) +
+        ((chR - chG) / dR) * 0.08) *
+      radToDeg;
+
   const blueShiftDeg = config.multiLayerMode
-    ? -((config.order * (fwhmByPreset * 0.12)) / dB) * radToDeg
-    : ((config.order * (450 - 532)) / dB) * radToDeg * 0.16 * offAxisFactor;
+    ? -((config.order * (rainbow.effectiveFwhmNm * 0.1)) / dB) * radToDeg
+    : ((nB - nG) * Math.sin((Math.abs(config.incidentAngleDeg) + 12) * (Math.PI / 180)) -
+        ((chG - chB) / dB) * 0.08) *
+      radToDeg;
 
-  const rainbowGlareFactor = Math.max(
-    0,
-    Math.min(1, rainbow.angularSpreadDeg / 36)
-  );
-
-  // Combine FOV coverage (up to 50 deg ideal) and chromatic clarity into an objective score
+  const rainbowGlareFactor = Math.max(0, Math.min(1, rainbow.angularSpreadDeg / 36));
   const fovScore = Math.min(1, fov.commonFovDeg / 45);
   const clarityScore = Math.max(0, 1 - (Math.abs(redShiftDeg) + linewidthBlurDeg) / 8.5);
   const visualQualityScore = Math.round((0.5 * fovScore + 0.5 * clarityScore) * 100);

@@ -2,7 +2,7 @@ import { Camera, Download, Sparkles } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { HelpTip } from "../../components/HelpTip";
 import { SliderControl } from "../../components/SliderControl";
-import { DOUBLET_PRESETS } from "../../data/spectraDb";
+import { DOUBLET_PRESETS, ENGINEERING_PRESETS } from "../../data/spectraDb";
 import { analyzeDoubletResolution, computeBroadeningBreakdown } from "../../physics/spectrometer";
 import { downloadCsv, exportReportCanvasPng } from "../../physics/validation";
 import { wavelengthToCss, wavelengthToRgb } from "../../physics/wavelengthColor";
@@ -276,16 +276,10 @@ export function ResolutionView({ config, onConfigChange }: ResolutionViewProps) 
   };
 
   const handleApplySodiumOptimal = () => {
-    onConfigChange({
-      ...config,
-      grooveDensityPerMm: 900,
-      illuminatedWidthMm: 12,
-      slitWidthMm: 0.05,
-      screenDistanceMm: 280,
-      detectorWidthMm: 80,
-      detectorCenterMm: 170,
-      detectorPixels: 2048
-    });
+    const sodiumPreset = ENGINEERING_PRESETS.find((p) => p.id === "high-res-sodium");
+    if (sodiumPreset) {
+      onConfigChange({ ...sodiumPreset.config });
+    }
     setOrder(1);
     setDoubletId("sodium-d");
   };

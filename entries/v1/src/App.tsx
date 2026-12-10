@@ -10,6 +10,10 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ThemeToggle } from "./components/ThemeToggle";
+import {
+  DEFAULT_SPECTROMETER_CONFIG,
+  DEFAULT_WAVEGUIDE_CONFIG
+} from "./data/opticalCatalog";
 import { IdentifierView } from "./features/identifier/IdentifierView";
 import { OptimizationView } from "./features/optimization/OptimizationView";
 import { ResolutionView } from "./features/resolution/ResolutionView";
@@ -32,31 +36,10 @@ const NAV_ITEMS: Array<{
   { id: "waveguide", label: "AR 光波导", Icon: Glasses }
 ];
 
-const INITIAL_CONFIG: SpectrometerConfig = {
-  grooveDensityPerMm: 600,
-  illuminatedWidthMm: 6,
-  slitWidthMm: 0.08,
-  screenDistanceMm: 200,
-  detectorWidthMm: 78,
-  detectorCenterMm: 76,
-  detectorPixels: 1536,
-  orders: [0, 1]
-};
-
-const INITIAL_WG_CONFIG: WaveguideConfig = {
-  gratingPeriodNm: 420,
-  substrateRefractiveIndex: 1.8,
-  substrateThicknessMm: 0.75,
-  propagationLengthMm: 22,
-  incidentAngleDeg: 0,
-  order: 1,
-  multiLayerMode: false
-};
-
 export function App() {
   const [activeTab, setActiveTab] = useState<LabTabId>("spectrometer");
-  const [config, setConfig] = useState<SpectrometerConfig>(INITIAL_CONFIG);
-  const [wgConfig, setWgConfig] = useState<WaveguideConfig>(INITIAL_WG_CONFIG);
+  const [config, setConfig] = useState<SpectrometerConfig>(DEFAULT_SPECTROMETER_CONFIG);
+  const [wgConfig, setWgConfig] = useState<WaveguideConfig>(DEFAULT_WAVEGUIDE_CONFIG);
   const [wgLightPreset, setWgLightPreset] = useState<WaveguideLightPreset>("broadband-led");
   const [motionEnabled, setMotionEnabled] = useState<boolean>(true);
   const mainRef = useRef<HTMLElement>(null);
@@ -127,7 +110,11 @@ export function App() {
         ) : null}
         {activeTab === "identifier" ? <IdentifierView config={config} /> : null}
         {activeTab === "optimization" ? (
-          <OptimizationView config={config} onApplyPreset={handleApplyPreset} />
+          <OptimizationView
+            config={config}
+            wgConfig={wgConfig}
+            onApplyPreset={handleApplyPreset}
+          />
         ) : null}
         {activeTab === "waveguide" ? (
           <WaveguideView

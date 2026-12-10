@@ -1,4 +1,4 @@
-import { Camera, Crosshair, Download } from "lucide-react";
+import { Box, Camera, Crosshair, Download, Layers, Plus, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { HelpTip } from "../../components/HelpTip";
 import { SliderControl } from "../../components/SliderControl";
@@ -22,6 +22,7 @@ import {
 import { downloadCsv, exportReportCanvasPng } from "../../physics/validation";
 import { wavelengthToCss, wavelengthToRgb } from "../../physics/wavelengthColor";
 import type { SpectrometerConfig, SpectrumSource } from "../../physics/types";
+import { Spectrometer3DCanvas } from "../three/Spectrometer3DCanvas";
 import { OpticalBenchCanvas, type BenchMode } from "./OpticalBenchCanvas";
 
 interface SpectrometerViewProps {
@@ -36,6 +37,7 @@ export function SpectrometerView({
   onConfigChange
 }: SpectrometerViewProps) {
   const [mode, setMode] = useState<BenchMode>("multi-wavelength");
+  const [viewDim, setViewDim] = useState<"3d" | "2d">("3d");
   const [sourceId, setSourceId] = useState<string>("mercury");
   const [overlaySourceId, setOverlaySourceId] = useState<string>("none");
   const [blackbodyTempK, setBlackbodyTempK] = useState<number>(2900);
@@ -641,7 +643,9 @@ export function SpectrometerView({
                   </span>
                 </div>
                 <div className="metric-cell">
-                  <span className="metric-cell-label">550 nm 线色散</span>
+                  <span className="metric-cell-label">
+                    {Math.round(simResult.broadeningAt550Nm.wavelengthNm)} nm 线色散
+                  </span>
                   <strong className="metric-cell-value">
                     {simResult.broadeningAt550Nm.linearDispersionMmPerNm.toFixed(3)} mm/nm
                   </strong>
@@ -656,34 +660,70 @@ export function SpectrometerView({
           <section className="panel" style={{ padding: 16 }}>
             <div className="panel-header" style={{ marginBottom: 10 }}>
               <div className="panel-title-wrap">
-                <h2 className="panel-title">二维分光光路实验台</h2>
+                <h2 className="panel-title">
+                  {viewDim === "3d" ? "3D 精密光学实验台（WebGL）" : "二维分光光路实验台"}
+                </h2>
                 <HelpTip
-                  title="直接操控光路"
-                  body="可直接在下方画布中上下拖拽入射狭缝、左右拖动观察屏滑轨改变 L、上下移动蓝色探测器框选采集区间。"
+                  title="3D / 2D 光学实验台"
+                  body="3D 视图支持 360° 自由环绕与多机位观察动态狭缝、玻璃透镜、移动观测屏与彩色体积光束；切至 2D 视图可直接在画布拖拽狭缝、屏距与蓝色探测器窗。"
                 />
               </div>
-              <span className="panel-hint">
-                {mode === "double-slit"
-                  ? "杨氏双缝远场干涉"
-                  : mode === "absorption"
-                    ? absorptionMedium.name
-                    : mode === "monochromatic"
-                      ? `λ = ${monoWavelengthNm} nm · N = ${coherentSlitN} 缝`
-                      : `${activeSource.shortName} · 狭缝 / 观察屏 / 探测器可直接拖拽`}
-              </span>
+              <div className="seg-group" role="tablist" aria-label="维度切换">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={viewDim === "3d"}
+                  className={`seg-btn ${viewDim === "3d" ? "active" : ""}`}
+                  style={{ height: 28, padding: "0 10px", fontSize: 12.5, display: "inline-flex", alignItems: "center", gap: 5 }}
+                  onClick={() => setViewDim("3d")}
+                >
+                  <Box size={13} strokeWidth={1.8} />
+                  <span>3D 实验室</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={viewDim === "2d"}
+                  className={`seg-btn ${viewDim === "2d" ? "active" : ""}`}
+                  style={{ height: 28, padding: "0 10px", fontSize: 12.5, display: "inline-flex", alignItems: "center", gap: 5 }}
+                  onClick={() => setViewDim("2d")}
+                >
+                  <Layers size={13} strokeWidth={1.8} />
+                  <span>2D 拖拽</span>
+                </button>
+              </div>
             </div>
             <div className="viewport-frame">
-              <OpticalBenchCanvas
-                mode={mode}
-                config={config}
-                activeSource={activeSource}
-                absorptionMedium={absorptionMedium}
-                monoWavelengthNm={monoWavelengthNm}
-                dsWavelengthNm={dsWavelengthNm}
-                hoveredWavelengthNm={hoveredWavelengthNm}
-                motionEnabled={motionEnabled}
-                onConfigChange={onConfigChange}
-              />
+              {viewDim === "3d" ? (
+                <Spectrometer3DCanvas
+                  mode={mode}
+                  config={config}
+                  activeSource={activeSource}
+                  absorptionMedium={absorptionMedium}
+                  simResult={simResult}
+                  absorptionSamples={absorptionSamples}
+                  doubleSlitSamples={doubleSlitSamples}
+                  monoWavelengthNm={monoWavelengthNm}
+                  dsWavelengthNm={dsWavelengthNm}
+                  dsSeparationMm={dsSeparationMm}
+                  dsDistanceMm={dsDistanceMm}
+                  motionEnabled={motionEnabled}
+                />
+              ) : (
+                <OpticalBenchCanvas
+                  mode={mode}
+                  config={config}
+                  activeSource={activeSource}
+                  absorptionMedium={absorptionMedium}
+                  monoWavelengthNm={monoWavelengthNm}
+                  dsWavelengthNm={dsWavelengthNm}
+                  dsSeparationMm={dsSeparationMm}
+                  dsDistanceMm={dsDistanceMm}
+                  hoveredWavelengthNm={hoveredWavelengthNm}
+                  motionEnabled={motionEnabled}
+                  onConfigChange={onConfigChange}
+                />
+              )}
             </div>
           </section>
 
@@ -776,21 +816,76 @@ export function SpectrometerView({
                 ) : (
                   <div className="stack-sm">
                     {customLines.map((line, idx) => (
-                      <SliderControl
-                        key={idx}
-                        label={`谱线 ${idx + 1}`}
-                        value={line.wavelengthNm}
-                        min={380}
-                        max={780}
-                        step={1}
-                        unit="nm"
-                        onChange={(v) => {
-                          const next = [...customLines];
-                          next[idx] = { ...next[idx], wavelengthNm: v };
-                          setCustomLines(next);
-                        }}
-                      />
+                      <div key={idx} className="stack-sm" style={{ gap: 6, paddingBottom: 6, borderBottom: "1px solid var(--border-hairline)" }}>
+                        <div className="slider-header">
+                          <span className="slider-label">
+                            <span
+                              style={{
+                                width: 8,
+                                height: 8,
+                                borderRadius: 999,
+                                background: wavelengthToCss(line.wavelengthNm)
+                              }}
+                            />
+                            谱线 {idx + 1}
+                          </span>
+                          {customLines.length > 1 ? (
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-icon"
+                              style={{ width: 24, height: 24 }}
+                              aria-label={`删除谱线 ${idx + 1}`}
+                              onClick={() =>
+                                setCustomLines((prev) => prev.filter((_, i) => i !== idx))
+                              }
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          ) : null}
+                        </div>
+                        <SliderControl
+                          label="波长 λ"
+                          value={line.wavelengthNm}
+                          min={380}
+                          max={780}
+                          step={1}
+                          unit="nm"
+                          onChange={(v) => {
+                            const next = [...customLines];
+                            next[idx] = { ...next[idx], wavelengthNm: v };
+                            setCustomLines(next);
+                          }}
+                        />
+                        <SliderControl
+                          label="相对光强"
+                          value={line.intensity}
+                          min={0.1}
+                          max={1.0}
+                          step={0.05}
+                          formatValue={(v) => v.toFixed(2)}
+                          onChange={(v) => {
+                            const next = [...customLines];
+                            next[idx] = { ...next[idx], intensity: v };
+                            setCustomLines(next);
+                          }}
+                        />
+                      </div>
                     ))}
+                    {customLines.length < 8 ? (
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-full"
+                        onClick={() =>
+                          setCustomLines((prev) => [
+                            ...prev,
+                            { wavelengthNm: Math.min(760, 420 + prev.length * 48), intensity: 0.8 }
+                          ])
+                        }
+                      >
+                        <Plus size={14} />
+                        <span>添加一条特征谱线</span>
+                      </button>
+                    ) : null}
                   </div>
                 )}
 

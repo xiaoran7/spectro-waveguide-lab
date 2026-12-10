@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { computeGratingLinePosition } from "../../physics/grating";
+import { computeGratingLinePosition, doubleSlitFringeSpacingMm } from "../../physics/grating";
 import { wavelengthToCss } from "../../physics/wavelengthColor";
 import type { AbsorptionMedium } from "../../physics/absorptionAndPhoto";
 import type { SpectrometerConfig, SpectrumSource } from "../../physics/types";
@@ -13,6 +13,8 @@ interface OpticalBenchCanvasProps {
   absorptionMedium: AbsorptionMedium;
   monoWavelengthNm: number;
   dsWavelengthNm: number;
+  dsSeparationMm: number;
+  dsDistanceMm: number;
   hoveredWavelengthNm: number | null;
   motionEnabled: boolean;
   onConfigChange: (next: SpectrometerConfig) => void;
@@ -47,6 +49,8 @@ export function OpticalBenchCanvas({
   absorptionMedium,
   monoWavelengthNm,
   dsWavelengthNm,
+  dsSeparationMm,
+  dsDistanceMm,
   hoveredWavelengthNm,
   motionEnabled,
   onConfigChange,
@@ -389,17 +393,19 @@ export function OpticalBenchCanvas({
       };
 
       if (mode === "multi-wavelength" || mode === "absorption") {
+        // Dynamically sample visible band 395..755 nm for continuous / absorption sources
+        const continuousBandSample = Array.from({ length: 9 }, (_, i) => 395 + i * 45);
         const rays =
           mode === "absorption"
-            ? [405, 450, 495, 540, 589, 640, 700, 755].map((wl) => ({
+            ? continuousBandSample.map((wl) => ({
                 wl,
                 intensity: absorptionMedium.lines.some((l) => Math.abs(l.wavelengthNm - wl) < 12)
-                  ? 0.25
+                  ? 0.22
                   : 0.9
               }))
             : activeSource.lines && activeSource.lines.length > 0
               ? activeSource.lines.map((l) => ({ wl: l.wavelengthNm, intensity: l.intensity }))
-              : [405, 450, 495, 540, 585, 635, 690, 745].map((wl) => ({ wl, intensity: 0.78 }));
+              : continuousBandSample.map((wl) => ({ wl, intensity: 0.78 }));
 
         const ordersToDraw = mode === "absorption" ? [0, 1] : config.orders;
         rays.forEach((item, rIdx) => {
@@ -468,11 +474,16 @@ export function OpticalBenchCanvas({
           ctx.fillText(`m=${m > 0 ? `+${m}` : m}`, screenX + 10, y + 4);
         });
       } else {
-        for (let m = -3; m <= 3; m++) {
-          const y = AXIS_Y - m * 24;
-          const col = wavelengthToCss(dsWavelengthNm, Math.max(0.26, 0.92 - Math.abs(m) * 0.15));
-          drawRayWithPulse(GRATING_X, AXIS_Y - 9, screenX, y, col, 1.5, false, (m + 3) * 0.12);
-          drawRayWithPulse(GRATING_X, AXIS_Y + 9, screenX, y, col, 1.5, false, (m + 3) * 0.12);
+        // True physical double-slit interference rays scaled by Delta x = lambda * L / d across 10 mm screen
+        const deltaXMm = doubleSlitFringeSpacingMm(dsWavelengthNm, dsSeparationMm, dsDistanceMm);
+        const screenHalfMm = 5;
+        const maxOrder = Math.min(6, Math.max(1, Math.floor(screenHalfMm / Math.max(0.05, deltaXMm))));
+        for (let m = -maxOrder; m <= maxOrder; m++) {
+          const fringeMm = m * deltaXMm;
+          const y = AXIS_Y - (fringeMm / screenHalfMm) * (AXIS_Y - 30);
+          const col = wavelengthToCss(dsWavelengthNm, Math.max(0.24, 0.92 - Math.abs(m) * 0.12));
+          drawRayWithPulse(GRATING_X, AXIS_Y - 9, screenX, y, col, 1.5, false, (m + maxOrder) * 0.1);
+          drawRayWithPulse(GRATING_X, AXIS_Y + 9, screenX, y, col, 1.5, false, (m + maxOrder) * 0.1);
         }
       }
 
@@ -563,6 +574,8 @@ export function OpticalBenchCanvas({
     absorptionMedium,
     monoWavelengthNm,
     dsWavelengthNm,
+    dsSeparationMm,
+    dsDistanceMm,
     hoveredWavelengthNm,
     motionEnabled,
     dragTarget,

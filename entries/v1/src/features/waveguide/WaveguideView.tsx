@@ -1,7 +1,12 @@
-import { Camera, Download, Sparkles } from "lucide-react";
+import { Box, Camera, Download, Layers, Sparkles } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { HelpTip } from "../../components/HelpTip";
 import { SliderControl } from "../../components/SliderControl";
+import { StudioSwitch } from "../../components/StudioPrimitives";
+import {
+  DEFAULT_WAVEGUIDE_CHANNELS,
+  WAVEGUIDE_SUBSTRATES
+} from "../../data/opticalCatalog";
 import { downloadCsv, exportReportCanvasPng } from "../../physics/validation";
 import { wavelengthToCss, wavelengthToRgb } from "../../physics/wavelengthColor";
 import {
@@ -13,6 +18,7 @@ import {
   type WaveguideLightPreset
 } from "../../physics/waveguide";
 import type { WaveguideConfig } from "../../physics/types";
+import { Waveguide3DCanvas } from "../three/Waveguide3DCanvas";
 import { EyeBoxHudCanvas } from "./EyeBoxHudCanvas";
 
 interface WaveguideViewProps {
@@ -22,13 +28,6 @@ interface WaveguideViewProps {
   onWgConfigChange: (next: WaveguideConfig | ((prev: WaveguideConfig) => WaveguideConfig)) => void;
   onLightPresetChange: (next: WaveguideLightPreset) => void;
 }
-
-const SUBSTRATE_MATERIALS = [
-  { label: "BK7 (1.52)", n: 1.52 },
-  { label: "高折 (1.80)", n: 1.8 },
-  { label: "铌酸锂 (2.20)", n: 2.2 },
-  { label: "SiC (2.60)", n: 2.6 }
-] as const;
 
 const SLAB_W = 860;
 const SLAB_H = 300;
@@ -44,30 +43,37 @@ export function WaveguideView({
   onWgConfigChange: setWgConfig,
   onLightPresetChange: setLightPreset
 }: WaveguideViewProps) {
+  const [viewDim, setViewDim] = useState<"3d" | "2d">("3d");
+  const [enableDispersion, setEnableDispersion] = useState<boolean>(true);
   const [draggingAngle, setDraggingAngle] = useState(false);
   const [hoverAngleKnob, setHoverAngleKnob] = useState(false);
   const phaseRef = useRef(0);
 
   const slabCanvasRef = useRef<HTMLCanvasElement>(null);
+  const wgViewportRef = useRef<HTMLDivElement>(null);
   const hudCanvasRef = useRef<HTMLCanvasElement>(null);
   const rainbowCanvasRef = useRef<HTMLCanvasElement>(null);
 
   const rgbRays = useMemo(
-    () => [
-      { label: "蓝 B", wl: 450, res: computeWaveguideCoupling(450, wgConfig) },
-      { label: "绿 G", wl: 532, res: computeWaveguideCoupling(532, wgConfig) },
-      { label: "红 R", wl: 635, res: computeWaveguideCoupling(635, wgConfig) }
-    ],
-    [wgConfig]
+    () =>
+      DEFAULT_WAVEGUIDE_CHANNELS.map((ch) => ({
+        label: `${ch.shortLabel} ${ch.id.charAt(0).toUpperCase()}`,
+        wl: ch.wavelengthNm,
+        res: computeWaveguideCoupling(ch.wavelengthNm, wgConfig, enableDispersion)
+      })),
+    [wgConfig, enableDispersion]
   );
 
-  const fovWindows = useMemo(() => computeRgbFovWindows(wgConfig), [wgConfig]);
+  const fovWindows = useMemo(
+    () => computeRgbFovWindows(wgConfig, DEFAULT_WAVEGUIDE_CHANNELS, enableDispersion),
+    [wgConfig, enableDispersion]
+  );
   const rainbow = useMemo(
-    () => simulateRainbowEffect(lightPreset, wgConfig),
+    () => simulateRainbowEffect(lightPreset, wgConfig, DEFAULT_WAVEGUIDE_CHANNELS),
     [lightPreset, wgConfig]
   );
   const hudMetrics = useMemo(
-    () => computeEyeBoxHudMetrics(wgConfig, lightPreset),
+    () => computeEyeBoxHudMetrics(wgConfig, lightPreset, DEFAULT_WAVEGUIDE_CHANNELS),
     [wgConfig, lightPreset]
   );
 
@@ -309,7 +315,7 @@ export function WaveguideView({
     return () => {
       if (rafId) cancelAnimationFrame(rafId);
     };
-  }, [wgConfig, rgbRays, criticalAngleDeg, motionEnabled, draggingAngle, hoverAngleKnob, knobPos]);
+  }, [viewDim, wgConfig, rgbRays, criticalAngleDeg, motionEnabled, draggingAngle, hoverAngleKnob, knobPos]);
 
   useEffect(() => {
     const canvas = rainbowCanvasRef.current;
@@ -397,9 +403,13 @@ export function WaveguideView({
   };
 
   const handleExportWaveguidePng = () => {
+    const activeCanvas =
+      viewDim === "3d"
+        ? (wgViewportRef.current?.querySelector("canvas") ?? null)
+        : slabCanvasRef.current;
     exportReportCanvasPng(
-      slabCanvasRef.current,
-      `report_ar_waveguide_n${wgConfig.substrateRefractiveIndex}.png`,
+      activeCanvas,
+      `report_ar_waveguide_${viewDim}_n${wgConfig.substrateRefractiveIndex}.png`,
       `AR 衍射光波导全内反射光路：${wgConfig.multiLayerMode ? "三层分色架构" : "单层周期架构"}`,
       `n₂ = ${wgConfig.substrateRefractiveIndex.toFixed(2)}，θc = ${criticalAngleDeg.toFixed(1)}°，d = ${wgConfig.gratingPeriodNm} nm，θᵢ = ${wgConfig.incidentAngleDeg}°，RGB 公共 FOV = ${fovWindows.commonFovDeg.toFixed(1)}°`
     );
@@ -484,44 +494,80 @@ export function WaveguideView({
           <section className="panel" style={{ padding: 16 }}>
             <div className="panel-header" style={{ marginBottom: 10 }}>
               <div className="panel-title-wrap">
-                <h3 className="panel-title">镜片内部全内反射（TIR）与扩瞳耦出（EPE）</h3>
+                <h3 className="panel-title">
+                  {viewDim === "3d"
+                    ? "3D AR 智能眼镜与衍射光波导镜片（WebGL）"
+                    : "镜片内部全内反射（TIR）与扩瞳耦出（EPE）"}
+                </h3>
                 <HelpTip
-                  title="直接拖动旋转视角"
-                  body="按住左上方入射光束末端的白色圆点即可在 -35° 到 +35° 间旋转入射视场角 θᵢ，实时观察红绿蓝光束的 TIR 锁定或穿透漏光。"
+                  title="3D AR 眼镜 / 2D 剖面拖拽"
+                  body="3D 模式支持 360° 旋转推进观察眼镜镜片、微光机、三层玻璃结构及全内反射光柱；2D 模式可直接拖动左上白点旋转入射角 θᵢ。"
                 />
               </div>
-              <span className="panel-hint">实线：TIR 导通 · 虚线：穿透漏光</span>
+              <div className="seg-group" role="tablist" aria-label="波导维度切换">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={viewDim === "3d"}
+                  className={`seg-btn ${viewDim === "3d" ? "active" : ""}`}
+                  style={{ height: 28, padding: "0 10px", fontSize: 12.5, display: "inline-flex", alignItems: "center", gap: 5 }}
+                  onClick={() => setViewDim("3d")}
+                >
+                  <Box size={13} strokeWidth={1.8} />
+                  <span>3D AR 眼镜</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={viewDim === "2d"}
+                  className={`seg-btn ${viewDim === "2d" ? "active" : ""}`}
+                  style={{ height: 28, padding: "0 10px", fontSize: 12.5, display: "inline-flex", alignItems: "center", gap: 5 }}
+                  onClick={() => setViewDim("2d")}
+                >
+                  <Layers size={13} strokeWidth={1.8} />
+                  <span>2D 剖面拖拽</span>
+                </button>
+              </div>
             </div>
-            <div className="viewport-frame">
-              <canvas
-                ref={slabCanvasRef}
-                style={{ cursor: draggingAngle ? "grabbing" : hoverAngleKnob ? "grab" : "default" }}
-                onPointerDown={(e) => {
-                  const pt = toSlabCoords(e);
-                  const dKnob = Math.hypot(pt.x - knobPos.x, pt.y - knobPos.y);
-                  if (dKnob <= 26 || (pt.y < SLAB_TOP && pt.x < SLAB_LEFT + 160)) {
-                    e.preventDefault();
-                    e.currentTarget.setPointerCapture(e.pointerId);
-                    setDraggingAngle(true);
-                    updateAngleFromPointer(pt.x, pt.y);
-                  }
-                }}
-                onPointerMove={(e) => {
-                  const pt = toSlabCoords(e);
-                  if (draggingAngle) updateAngleFromPointer(pt.x, pt.y);
-                  else setHoverAngleKnob(Math.hypot(pt.x - knobPos.x, pt.y - knobPos.y) <= 24);
-                }}
-                onPointerUp={(e) => {
-                  if (draggingAngle) {
-                    e.currentTarget.releasePointerCapture(e.pointerId);
-                    setDraggingAngle(false);
-                  }
-                }}
-                onPointerCancel={() => setDraggingAngle(false)}
-                onPointerLeave={() => {
-                  if (!draggingAngle) setHoverAngleKnob(false);
-                }}
-              />
+            <div ref={wgViewportRef} className="viewport-frame">
+              {viewDim === "3d" ? (
+                <Waveguide3DCanvas
+                  wgConfig={wgConfig}
+                  channels={DEFAULT_WAVEGUIDE_CHANNELS}
+                  enableDispersion={enableDispersion}
+                  motionEnabled={motionEnabled}
+                />
+              ) : (
+                <canvas
+                  ref={slabCanvasRef}
+                  style={{ cursor: draggingAngle ? "grabbing" : hoverAngleKnob ? "grab" : "default" }}
+                  onPointerDown={(e) => {
+                    const pt = toSlabCoords(e);
+                    const dKnob = Math.hypot(pt.x - knobPos.x, pt.y - knobPos.y);
+                    if (dKnob <= 26 || (pt.y < SLAB_TOP && pt.x < SLAB_LEFT + 160)) {
+                      e.preventDefault();
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                      setDraggingAngle(true);
+                      updateAngleFromPointer(pt.x, pt.y);
+                    }
+                  }}
+                  onPointerMove={(e) => {
+                    const pt = toSlabCoords(e);
+                    if (draggingAngle) updateAngleFromPointer(pt.x, pt.y);
+                    else setHoverAngleKnob(Math.hypot(pt.x - knobPos.x, pt.y - knobPos.y) <= 24);
+                  }}
+                  onPointerUp={(e) => {
+                    if (draggingAngle) {
+                      e.currentTarget.releasePointerCapture(e.pointerId);
+                      setDraggingAngle(false);
+                    }
+                  }}
+                  onPointerCancel={() => setDraggingAngle(false)}
+                  onPointerLeave={() => {
+                    if (!draggingAngle) setHoverAngleKnob(false);
+                  }}
+                />
+              )}
             </div>
           </section>
 
@@ -539,7 +585,7 @@ export function WaveguideView({
                 视效评分 {hudMetrics.visualQualityScore} / 100
               </span>
             </div>
-            <div className="viewport-frame">
+            <div ref={wgViewportRef} className="viewport-frame">
               <EyeBoxHudCanvas
                 metrics={hudMetrics}
                 refractiveIndex={wgConfig.substrateRefractiveIndex}
@@ -600,7 +646,7 @@ export function WaveguideView({
                 <h3 className="panel-title">耦出端彩虹色散角分布</h3>
                 <span className="panel-hint">展宽 {rainbow.angularSpreadDeg.toFixed(1)}°</span>
               </div>
-              <div className="viewport-frame">
+              <div ref={wgViewportRef} className="viewport-frame">
                 <canvas ref={rainbowCanvasRef} />
               </div>
             </section>
@@ -627,17 +673,22 @@ export function WaveguideView({
               </button>
             </div>
             <div className="choice-grid-2">
-              {SUBSTRATE_MATERIALS.map((mat) => (
+              {WAVEGUIDE_SUBSTRATES.map((mat) => (
                 <button
-                  key={mat.label}
+                  key={mat.id}
                   type="button"
-                  className={`choice-tile ${Math.abs(wgConfig.substrateRefractiveIndex - mat.n) < 0.02 ? "active" : ""}`}
-                  onClick={() => setWgConfig({ ...wgConfig, substrateRefractiveIndex: mat.n })}
+                  className={`choice-tile ${Math.abs(wgConfig.substrateRefractiveIndex - mat.nd) < 0.02 ? "active" : ""}`}
+                  onClick={() => setWgConfig({ ...wgConfig, substrateRefractiveIndex: mat.nd })}
                 >
                   {mat.label}
                 </button>
               ))}
             </div>
+            <StudioSwitch
+              label="玻璃 Cauchy 波长色散 n(λ)"
+              checked={enableDispersion}
+              onCheckedChange={setEnableDispersion}
+            />
           </div>
 
           <div className="inspector-section">

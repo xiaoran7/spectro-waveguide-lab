@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.6.0] - 2026-12-10
+
+### Added
+- Built real-time **Three.js WebGL 3D Virtual Laboratories** with 360° OrbitControls, preset cameras, and instant 3D/2D switching:
+  - **3D Optical Bench (`Spectrometer3DCanvas.tsx`)**: anodized optical breadboard, variable 3D entrance slit jaws, biconvex glass collimator, diffraction grating, quartz absorption cell, movable rail observation screen with live physical spectrum CanvasTexture, and additive 3D colored diffraction beams.
+  - **3D AR Smart Glasses Waveguide (`Waveguide3DCanvas.tsx`)**: 3D titanium glasses frame, single-layer vs 3-layer stacked transparent glass waveguide plates, surface relief grating patches, tilting micro-projector, 3D internal TIR zigzag beams, multi-point EPE out-coupling rays, and schematic human eyeball.
+- Centralized optical constants and real glass **Cauchy wavelength dispersion $n(\lambda)$** in `src/data/opticalCatalog.ts`.
+- Replaced static oral-defense questions with dynamic live-config perturbation generator (`buildDefenseChallengeSet`).
+- Added dynamic add/remove spectral lines (wavelength + intensity) in custom mixed spectrum mode and fixed 2D double-slit rays to follow exact physical $\Delta x = \lambda L/d$ spacing.
+
 ## [0.5.0] - 2026-12-10
 
 ### Changed

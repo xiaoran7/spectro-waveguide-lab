@@ -18,8 +18,13 @@ import {
   generateSimulatedPhotoStrip,
   simulateAbsorptionSpectrum
 } from "../src/physics/absorptionAndPhoto";
+import {
+  cauchyRefractiveIndex,
+  DEFAULT_SPECTROMETER_CONFIG,
+  DEFAULT_WAVEGUIDE_CONFIG
+} from "../src/data/opticalCatalog";
 import { identifyUnknownSpectrum, runBlindTestBatch } from "../src/physics/identifier";
-import { DEFENSE_PREDICT_CHALLENGES } from "../src/physics/predictChallenge";
+import { buildDefenseChallengeSet } from "../src/physics/predictChallenge";
 import {
   analyzeDoubletResolution,
   computeBroadeningBreakdown,
@@ -228,13 +233,24 @@ describe("5. Absorption Spectra, Photo Calibration & Defense Predict Drills", ()
     expect(idResult.predictedId).toBe("mercury");
   });
 
-  it("runs all 6 live defense predict-and-verify physics challenges without errors", () => {
-    expect(DEFENSE_PREDICT_CHALLENGES.length).toBe(6);
-    for (const ch of DEFENSE_PREDICT_CHALLENGES) {
+  it("runs all 6 dynamic defense predict-and-verify challenges grounded in live configs", () => {
+    const setA = buildDefenseChallengeSet(DEFAULT_SPECTROMETER_CONFIG, DEFAULT_WAVEGUIDE_CONFIG, 0);
+    const setB = buildDefenseChallengeSet(DEFAULT_SPECTROMETER_CONFIG, DEFAULT_WAVEGUIDE_CONFIG, 3);
+    expect(setA.length).toBe(6);
+    expect(setA[0].question).not.toBe(setB[0].question);
+    for (const ch of setA) {
       const outcome = ch.verifySimulation();
       expect(outcome.beforeSummary.length).toBeGreaterThan(8);
       expect(outcome.afterSummary.length).toBeGreaterThan(8);
       expect(outcome.explanation.length).toBeGreaterThan(12);
     }
+  });
+
+  it("models physical Cauchy normal dispersion (n_blue > n_green > n_red) in waveguide glass", () => {
+    const nBlue = cauchyRefractiveIndex(1.8, 450, true);
+    const nGreen = cauchyRefractiveIndex(1.8, 532, true);
+    const nRed = cauchyRefractiveIndex(1.8, 635, true);
+    expect(nBlue).toBeGreaterThan(nGreen);
+    expect(nGreen).toBeGreaterThan(nRed);
   });
 });
