@@ -1,0 +1,30 @@
+{
+  "name": "spectro-waveguide-lab",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Smart Spectrometer Virtual Lab with AR Diffractive Waveguide Optical Simulation",
+  "author": "Tanner",
+  "license": "MIT",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "build:singlefile": "tsc -b && vite build --mode singlefile",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@vitejs/plugin-react": "^4.4.1",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5",
+    "vite-plugin-singlefile": "^2.2.0",
+    "vitest": "^3.1.4"
+  }
+}
