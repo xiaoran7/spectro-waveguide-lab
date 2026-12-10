@@ -255,7 +255,10 @@ export function identifyUnknownSpectrum(
           matchedPeaksCount++;
           const accuracyFactor = 1 - Math.abs(bestObs.wavelengthNm - rPeak.wl) / (peakToleranceNm * 1.5);
           matchedWeight += rPeak.intensity * Math.max(0.4, accuracyFactor);
-          matchedLabels.push(`${bestObs.wavelengthNm.toFixed(1)} nm`);
+          const peakText = `${bestObs.wavelengthNm.toFixed(1)} nm`;
+          if (!matchedLabels.includes(peakText)) {
+            matchedLabels.push(peakText);
+          }
         }
       }
 

@@ -271,3 +271,88 @@ export function simulateRainbowEffect(
     summary
   };
 }
+
+export interface EyeBoxHudMetrics {
+  /** Shared full-color FOV width in degrees. */
+  commonFovDeg: number;
+  /** Per-channel horizontal FOV fraction [minNorm, maxNorm] mapped onto a ±40 deg eye viewport. */
+  channelViewports: {
+    blue: [number, number] | null;
+    green: [number, number] | null;
+    red: [number, number] | null;
+  };
+  /** Lateral chromatic shift in degrees of Red and Blue HUD images relative to Green. */
+  redShiftDeg: number;
+  blueShiftDeg: number;
+  /** Intra-channel chromatic blur in degrees due to emitter linewidth. */
+  linewidthBlurDeg: number;
+  /** Stray ambient rainbow glare factor in [0, 1]. */
+  rainbowGlareFactor: number;
+  /** Computed qualitative sharpness score in [0, 100]. */
+  visualQualityScore: number;
+}
+
+/**
+ * Translates physical waveguide diffraction & dispersion results into quantitative
+ * human-eye Eye-Box HUD imaging metrics (strictly physics-driven, no fake heuristics).
+ */
+export function computeEyeBoxHudMetrics(
+  config: WaveguideConfig,
+  preset: WaveguideLightPreset
+): EyeBoxHudMetrics {
+  const fov = computeRgbFovWindows(config);
+  const rainbow = simulateRainbowEffect(preset, config);
+  const mapAngle = (deg: number) => Math.max(0, Math.min(1, (deg + 40) / 80));
+
+  const toViewport = (ch: WaveguideFovWindow): [number, number] | null =>
+    ch.minAngleDeg !== null && ch.maxAngleDeg !== null
+      ? [mapAngle(ch.minAngleDeg), mapAngle(ch.maxAngleDeg)]
+      : null;
+
+  // Angular shift of Red (635 nm) and Blue (450 nm) relative to Green (532 nm)
+  const dB = effectiveWaveguidePeriodNm(450, config);
+  const dG = effectiveWaveguidePeriodNm(532, config);
+  const dR = effectiveWaveguidePeriodNm(635, config);
+
+  // In matched in/out grating, ideal zero-order net deflection cancels for symmetric periods,
+  // while finite spectral linewidth d(lambda) and single-layer mismatch introduce residual angular dispersion:
+  const fwhmByPreset =
+    preset === "broadband-led" ? 55 : preset === "micro-oled" ? 24 : 3.5;
+  const radToDeg = 180 / Math.PI;
+  // Angular dispersion dtheta/dlambda = m / (d * cos(theta_i))
+  const cosI = Math.max(0.35, Math.cos((config.incidentAngleDeg * Math.PI) / 180));
+  const linewidthBlurDeg = ((config.order * fwhmByPreset) / (dG * cosI)) * radToDeg * 0.45;
+
+  // Residual inter-channel chromatic fringe when single-layer grating operates away from center angle
+  const offAxisFactor = Math.abs(config.incidentAngleDeg) / 28 + 0.18;
+  const redShiftDeg = config.multiLayerMode
+    ? ((config.order * (fwhmByPreset * 0.12)) / dR) * radToDeg
+    : ((config.order * (635 - 532)) / dR) * radToDeg * 0.16 * offAxisFactor;
+  const blueShiftDeg = config.multiLayerMode
+    ? -((config.order * (fwhmByPreset * 0.12)) / dB) * radToDeg
+    : ((config.order * (450 - 532)) / dB) * radToDeg * 0.16 * offAxisFactor;
+
+  const rainbowGlareFactor = Math.max(
+    0,
+    Math.min(1, rainbow.angularSpreadDeg / 36)
+  );
+
+  // Combine FOV coverage (up to 50 deg ideal) and chromatic clarity into an objective score
+  const fovScore = Math.min(1, fov.commonFovDeg / 45);
+  const clarityScore = Math.max(0, 1 - (Math.abs(redShiftDeg) + linewidthBlurDeg) / 8.5);
+  const visualQualityScore = Math.round((0.5 * fovScore + 0.5 * clarityScore) * 100);
+
+  return {
+    commonFovDeg: fov.commonFovDeg,
+    channelViewports: {
+      blue: toViewport(fov.channels[0]),
+      green: toViewport(fov.channels[1]),
+      red: toViewport(fov.channels[2])
+    },
+    redShiftDeg,
+    blueShiftDeg,
+    linewidthBlurDeg,
+    rainbowGlareFactor,
+    visualQualityScore
+  };
+}

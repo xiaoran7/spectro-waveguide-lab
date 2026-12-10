@@ -2,6 +2,21 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.4.0] - 2026-12-10
+
+### Added
+- Upgraded `entries/v1/` (`SpectroLab`) to full delivery-grade interactive quality:
+  - **Direct-manipulation 2D Optical Bench (`OpticalBenchCanvas.tsx`)**: drag entrance slit width, movable observation screen rail ($L$), and blue detector window directly on canvas, with subtle toggleable photon stream motion and bidirectional spectrum-to-ray hover highlighting.
+  - **Absorption Spectroscopy (`absorptionAndPhoto.ts`)**: Kirchhoff dark-line spectra (Solar Fraunhofer, Sodium vapor, Hydrogen cloud, Chlorophyll) plus dual-source overlay comparison on the main bench.
+  - **2D Interactive Resolution Phase Map (`ResolutionView.tsx`)**: click/drag working point across groove density $g$ × slit width $w_s$ to cross resolved/marginal/unresolved boundaries live.
+  - **Smartphone + CD Photo Spectrum Calibrator (`PhotoCalibratorPanel.tsx`)**: upload real spectrometer strip photos or load simulated Mercury/Hydrogen/Neon captures, drag A/B wavelength calibration cursors, and feed extracted spectra straight into the identification engine.
+  - **AR Eye-Box Retinal HUD Preview (`EyeBoxHudCanvas.tsx`)**: physics-driven first-person AR smart-glasses view clipping R/G/B channels to true TIR FOV windows with chromatic dispersion shift, linewidth blur, rainbow glare, draggable $\theta_i$ handle, and multi-point EPE out-coupling rays.
+  - **Oral-Defense Predict-and-Verify Drill (`predictChallenge.ts`)** & **Report-Ready PNG Export** (with title, units, and exact conditions).
+- Expanded Vitest physics verification suite to 16 automated tests covering absorption dips, photo calibration identification, Eye-Box HUD quality delta, and defense drills.
+
+### Fixed
+- Fixed 4-column KPI layout wrap (`3+1`), tab-switch scroll reset, canvas drag text selection, waveguide refractive-index slider step alignment (`1.46–2.66`, step `0.02`), duplicate peak label in evidence strings, photo marker pill overlap, and narrow-viewport nav scrollbar polish.
+
 ## [0.3.0] - 2026-12-10
 
 ### Added

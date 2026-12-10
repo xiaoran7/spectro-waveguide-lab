@@ -11,7 +11,15 @@ import {
   multiSlitCoherentIntensity,
   theoreticalResolvingPower
 } from "../src/physics/grating";
-import { runBlindTestBatch } from "../src/physics/identifier";
+import {
+  ABSORPTION_MEDIA,
+  calibratePixelStripToSamples,
+  calibratedStripToDetectorSamples,
+  generateSimulatedPhotoStrip,
+  simulateAbsorptionSpectrum
+} from "../src/physics/absorptionAndPhoto";
+import { identifyUnknownSpectrum, runBlindTestBatch } from "../src/physics/identifier";
+import { DEFENSE_PREDICT_CHALLENGES } from "../src/physics/predictChallenge";
 import {
   analyzeDoubletResolution,
   computeBroadeningBreakdown,
@@ -22,6 +30,7 @@ import {
   runAnalyticalValidationSuite
 } from "../src/physics/validation";
 import {
+  computeEyeBoxHudMetrics,
   computeRgbFovWindows,
   computeWaveguideCoupling,
   simulateRainbowEffect
@@ -171,5 +180,61 @@ describe("4. AR Diffractive Waveguide (SRG) Extension Physics", () => {
       multiLayerMode: true
     });
     expect(broadband.angularSpreadDeg).toBeGreaterThan(narrowMulti.angularSpreadDeg * 3);
+  });
+
+  it("computes higher Eye-Box HUD quality score for 3-layer narrowband laser than single-layer broadband LED", () => {
+    const poorHud = computeEyeBoxHudMetrics(
+      { ...baseWg, substrateRefractiveIndex: 1.52, multiLayerMode: false },
+      "broadband-led"
+    );
+    const proHud = computeEyeBoxHudMetrics(
+      { ...baseWg, substrateRefractiveIndex: 2.0, multiLayerMode: true },
+      "rgb-laser"
+    );
+    expect(proHud.visualQualityScore).toBeGreaterThan(poorHud.visualQualityScore + 30);
+    expect(proHud.linewidthBlurDeg).toBeLessThan(poorHud.linewidthBlurDeg);
+  });
+});
+
+describe("5. Absorption Spectra, Photo Calibration & Defense Predict Drills", () => {
+  it("generates deep Kirchhoff absorption dips at Sodium D lines", () => {
+    const naMedium = ABSORPTION_MEDIA.find((m) => m.id === "sodium-vapor")!;
+    const samples = simulateAbsorptionSpectrum(naMedium, 5500, 1.0, 401);
+    const nearD = samples.find((s) => Math.abs(s.wavelengthNm - 589) < 0.6)!;
+    const farContinuum = samples.find((s) => Math.abs(s.wavelengthNm - 520) < 0.6)!;
+    expect(nearD.transmittance).toBeLessThan(0.15);
+    expect(farContinuum.transmittance).toBeGreaterThan(0.98);
+  });
+
+  it("calibrates a simulated smartphone+CD mercury photo strip and identifies Mercury accurately", () => {
+    const hgSource = REFERENCE_SOURCES.find((s) => s.id === "mercury")!;
+    const photo = generateSimulatedPhotoStrip(hgSource, 600, 110, 777);
+
+    // Average central band luminance across rows
+    const colAvg: number[] = new Array(photo.width).fill(0);
+    for (let x = 0; x < photo.width; x++) {
+      let sum = 0;
+      for (let y = 35; y < 75; y++) {
+        const off = (y * photo.width + x) * 4;
+        sum += 0.299 * photo.rgba[off] + 0.587 * photo.rgba[off + 1] + 0.114 * photo.rgba[off + 2];
+      }
+      colAvg[x] = sum / 40;
+    }
+
+    const { samples } = calibratePixelStripToSamples(colAvg, photo.trueCalA, photo.trueCalB);
+    const detSamples = calibratedStripToDetectorSamples(samples, 600, 200);
+    const idResult = identifyUnknownSpectrum(detSamples, STANDARD_CONFIG, REFERENCE_SOURCES, 0.55);
+    expect(idResult.rejected).toBe(false);
+    expect(idResult.predictedId).toBe("mercury");
+  });
+
+  it("runs all 6 live defense predict-and-verify physics challenges without errors", () => {
+    expect(DEFENSE_PREDICT_CHALLENGES.length).toBe(6);
+    for (const ch of DEFENSE_PREDICT_CHALLENGES) {
+      const outcome = ch.verifySimulation();
+      expect(outcome.beforeSummary.length).toBeGreaterThan(8);
+      expect(outcome.afterSummary.length).toBeGreaterThan(8);
+      expect(outcome.explanation.length).toBeGreaterThan(12);
+    }
   });
 });

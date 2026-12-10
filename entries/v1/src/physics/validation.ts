@@ -253,3 +253,58 @@ export function downloadCsv(filename: string, headers: string[], rows: Array<Arr
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
 }
+
+/**
+ * Exports a report-ready high-resolution PNG from any lab canvas, stamped with
+ * clear title, physical axis units, and exact experimental conditions (meets task spec p.14).
+ */
+export function exportReportCanvasPng(
+  sourceCanvas: HTMLCanvasElement | null,
+  filename: string,
+  title: string,
+  conditionsLine: string
+): void {
+  if (!sourceCanvas) {
+    return;
+  }
+  const padX = 28;
+  const headerH = 66;
+  const footerH = 34;
+  const out = document.createElement("canvas");
+  out.width = sourceCanvas.width + padX * 2;
+  out.height = sourceCanvas.height + headerH + footerH;
+  const ctx = out.getContext("2d");
+  if (!ctx) {
+    return;
+  }
+
+  ctx.fillStyle = "#0b111c";
+  ctx.fillRect(0, 0, out.width, out.height);
+
+  const scale = Math.max(1, sourceCanvas.width / 860);
+  ctx.fillStyle = "#f8fafc";
+  ctx.font = `600 ${Math.round(16 * scale)}px Inter, "HarmonyOS Sans SC", "Microsoft YaHei UI", sans-serif`;
+  ctx.fillText(title, padX, Math.round(28 * scale));
+
+  ctx.fillStyle = "#94a3b8";
+  ctx.font = `400 ${Math.round(12 * scale)}px Inter, "HarmonyOS Sans SC", "Microsoft YaHei UI", sans-serif`;
+  ctx.fillText(conditionsLine, padX, Math.round(49 * scale));
+
+  ctx.drawImage(sourceCanvas, padX, headerH);
+
+  ctx.fillStyle = "#64748b";
+  ctx.font = `400 ${Math.round(11 * scale)}px Inter, "HarmonyOS Sans SC", "Microsoft YaHei UI", sans-serif`;
+  ctx.fillText(
+    "Spectro-Waveguide Lab · 物理仿真导出图（含实验条件与单位标注）",
+    padX,
+    out.height - Math.round(12 * scale)
+  );
+
+  const url = out.toDataURL("image/png");
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+}

@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { HelpTip } from "../../components/HelpTip";
-import { DownloadIcon } from "../../components/LabIcons";
+import { CameraIcon, DownloadIcon } from "../../components/LabIcons";
 import { SliderControl } from "../../components/SliderControl";
 import { DOUBLET_PRESETS } from "../../data/spectraDb";
 import { analyzeDoubletResolution, computeBroadeningBreakdown } from "../../physics/spectrometer";
-import { downloadCsv } from "../../physics/validation";
+import { downloadCsv, exportReportCanvasPng } from "../../physics/validation";
 import { wavelengthToCss, wavelengthToRgb } from "../../physics/wavelengthColor";
 import type { SpectrometerConfig } from "../../physics/types";
 
@@ -13,10 +13,18 @@ interface ResolutionViewProps {
   onConfigChange: (next: SpectrometerConfig) => void;
 }
 
+const PHASE_G_MIN = 300;
+const PHASE_G_MAX = 1000;
+const PHASE_SLIT_MIN = 0.05;
+const PHASE_SLIT_MAX = 0.6;
+
 export function ResolutionView({ config, onConfigChange }: ResolutionViewProps) {
   const [doubletId, setDoubletId] = useState<string>("sodium-d");
   const [order, setOrder] = useState<number>(1);
+  const [draggingPhase, setDraggingPhase] = useState(false);
+
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const phaseCanvasRef = useRef<HTMLCanvasElement>(null);
 
   const preset = DOUBLET_PRESETS.find((d) => d.id === doubletId) ?? DOUBLET_PRESETS[3];
 
@@ -30,7 +38,6 @@ export function ResolutionView({ config, onConfigChange }: ResolutionViewProps) 
     [preset, order, config]
   );
 
-  // Side-by-side demonstration of the "L increases linear dispersion, NOT intrinsic R" concept
   const distanceComparison = useMemo(() => {
     const mid = (preset.lambda1Nm + preset.lambda2Nm) / 2;
     const shortL = computeBroadeningBreakdown(mid, order, { ...config, screenDistanceMm: 120 });
@@ -38,40 +45,35 @@ export function ResolutionView({ config, onConfigChange }: ResolutionViewProps) 
     return { shortL, longL };
   }, [preset, order, config]);
 
+  // 1. Render zoomed doublet waveform & darkroom spectrum strip
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) {
-      return;
-    }
+    if (!canvas) return;
     const ctx = canvas.getContext("2d");
-    if (!ctx) {
-      return;
-    }
+    if (!ctx) return;
+
     const dpr = window.devicePixelRatio || 1;
     const cssW = 860;
-    const cssH = 310;
+    const cssH = 290;
     canvas.width = cssW * dpr;
     canvas.height = cssH * dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    ctx.fillStyle = "#080d18";
+    ctx.fillStyle = "#060b14";
     ctx.fillRect(0, 0, cssW, cssH);
 
     const padL = 54;
     const padR = 24;
     const stripTop = 18;
-    const stripH = 52;
-    const plotTop = 94;
-    const plotH = 174;
+    const stripH = 50;
+    const plotTop = 90;
+    const plotH = 160;
     const plotW = cssW - padL - padR;
 
     const samples = analysis.samples;
-    if (samples.length < 2) {
-      return;
-    }
+    if (samples.length < 2) return;
 
-    // Zoomed darkroom spectrum band
-    ctx.fillStyle = "#03060d";
+    ctx.fillStyle = "#02050b";
     ctx.fillRect(padL, stripTop, plotW, stripH);
     const midWl = (preset.lambda1Nm + preset.lambda2Nm) / 2;
 
@@ -86,7 +88,6 @@ export function ResolutionView({ config, onConfigChange }: ResolutionViewProps) 
     ctx.strokeStyle = "rgba(148, 163, 184, 0.3)";
     ctx.strokeRect(padL, stripTop, plotW, stripH);
 
-    // Grid
     ctx.strokeStyle = "rgba(148, 163, 184, 0.14)";
     ctx.lineWidth = 1;
     for (let g = 0; g <= 4; g++) {
@@ -96,12 +97,25 @@ export function ResolutionView({ config, onConfigChange }: ResolutionViewProps) 
       ctx.lineTo(padL + plotW, y);
       ctx.stroke();
       ctx.fillStyle = "#94a3b8";
-      ctx.font = "11px Inter, sans-serif";
+      ctx.font = "11.5px Inter, sans-serif";
       ctx.textAlign = "right";
       ctx.fillText((1 - g * 0.25).toFixed(2), padL - 8, y + 4);
     }
 
-    // Waveform
+    // Rayleigh 0.81 reference dashed guide line
+    const rayleighY = plotTop + plotH * (1 - 0.81);
+    ctx.strokeStyle = "rgba(52, 211, 153, 0.35)";
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.moveTo(padL, rayleighY);
+    ctx.lineTo(padL + plotW, rayleighY);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = "rgba(52, 211, 153, 0.78)";
+    ctx.font = "500 10.5px Inter, sans-serif";
+    ctx.textAlign = "right";
+    ctx.fillText("瑞利判据波谷线 (0.81)", padL + plotW - 6, rayleighY - 5);
+
     const strokeCol = wavelengthToCss(midWl);
     ctx.beginPath();
     for (let i = 0; i < samples.length; i++) {
@@ -114,7 +128,12 @@ export function ResolutionView({ config, onConfigChange }: ResolutionViewProps) 
     ctx.lineWidth = 2.4;
     ctx.stroke();
 
-    // Sampled pixel dots when sparse so Nyquist sampling effect is immediately visible
+    ctx.lineTo(padL + plotW, plotTop + plotH);
+    ctx.lineTo(padL, plotTop + plotH);
+    ctx.closePath();
+    ctx.fillStyle = strokeCol.replace("rgb(", "rgba(").replace(")", ", 0.16)");
+    ctx.fill();
+
     if (samples.length <= 140) {
       ctx.fillStyle = "#f8fafc";
       for (let i = 0; i < samples.length; i++) {
@@ -126,9 +145,8 @@ export function ResolutionView({ config, onConfigChange }: ResolutionViewProps) 
       }
     }
 
-    // X-axis position & wavelength labels (edge-aligned so labels never clip)
     ctx.fillStyle = "#94a3b8";
-    ctx.font = "11px Inter, sans-serif";
+    ctx.font = "11.5px Inter, sans-serif";
     for (let t = 0; t <= 4; t++) {
       const idx = Math.round((t / 4) * (samples.length - 1));
       const s = samples[idx];
@@ -138,6 +156,135 @@ export function ResolutionView({ config, onConfigChange }: ResolutionViewProps) 
       ctx.fillText(`${s.positionMm.toFixed(2)} mm (${wlTxt})`, x, plotTop + plotH + 22);
     }
   }, [analysis, preset]);
+
+  // 2. Render interactive 2D Resolution Phase Map (groove density g vs slit width w_s)
+  useEffect(() => {
+    const canvas = phaseCanvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    const dpr = window.devicePixelRatio || 1;
+    const cssW = 860;
+    const cssH = 220;
+    canvas.width = cssW * dpr;
+    canvas.height = cssH * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    ctx.fillStyle = "#060b14";
+    ctx.fillRect(0, 0, cssW, cssH);
+
+    const padL = 62;
+    const padR = 24;
+    const padT = 18;
+    const padB = 34;
+    const plotW = cssW - padL - padR;
+    const plotH = cssH - padT - padB;
+
+    const midWl = (preset.lambda1Nm + preset.lambda2Nm) / 2;
+    const deltaWl = Math.abs(preset.lambda2Nm - preset.lambda1Nm);
+
+    const cols = 42;
+    const rows = 22;
+    const cellW = plotW / cols;
+    const cellH = plotH / rows;
+
+    for (let cx = 0; cx < cols; cx++) {
+      const g = PHASE_G_MIN + ((cx + 0.5) / cols) * (PHASE_G_MAX - PHASE_G_MIN);
+      for (let cy = 0; cy < rows; cy++) {
+        // Top = narrow slit (0.05 mm), Bottom = wide slit (0.60 mm)
+        const slit = PHASE_SLIT_MIN + ((cy + 0.5) / rows) * (PHASE_SLIT_MAX - PHASE_SLIT_MIN);
+        const br = computeBroadeningBreakdown(midWl, order, {
+          ...config,
+          grooveDensityPerMm: g,
+          slitWidthMm: slit
+        });
+        const ratio = br.totalFwhmNm / Math.max(1e-6, deltaWl);
+        // ratio < 0.85 => cleanly resolved (emerald), 0.85..1.18 => marginal (amber), > 1.18 => unresolved (rose/slate)
+        let color: string;
+        if (br.linearDispersionMmPerNm <= 0) {
+          color = "rgba(71, 85, 105, 0.35)";
+        } else if (ratio < 0.85) {
+          const strength = Math.max(0.32, Math.min(0.85, 1 - ratio * 0.55));
+          color = `rgba(16, 185, 129, ${strength.toFixed(2)})`;
+        } else if (ratio < 1.18) {
+          color = "rgba(245, 158, 11, 0.55)";
+        } else {
+          const depth = Math.min(0.55, 0.18 + (ratio - 1.18) * 0.12);
+          color = `rgba(225, 29, 72, ${depth.toFixed(2)})`;
+        }
+        ctx.fillStyle = color;
+        ctx.fillRect(padL + cx * cellW, padT + cy * cellH, cellW + 0.6, cellH + 0.6);
+      }
+    }
+
+    ctx.strokeStyle = "rgba(148, 163, 184, 0.3)";
+    ctx.strokeRect(padL, padT, plotW, plotH);
+
+    // Axis ticks
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "11px Inter, sans-serif";
+    [300, 500, 700, 900, 1000].forEach((g, idx, arr) => {
+      const x = padL + ((g - PHASE_G_MIN) / (PHASE_G_MAX - PHASE_G_MIN)) * plotW;
+      ctx.textAlign = idx === 0 ? "left" : idx === arr.length - 1 ? "right" : "center";
+      ctx.fillText(`${g} 条/mm`, x, padT + plotH + 18);
+    });
+
+    [0.05, 0.2, 0.4, 0.6].forEach((s) => {
+      const y = padT + ((s - PHASE_SLIT_MIN) / (PHASE_SLIT_MAX - PHASE_SLIT_MIN)) * plotH;
+      ctx.textAlign = "right";
+      ctx.fillText(`${s.toFixed(2)} mm`, padL - 8, y + 4);
+    });
+
+    // Current working point crosshair
+    const clampedG = Math.max(PHASE_G_MIN, Math.min(PHASE_G_MAX, config.grooveDensityPerMm));
+    const clampedSlit = Math.max(PHASE_SLIT_MIN, Math.min(PHASE_SLIT_MAX, config.slitWidthMm));
+    const curX = padL + ((clampedG - PHASE_G_MIN) / (PHASE_G_MAX - PHASE_G_MIN)) * plotW;
+    const curY = padT + ((clampedSlit - PHASE_SLIT_MIN) / (PHASE_SLIT_MAX - PHASE_SLIT_MIN)) * plotH;
+
+    ctx.strokeStyle = "rgba(248, 250, 252, 0.72)";
+    ctx.setLineDash([4, 4]);
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(curX, padT);
+    ctx.lineTo(curX, padT + plotH);
+    ctx.moveTo(padL, curY);
+    ctx.lineTo(padL + plotW, curY);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.fillStyle = "#ffffff";
+    ctx.strokeStyle = "#0f172a";
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(curX, curY, 6.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }, [preset, order, config]);
+
+  const applyPhasePointer = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = ((e.clientX - rect.left) / rect.width) * 860;
+    const y = ((e.clientY - rect.top) / rect.height) * 220;
+    const padL = 62;
+    const padR = 24;
+    const padT = 18;
+    const padB = 34;
+    const plotW = 860 - padL - padR;
+    const plotH = 220 - padT - padB;
+
+    const fx = Math.max(0, Math.min(1, (x - padL) / plotW));
+    const fy = Math.max(0, Math.min(1, (y - padT) / plotH));
+
+    const nextG = Math.round((PHASE_G_MIN + fx * (PHASE_G_MAX - PHASE_G_MIN)) / 10) * 10;
+    const nextSlit =
+      Math.round((PHASE_SLIT_MIN + fy * (PHASE_SLIT_MAX - PHASE_SLIT_MIN)) * 100) / 100;
+    onConfigChange({
+      ...config,
+      grooveDensityPerMm: nextG,
+      slitWidthMm: nextSlit
+    });
+  };
 
   const handleApplySodiumOptimal = () => {
     onConfigChange({
@@ -167,6 +314,15 @@ export function ResolutionView({ config, onConfigChange }: ResolutionViewProps) 
     );
   };
 
+  const handleExportPng = () => {
+    exportReportCanvasPng(
+      canvasRef.current,
+      `report_resolution_${preset.id}.png`,
+      `双谱线分辨能力仿真：${preset.name}（${analysis.statusLabel}）`,
+      `g = ${config.grooveDensityPerMm} 条/mm，W = ${config.illuminatedWidthMm.toFixed(1)} mm，wₛ = ${config.slitWidthMm.toFixed(2)} mm，L = ${config.screenDistanceMm} mm，m = ${order}，波谷对比度 ${(analysis.dipContrast * 100).toFixed(1)}%`
+    );
+  };
+
   const statusPillClass =
     analysis.status === "resolved"
       ? "pill-ok"
@@ -180,16 +336,20 @@ export function ResolutionView({ config, onConfigChange }: ResolutionViewProps) 
         <div>
           <h2 className="page-title">光谱仪分辨能力与双谱线实验</h2>
           <p className="page-lead">
-            对比四组不同波长间隔双谱线，定量分析理论分辨本领 R = |m|N、入射狭缝宽度、屏距与探测器像素采样对谱线分离的综合影响。
+            在二维分辨相图上拖动工作点，实时探索理论分辨本领 R = |m|N、入射狭缝宽度、屏距与像素采样对四组双谱线分离的影响。
           </p>
         </div>
         <div className="row-wrap">
           <button type="button" className="btn btn-primary" onClick={handleApplySodiumOptimal}>
             一键切至钠双线高分辨参数
           </button>
+          <button type="button" className="btn" onClick={handleExportPng}>
+            <CameraIcon />
+            <span>导出报告图</span>
+          </button>
           <button type="button" className="btn" onClick={handleExportResolutionCsv}>
             <DownloadIcon />
-            <span>导出双峰曲线 CSV</span>
+            <span>导出 CSV</span>
           </button>
         </div>
       </div>
@@ -223,15 +383,15 @@ export function ResolutionView({ config, onConfigChange }: ResolutionViewProps) 
 
           <div className="field-group">
             <span className="field-label-row">观测衍射级次 |m|</span>
-            <div className="segmented">
+            <div className="preset-grid-2">
               {[1, 2].map((m) => (
                 <button
                   key={m}
                   type="button"
-                  className={`seg-btn ${order === m ? "active" : ""}`}
+                  className={`choice-btn ${order === m ? "active" : ""}`}
                   onClick={() => setOrder(m)}
                 >
-                  第 {m} 级（R 乘以 {m}×）
+                  第 {m} 级（R × {m}）
                 </button>
               ))}
             </div>
@@ -254,8 +414,6 @@ export function ResolutionView({ config, onConfigChange }: ResolutionViewProps) 
             max={15}
             step={0.5}
             formatValue={(v) => `${v.toFixed(1)} mm`}
-            helpTitle="参与衍射的总刻线数 N = g·W"
-            helpBody="只有被光束实际照亮区域的刻线才参与干涉，W 越大，R = |m|gW 越高。"
             onChange={(v) => onConfigChange({ ...config, illuminatedWidthMm: v })}
           />
 
@@ -295,15 +453,15 @@ export function ResolutionView({ config, onConfigChange }: ResolutionViewProps) 
           </div>
         </section>
 
-        <div className="control-stack" style={{ gap: 20 }}>
-          <div className="metrics-grid">
+        <div className="control-stack" style={{ gap: 18 }}>
+          <div className="metrics-grid-4">
             <div className="metric-card">
               <span className="metric-label">实测分辨状态</span>
-              <div style={{ marginTop: 4 }}>
+              <div style={{ marginTop: 2 }}>
                 <span className={`pill ${statusPillClass}`}>{analysis.statusLabel}</span>
               </div>
               <span className="metric-sub">
-                波谷对比度 {(analysis.dipContrast * 100).toFixed(1)}%（瑞利判据约 19%）
+                波谷对比度 {(analysis.dipContrast * 100).toFixed(1)}%
               </span>
             </div>
             <div className="metric-card">
@@ -314,8 +472,8 @@ export function ResolutionView({ config, onConfigChange }: ResolutionViewProps) 
               </strong>
               <span className="metric-sub">
                 {analysis.theoreticalResolvingPower >= analysis.requiredResolvingPower
-                  ? "光栅固有分辨本领已达标"
-                  : "光栅固有分辨本领不足"}
+                  ? "光栅固有分辨本领达标"
+                  : "固有分辨本领不足"}
               </span>
             </div>
             <div className="metric-card">
@@ -324,24 +482,60 @@ export function ResolutionView({ config, onConfigChange }: ResolutionViewProps) 
               <span className="metric-sub">目标间隔 Δλ = {analysis.deltaLambdaNm.toFixed(1)} nm</span>
             </div>
             <div className="metric-card">
-              <span className="metric-label">屏上物理与像素间隔</span>
+              <span className="metric-label">屏上与像素间隔</span>
               <strong className="metric-value">{analysis.spatialSeparationMm.toFixed(3)} mm</strong>
-              <span className="metric-sub">跨越 {analysis.pixelSeparation.toFixed(1)} 个像素</span>
+              <span className="metric-sub">跨越 {analysis.pixelSeparation.toFixed(1)} 像素</span>
             </div>
           </div>
 
           <section className="card" style={{ padding: 18 }}>
             <div className="card-header" style={{ marginBottom: 12 }}>
               <h3 className="card-title">
-                双谱线放大局部光谱与实测轮廓（{preset.lambda1Nm} / {preset.lambda2Nm} nm）
+                双谱线局部放大光谱与实测轮廓（{preset.lambda1Nm} / {preset.lambda2Nm} nm）
               </h3>
               <span className="metric-sub">
-                展宽分解：衍射 {broadening.diffractionFwhmNm.toFixed(3)} nm · 狭缝{" "}
-                {broadening.slitFwhmNm.toFixed(3)} nm · 像素 {broadening.pixelFwhmNm.toFixed(3)} nm
+                衍射 {broadening.diffractionFwhmNm.toFixed(3)} · 狭缝{" "}
+                {broadening.slitFwhmNm.toFixed(3)} · 像素 {broadening.pixelFwhmNm.toFixed(3)} nm
               </span>
             </div>
             <div className="canvas-stage">
               <canvas ref={canvasRef} />
+            </div>
+          </section>
+
+          <section className="card" style={{ padding: 18 }}>
+            <div className="card-header" style={{ marginBottom: 12 }}>
+              <div className="card-title-group">
+                <h3 className="card-title">二维分辨相图（刻线密度 g × 狭缝宽度 wₛ）</h3>
+                <span className="pill pill-interactive">点击或拖拽白点实时跨边界调参</span>
+              </div>
+              <div className="row-wrap" style={{ gap: 6 }}>
+                <span className="pill pill-ok">绿区：可分辨</span>
+                <span className="pill pill-warn">黄区：临界</span>
+                <span className="pill pill-danger">红区：混叠</span>
+              </div>
+            </div>
+            <div className="canvas-stage">
+              <canvas
+                ref={phaseCanvasRef}
+                style={{ cursor: draggingPhase ? "grabbing" : "crosshair" }}
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  setDraggingPhase(true);
+                  applyPhasePointer(e);
+                }}
+                onPointerMove={(e) => {
+                  if (draggingPhase) applyPhasePointer(e);
+                }}
+                onPointerUp={(e) => {
+                  if (draggingPhase) {
+                    e.currentTarget.releasePointerCapture(e.pointerId);
+                    setDraggingPhase(false);
+                  }
+                }}
+                onPointerCancel={() => setDraggingPhase(false)}
+              />
             </div>
           </section>
 
@@ -355,30 +549,26 @@ export function ResolutionView({ config, onConfigChange }: ResolutionViewProps) 
                 />
               </div>
             </div>
-            <div className="metrics-grid">
-              <div className="metric-card">
-                <span className="metric-label">短屏距对照（L = 120 mm）</span>
-                <strong className="metric-value">
-                  R = {Math.round(distanceComparison.shortL.theoreticalResolvingPower)}
-                </strong>
-                <span className="metric-sub">
-                  线色散 {distanceComparison.shortL.linearDispersionMmPerNm.toFixed(3)} mm/nm · 狭缝展宽{" "}
+            <div className="two-col-grid">
+              <div className="note-box">
+                <strong>短屏距对照（L = 120 mm）</strong>
+                <div>
+                  理论 R = {Math.round(distanceComparison.shortL.theoreticalResolvingPower)} · 线色散{" "}
+                  {distanceComparison.shortL.linearDispersionMmPerNm.toFixed(3)} mm/nm · 狭缝展宽{" "}
                   {distanceComparison.shortL.slitFwhmNm.toFixed(3)} nm
-                </span>
+                </div>
               </div>
-              <div className="metric-card">
-                <span className="metric-label">长屏距对照（L = 280 mm）</span>
-                <strong className="metric-value">
-                  R = {Math.round(distanceComparison.longL.theoreticalResolvingPower)}（完全不变）
-                </strong>
-                <span className="metric-sub">
-                  线色散 {distanceComparison.longL.linearDispersionMmPerNm.toFixed(3)} mm/nm（增大{" "}
+              <div className="note-box">
+                <strong>长屏距对照（L = 280 mm）</strong>
+                <div>
+                  理论 R = {Math.round(distanceComparison.longL.theoreticalResolvingPower)}（完全不变）· 线色散{" "}
+                  {distanceComparison.longL.linearDispersionMmPerNm.toFixed(3)} mm/nm（增大{" "}
                   {(
                     distanceComparison.longL.linearDispersionMmPerNm /
                     Math.max(1e-6, distanceComparison.shortL.linearDispersionMmPerNm)
                   ).toFixed(2)}
-                  ×）· 狭缝展宽降至 {distanceComparison.longL.slitFwhmNm.toFixed(3)} nm
-                </span>
+                  ×）
+                </div>
               </div>
             </div>
           </section>

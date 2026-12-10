@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   BenchIcon,
   BrandPrismIcon,
   IdentifyIcon,
   OptimizationIcon,
+  PlayMotionIcon,
   ResolutionIcon,
   WaveguideIcon
 } from "./components/LabIcons";
@@ -39,6 +40,12 @@ const INITIAL_CONFIG: SpectrometerConfig = {
 export function App() {
   const [activeTab, setActiveTab] = useState<LabTabId>("spectrometer");
   const [config, setConfig] = useState<SpectrometerConfig>(INITIAL_CONFIG);
+  const [motionEnabled, setMotionEnabled] = useState<boolean>(true);
+  const mainRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    mainRef.current?.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
+  }, [activeTab]);
 
   const handleApplyPreset = (next: SpectrometerConfig) => {
     setConfig(next);
@@ -52,11 +59,21 @@ export function App() {
           <span className="brand-badge">
             <BrandPrismIcon />
           </span>
-          <h1 className="brand-title">Spectro-Waveguide Lab</h1>
-          <span className="brand-tag">Entry v1 · 课题四 + AR 光波导</span>
+          <h1 className="brand-title">SpectroLab</h1>
+          <span className="brand-tag">智能光谱分析仪与衍射光波导虚拟实验室</span>
         </div>
 
         <div className="header-actions">
+          <button
+            type="button"
+            className="btn btn-sm"
+            aria-pressed={motionEnabled}
+            onClick={() => setMotionEnabled((m) => !m)}
+            title="开启或暂停光束能量流光动效"
+          >
+            <PlayMotionIcon playing={motionEnabled} />
+            <span>{motionEnabled ? "光束动效：开" : "光束动效：关"}</span>
+          </button>
           <ThemeToggle />
         </div>
       </header>
@@ -76,15 +93,21 @@ export function App() {
             </button>
           ))}
 
-          <div className="sidebar-footer">
-            当前光栅：{config.grooveDensityPerMm} 条/mm · L = {config.screenDistanceMm} mm · 狭缝{" "}
-            {config.slitWidthMm.toFixed(2)} mm
+          <div className="sidebar-status">
+            <span className="sidebar-status-title">当前光学基准</span>
+            <span>光栅：{config.grooveDensityPerMm} 条/mm</span>
+            <span>屏距：L = {config.screenDistanceMm} mm</span>
+            <span>狭缝：wₛ = {config.slitWidthMm.toFixed(2)} mm</span>
           </div>
         </nav>
 
-        <main className="app-main">
+        <main ref={mainRef} className="app-main">
           {activeTab === "spectrometer" ? (
-            <SpectrometerView config={config} onConfigChange={setConfig} />
+            <SpectrometerView
+              config={config}
+              motionEnabled={motionEnabled}
+              onConfigChange={setConfig}
+            />
           ) : null}
           {activeTab === "resolution" ? (
             <ResolutionView config={config} onConfigChange={setConfig} />
@@ -93,7 +116,7 @@ export function App() {
           {activeTab === "optimization" ? (
             <OptimizationView config={config} onApplyPreset={handleApplyPreset} />
           ) : null}
-          {activeTab === "waveguide" ? <WaveguideView /> : null}
+          {activeTab === "waveguide" ? <WaveguideView motionEnabled={motionEnabled} /> : null}
         </main>
       </div>
     </div>

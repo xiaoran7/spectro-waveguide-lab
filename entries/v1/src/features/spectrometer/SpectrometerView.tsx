@@ -1,8 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { HelpTip } from "../../components/HelpTip";
-import { DownloadIcon } from "../../components/LabIcons";
+import { CameraIcon, DownloadIcon } from "../../components/LabIcons";
 import { SliderControl } from "../../components/SliderControl";
 import { ALL_SOURCES } from "../../data/spectraDb";
+import {
+  ABSORPTION_MEDIA,
+  simulateAbsorptionSpectrum
+} from "../../physics/absorptionAndPhoto";
 import {
   computeGratingLinePosition,
   doubleSlitFringeSpacingMm,
@@ -14,29 +18,38 @@ import {
   recommendedDetectorCenterMm,
   simulateSpectrometer
 } from "../../physics/spectrometer";
-import { downloadCsv } from "../../physics/validation";
+import { downloadCsv, exportReportCanvasPng } from "../../physics/validation";
 import { wavelengthToCss, wavelengthToRgb } from "../../physics/wavelengthColor";
 import type { SpectrometerConfig, SpectrumSource } from "../../physics/types";
-
-type BenchMode = "multi-wavelength" | "monochromatic" | "double-slit";
+import { OpticalBenchCanvas, type BenchMode } from "./OpticalBenchCanvas";
 
 interface SpectrometerViewProps {
   config: SpectrometerConfig;
+  motionEnabled: boolean;
   onConfigChange: (next: SpectrometerConfig) => void;
 }
 
-export function SpectrometerView({ config, onConfigChange }: SpectrometerViewProps) {
+export function SpectrometerView({
+  config,
+  motionEnabled,
+  onConfigChange
+}: SpectrometerViewProps) {
   const [mode, setMode] = useState<BenchMode>("multi-wavelength");
   const [sourceId, setSourceId] = useState<string>("mercury");
+  const [overlaySourceId, setOverlaySourceId] = useState<string>("none");
   const [blackbodyTempK, setBlackbodyTempK] = useState<number>(2900);
+  const [useCustomMix, setUseCustomMix] = useState(false);
   const [customLines, setCustomLines] = useState([
-    { wavelengthNm: 455, intensity: 0.85 },
+    { wavelengthNm: 450, intensity: 0.85 },
     { wavelengthNm: 532, intensity: 1.0 },
     { wavelengthNm: 635, intensity: 0.9 }
   ]);
-  const [useCustomMix, setUseCustomMix] = useState(false);
 
-  // Monochromatic finite-N coherent diffraction controls
+  // Absorption mode state
+  const [absorptionId, setAbsorptionId] = useState<string>("fraunhofer-solar");
+  const [absorptionTempK, setAbsorptionTempK] = useState<number>(5600);
+
+  // Monochromatic finite-N controls
   const [monoWavelengthNm, setMonoWavelengthNm] = useState(532);
   const [coherentSlitN, setCoherentSlitN] = useState(12);
   const [showSingleEnvelope, setShowSingleEnvelope] = useState(true);
@@ -48,10 +61,9 @@ export function SpectrometerView({ config, onConfigChange }: SpectrometerViewPro
   const [dsDistanceMm, setDsDistanceMm] = useState(1000);
   const [dsEnvelope, setDsEnvelope] = useState(true);
 
-  // Hover probe index for spectrum chart
+  // Hover probe index for synchronized ray highlighting
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
-  const opticalCanvasRef = useRef<HTMLCanvasElement>(null);
   const spectrumCanvasRef = useRef<HTMLCanvasElement>(null);
 
   const activeSource: SpectrumSource = useMemo(() => {
@@ -71,11 +83,16 @@ export function SpectrometerView({ config, onConfigChange }: SpectrometerViewPro
       };
     }
     const base = ALL_SOURCES.find((s) => s.id === sourceId) ?? ALL_SOURCES[0];
-    if (base.id === "incandescent") {
-      return { ...base, temperatureK: blackbodyTempK };
-    }
-    return base;
+    return base.id === "incandescent" ? { ...base, temperatureK: blackbodyTempK } : base;
   }, [sourceId, blackbodyTempK, useCustomMix, customLines]);
+
+  const overlaySource = useMemo(
+    () => (overlaySourceId === "none" ? null : ALL_SOURCES.find((s) => s.id === overlaySourceId) ?? null),
+    [overlaySourceId]
+  );
+
+  const absorptionMedium =
+    ABSORPTION_MEDIA.find((m) => m.id === absorptionId) ?? ABSORPTION_MEDIA[0];
 
   const simResult = useMemo(
     () =>
@@ -84,6 +101,25 @@ export function SpectrometerView({ config, onConfigChange }: SpectrometerViewPro
         includeEnvelope: showSingleEnvelope
       }),
     [activeSource, config, showSingleEnvelope]
+  );
+
+  const overlayResult = useMemo(
+    () =>
+      overlaySource && mode === "multi-wavelength"
+        ? simulateSpectrometer(overlaySource, { ...config, includeEnvelope: showSingleEnvelope })
+        : null,
+    [overlaySource, mode, config, showSingleEnvelope]
+  );
+
+  const absorptionSamples = useMemo(
+    () =>
+      simulateAbsorptionSpectrum(
+        absorptionMedium,
+        absorptionTempK,
+        simResult.broadeningAt550Nm.totalFwhmNm,
+        401
+      ),
+    [absorptionMedium, absorptionTempK, simResult.broadeningAt550Nm.totalFwhmNm]
   );
 
   const doubleSlitSamples = useMemo(
@@ -130,300 +166,96 @@ export function SpectrometerView({ config, onConfigChange }: SpectrometerViewPro
     return pts;
   }, [config.grooveDensityPerMm, config.screenDistanceMm, monoWavelengthNm, coherentSlitN, showSingleEnvelope]);
 
-  // Draw 2D optical bench ray diagram
-  useEffect(() => {
-    const canvas = opticalCanvasRef.current;
-    if (!canvas) {
-      return;
-    }
-    const ctx = canvas.getContext("2d");
-    if (!ctx) {
-      return;
-    }
-    const dpr = window.devicePixelRatio || 1;
-    const cssW = 860;
-    const cssH = 260;
-    canvas.width = cssW * dpr;
-    canvas.height = cssH * dpr;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-    // Darkroom backdrop
-    ctx.fillStyle = "#080d18";
-    ctx.fillRect(0, 0, cssW, cssH);
-
-    // Optical axis
-    const axisY = cssH * 0.56;
-    ctx.strokeStyle = "rgba(148, 163, 184, 0.24)";
-    ctx.setLineDash([5, 5]);
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(30, axisY);
-    ctx.lineTo(cssW - 30, axisY);
-    ctx.stroke();
-    ctx.setLineDash([]);
-
-    const sourceX = 64;
-    const slitX = 160;
-    const lensX = 250;
-    const gratingX = 365;
-    const screenX = 780;
-
-    // Source glow + beam to slit & collimating lens
-    const beamColor =
-      mode === "double-slit"
-        ? wavelengthToCss(dsWavelengthNm, 0.85)
-        : mode === "monochromatic"
-          ? wavelengthToCss(monoWavelengthNm, 0.85)
-          : "rgba(226, 232, 240, 0.85)";
-
-    const grad = ctx.createRadialGradient(sourceX, axisY, 3, sourceX, axisY, 26);
-    grad.addColorStop(0, beamColor);
-    grad.addColorStop(1, "rgba(8, 13, 24, 0)");
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.arc(sourceX, axisY, 26, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Diverging rays from slit to collimating lens, then parallel to grating
-    ctx.strokeStyle = beamColor;
-    ctx.lineWidth = 1.6;
-    const halfBeam = mode === "double-slit" ? 16 : Math.min(34, 12 + config.illuminatedWidthMm * 1.8);
-    ctx.beginPath();
-    ctx.moveTo(sourceX, axisY);
-    ctx.lineTo(slitX, axisY);
-    ctx.moveTo(slitX, axisY);
-    ctx.lineTo(lensX, axisY - halfBeam);
-    ctx.lineTo(gratingX, axisY - halfBeam);
-    ctx.moveTo(slitX, axisY);
-    ctx.lineTo(lensX, axisY + halfBeam);
-    ctx.lineTo(gratingX, axisY + halfBeam);
-    ctx.moveTo(slitX, axisY);
-    ctx.lineTo(gratingX, axisY);
-    ctx.stroke();
-
-    // Entrance slit plate
-    ctx.strokeStyle = "#94a3b8";
-    ctx.lineWidth = 4;
-    const slitGap = Math.max(3, Math.min(12, config.slitWidthMm * 18));
-    ctx.beginPath();
-    ctx.moveTo(slitX, axisY - 46);
-    ctx.lineTo(slitX, axisY - slitGap);
-    ctx.moveTo(slitX, axisY + slitGap);
-    ctx.lineTo(slitX, axisY + 46);
-    ctx.stroke();
-
-    // Collimating lens (biconvex contour)
-    ctx.strokeStyle = "rgba(125, 211, 252, 0.85)";
-    ctx.fillStyle = "rgba(56, 189, 248, 0.14)";
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.ellipse(lensX, axisY, 9, 46, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    // Grating or Double-Slit plate
-    ctx.strokeStyle = "#c4b5fd";
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(gratingX, axisY - 52);
-    ctx.lineTo(gratingX, axisY + 52);
-    ctx.stroke();
-    if (mode !== "double-slit") {
-      ctx.strokeStyle = "rgba(226, 232, 240, 0.55)";
-      ctx.lineWidth = 1;
-      for (let y = axisY - 46; y <= axisY + 46; y += 7) {
-        ctx.beginPath();
-        ctx.moveTo(gratingX - 4, y);
-        ctx.lineTo(gratingX + 4, y);
-        ctx.stroke();
-      }
-    }
-
-    // Observation screen & active detector window
-    ctx.strokeStyle = "rgba(148, 163, 184, 0.45)";
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(screenX, 24);
-    ctx.lineTo(screenX, cssH - 24);
-    ctx.stroke();
-
-    const maxDisplayMm = Math.max(120, config.detectorCenterMm + config.detectorWidthMm * 0.7);
-    const mmToY = (mm: number) => {
-      // Positive x maps upward on the screen for clear visual reading
-      const px = axisY - (mm / maxDisplayMm) * (axisY - 28);
-      return Math.max(22, Math.min(cssH - 22, px));
-    };
-
+  const hoveredWavelengthNm = useMemo(() => {
+    if (hoverIdx === null) return null;
     if (mode === "multi-wavelength") {
-      const detLow = config.detectorCenterMm - config.detectorWidthMm / 2;
-      const detHigh = config.detectorCenterMm + config.detectorWidthMm / 2;
-      const yTop = mmToY(detHigh);
-      const yBot = mmToY(detLow);
-      ctx.strokeStyle = "#38bdf8";
-      ctx.lineWidth = 5;
-      ctx.beginPath();
-      ctx.moveTo(screenX, yTop);
-      ctx.lineTo(screenX, yBot);
-      ctx.stroke();
-
-      // Draw diffracted rays from grating to screen
-      const rayWavelengths =
-        activeSource.lines && activeSource.lines.length > 0
-          ? activeSource.lines.map((l) => ({ wl: l.wavelengthNm, intensity: l.intensity }))
-          : [410, 455, 500, 545, 590, 635, 690, 740].map((wl) => ({ wl, intensity: 0.75 }));
-
-      for (const order of config.orders) {
-        for (const item of rayWavelengths) {
-          const pos = computeGratingLinePosition(
-            item.wl,
-            order,
-            config.grooveDensityPerMm,
-            config.screenDistanceMm,
-            [detLow, detHigh]
-          );
-          if (!pos.valid || pos.screenPositionMm === null) {
-            continue;
-          }
-          const targetY = mmToY(pos.screenPositionMm);
-          ctx.strokeStyle =
-            order === 0
-              ? "rgba(241, 245, 249, 0.42)"
-              : wavelengthToCss(item.wl, pos.inDetectorRange ? 0.85 : 0.28, item.intensity);
-          ctx.lineWidth = pos.inDetectorRange ? 1.8 : 1.1;
-          ctx.setLineDash(pos.inDetectorRange ? [] : [4, 4]);
-          ctx.beginPath();
-          ctx.moveTo(gratingX, axisY);
-          ctx.lineTo(screenX, targetY);
-          ctx.stroke();
-        }
-      }
-      ctx.setLineDash([]);
-    } else if (mode === "monochromatic") {
-      for (const m of [-2, -1, 0, 1, 2]) {
-        const pos = computeGratingLinePosition(
-          monoWavelengthNm,
-          m,
-          config.grooveDensityPerMm,
-          config.screenDistanceMm
-        );
-        if (!pos.valid || pos.screenPositionMm === null) {
-          continue;
-        }
-        const y = mmToY(pos.screenPositionMm);
-        ctx.strokeStyle = wavelengthToCss(monoWavelengthNm, m === 0 ? 0.95 : 0.8);
-        ctx.lineWidth = m === 0 ? 2.2 : 1.6;
-        ctx.beginPath();
-        ctx.moveTo(gratingX, axisY);
-        ctx.lineTo(screenX, y);
-        ctx.stroke();
-
-        ctx.fillStyle = "#cbd5e1";
-        ctx.font = "11px Inter, sans-serif";
-        ctx.fillText(`m=${m > 0 ? `+${m}` : m}`, screenX + 8, y + 4);
-      }
-    } else {
-      // Double-slit interference fan
-      for (let m = -3; m <= 3; m++) {
-        const y = axisY - m * 24;
-        ctx.strokeStyle = wavelengthToCss(dsWavelengthNm, Math.max(0.25, 0.92 - Math.abs(m) * 0.16));
-        ctx.lineWidth = 1.6;
-        ctx.beginPath();
-        ctx.moveTo(gratingX, axisY - 10);
-        ctx.lineTo(screenX, y);
-        ctx.moveTo(gratingX, axisY + 10);
-        ctx.lineTo(screenX, y);
-        ctx.stroke();
-      }
+      return simResult.samples[hoverIdx]?.invertedWavelengthNm ?? null;
     }
+    if (mode === "absorption") {
+      return absorptionSamples[hoverIdx]?.wavelengthNm ?? null;
+    }
+    return null;
+  }, [hoverIdx, mode, simResult.samples, absorptionSamples]);
 
-    // Component labels
-    ctx.fillStyle = "#94a3b8";
-    ctx.font = "12px Inter, HarmonyOS Sans SC, Microsoft YaHei UI, sans-serif";
-    ctx.textAlign = "center";
-    ctx.fillText("光源", sourceX, cssH - 14);
-    ctx.fillText("狭缝", slitX, cssH - 14);
-    ctx.fillText("准直镜", lensX, cssH - 14);
-    ctx.fillText(mode === "double-slit" ? "双缝" : "衍射光栅", gratingX, cssH - 14);
-    ctx.fillText(mode === "multi-wavelength" ? "探测器窗口 (蓝)" : "观察屏", screenX - 24, cssH - 14);
-  }, [
-    mode,
-    activeSource,
-    config,
-    dsWavelengthNm,
-    monoWavelengthNm,
-    showSingleEnvelope
-  ]);
-
-  // Draw darkroom spectral band + intensity curve
+  // Render darkroom spectrum strip & interactive intensity curve
   useEffect(() => {
     const canvas = spectrumCanvasRef.current;
-    if (!canvas) {
-      return;
-    }
+    if (!canvas) return;
     const ctx = canvas.getContext("2d");
-    if (!ctx) {
-      return;
-    }
+    if (!ctx) return;
+
     const dpr = window.devicePixelRatio || 1;
-    const cssW = 860;
-    const cssH = 290;
+    const cssW = 880;
+    const cssH = 300;
     canvas.width = cssW * dpr;
     canvas.height = cssH * dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    ctx.fillStyle = "#080d18";
+    ctx.fillStyle = "#060b14";
     ctx.fillRect(0, 0, cssW, cssH);
 
-    const padL = 54;
+    const padL = 56;
     const padR = 24;
     const bandTop = 18;
-    const bandH = 54;
-    const chartTop = 94;
-    const chartH = 160;
+    const bandH = 58;
+    const chartTop = 98;
+    const chartH = 162;
     const plotW = cssW - padL - padR;
 
-    // 1. Darkroom spectrum strip
-    ctx.fillStyle = "#03060d";
+    // Darkroom spectrum strip
+    ctx.fillStyle = "#02050b";
     ctx.fillRect(padL, bandTop, plotW, bandH);
 
     if (mode === "multi-wavelength") {
       const samples = simResult.samples;
       for (let i = 0; i < samples.length; i++) {
         const s = samples[i];
+        if (s.intensity < 0.008) continue;
         const x0 = padL + (i / samples.length) * plotW;
-        const w = Math.max(1.2, plotW / samples.length + 0.5);
+        const w = Math.max(1.3, plotW / samples.length + 0.5);
         const wl = s.invertedWavelengthNm;
-        if (s.intensity < 0.008) {
-          continue;
-        }
         if (wl !== null && wl >= 380 && wl <= 780) {
           const { r, g, b } = wavelengthToRgb(wl, Math.min(1, s.intensity));
           ctx.fillStyle = `rgb(${r},${g},${b})`;
         } else {
-          // 0th order or out-of-visible white glow
           const lum = Math.round(240 * Math.min(1, s.intensity));
           ctx.fillStyle = `rgb(${lum},${lum},${lum})`;
         }
         ctx.fillRect(x0, bandTop + 2, w, bandH - 4);
       }
+    } else if (mode === "absorption") {
+      for (let i = 0; i < absorptionSamples.length; i++) {
+        const s = absorptionSamples[i];
+        const x0 = padL + (i / absorptionSamples.length) * plotW;
+        const w = Math.max(1.5, plotW / absorptionSamples.length + 0.6);
+        const { r, g, b } = wavelengthToRgb(s.wavelengthNm, Math.min(1, s.transmittedIntensity));
+        ctx.fillStyle = `rgb(${r},${g},${b})`;
+        ctx.fillRect(x0, bandTop + 2, w, bandH - 4);
+      }
+      // Mark absorption dark-line labels above strip
+      ctx.fillStyle = "#cbd5e1";
+      ctx.font = '500 10.5px Inter, "HarmonyOS Sans SC", sans-serif';
+      ctx.textAlign = "center";
+      for (const line of absorptionMedium.lines) {
+        const lx = padL + ((line.wavelengthNm - 380) / 400) * plotW;
+        ctx.fillStyle = "rgba(248, 250, 252, 0.7)";
+        ctx.fillRect(lx - 0.5, bandTop - 5, 1, 7);
+        ctx.fillText(line.label, lx, bandTop - 7);
+      }
     } else if (mode === "monochromatic") {
-      const pts = monoCoherentProfile;
-      for (let i = 0; i < pts.length; i++) {
-        const p = pts[i];
-        if (p.intensity < 0.01) {
-          continue;
-        }
-        const x0 = padL + (i / pts.length) * plotW;
-        const w = Math.max(1.2, plotW / pts.length + 0.5);
+      for (let i = 0; i < monoCoherentProfile.length; i++) {
+        const p = monoCoherentProfile[i];
+        if (p.intensity < 0.01) continue;
+        const x0 = padL + (i / monoCoherentProfile.length) * plotW;
+        const w = Math.max(1.3, plotW / monoCoherentProfile.length + 0.5);
         ctx.fillStyle = wavelengthToCss(monoWavelengthNm, 1, p.intensity);
         ctx.fillRect(x0, bandTop + 2, w, bandH - 4);
       }
     } else {
-      const pts = doubleSlitSamples;
-      for (let i = 0; i < pts.length; i++) {
-        const p = pts[i];
-        const x0 = padL + (i / pts.length) * plotW;
-        const w = Math.max(1.2, plotW / pts.length + 0.5);
+      for (let i = 0; i < doubleSlitSamples.length; i++) {
+        const p = doubleSlitSamples[i];
+        const x0 = padL + (i / doubleSlitSamples.length) * plotW;
+        const w = Math.max(1.3, plotW / doubleSlitSamples.length + 0.5);
         ctx.fillStyle = wavelengthToCss(dsWavelengthNm, 1, p.intensity);
         ctx.fillRect(x0, bandTop + 2, w, bandH - 4);
       }
@@ -432,8 +264,8 @@ export function SpectrometerView({ config, onConfigChange }: SpectrometerViewPro
     ctx.strokeStyle = "rgba(148, 163, 184, 0.3)";
     ctx.strokeRect(padL, bandTop, plotW, bandH);
 
-    // 2. Grid lines & axes
-    ctx.strokeStyle = "rgba(148, 163, 184, 0.14)";
+    // Y grid & labels
+    ctx.strokeStyle = "rgba(148, 163, 184, 0.13)";
     ctx.lineWidth = 1;
     for (let g = 0; g <= 4; g++) {
       const y = chartTop + (chartH * g) / 4;
@@ -443,47 +275,57 @@ export function SpectrometerView({ config, onConfigChange }: SpectrometerViewPro
       ctx.stroke();
 
       ctx.fillStyle = "#94a3b8";
-      ctx.font = "11px Inter, sans-serif";
+      ctx.font = "11.5px Inter, sans-serif";
       ctx.textAlign = "right";
-      ctx.fillText((1 - g * 0.25).toFixed(2), padL - 8, y + 4);
+      ctx.fillText((1 - g * 0.25).toFixed(2), padL - 9, y + 4);
     }
 
-    // 3. Plot intensity curve
     const drawCurve = (
       len: number,
       getVal: (idx: number) => number,
       strokeColor: string,
-      fillAlpha = 0.2
+      fillAlpha = 0.18,
+      dashed = false
     ) => {
       ctx.beginPath();
       for (let i = 0; i < len; i++) {
         const x = padL + (i / Math.max(1, len - 1)) * plotW;
         const y = chartTop + chartH - Math.min(1, Math.max(0, getVal(i))) * chartH;
-        if (i === 0) {
-          ctx.moveTo(x, y);
-        } else {
-          ctx.lineTo(x, y);
-        }
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
       }
       ctx.strokeStyle = strokeColor;
-      ctx.lineWidth = 2;
+      ctx.lineWidth = dashed ? 1.5 : 2.1;
+      ctx.setLineDash(dashed ? [5, 4] : []);
       ctx.stroke();
+      ctx.setLineDash([]);
 
-      ctx.lineTo(padL + plotW, chartTop + chartH);
-      ctx.lineTo(padL, chartTop + chartH);
-      ctx.closePath();
-      ctx.fillStyle = strokeColor.startsWith("rgb(")
-        ? strokeColor.replace("rgb(", "rgba(").replace(")", `, ${fillAlpha})`)
-        : `rgba(56, 189, 248, ${fillAlpha})`;
-      ctx.fill();
+      if (fillAlpha > 0) {
+        ctx.lineTo(padL + plotW, chartTop + chartH);
+        ctx.lineTo(padL, chartTop + chartH);
+        ctx.closePath();
+        ctx.fillStyle = strokeColor.startsWith("rgb(")
+          ? strokeColor.replace("rgb(", "rgba(").replace(")", `, ${fillAlpha})`)
+          : `rgba(56, 189, 248, ${fillAlpha})`;
+        ctx.fill();
+      }
     };
 
     if (mode === "multi-wavelength") {
-      drawCurve(simResult.samples.length, (i) => simResult.samples[i].intensity, "#38bdf8", 0.18);
-      // X-axis ticks (position mm & inverted nm, edge-aligned to avoid clipping)
+      if (overlayResult) {
+        drawCurve(
+          overlayResult.samples.length,
+          (i) => overlayResult.samples[i].intensity,
+          "rgba(251, 191, 36, 0.85)",
+          0,
+          true
+        );
+      }
+      drawCurve(simResult.samples.length, (i) => simResult.samples[i].intensity, "#38bdf8", 0.16);
+
       const ticks = 5;
       ctx.fillStyle = "#94a3b8";
-      ctx.font = "11px Inter, sans-serif";
+      ctx.font = "11.5px Inter, sans-serif";
       for (let t = 0; t <= ticks; t++) {
         const idx = Math.round((t / ticks) * (simResult.samples.length - 1));
         const s = simResult.samples[idx];
@@ -495,25 +337,28 @@ export function SpectrometerView({ config, onConfigChange }: SpectrometerViewPro
         ctx.textAlign = t === 0 ? "left" : t === ticks ? "right" : "center";
         ctx.fillText(`${s.positionMm.toFixed(1)} mm (${wlText})`, x, chartTop + chartH + 22);
       }
-
-      // Hover crosshair
-      if (hoverIdx !== null && hoverIdx >= 0 && hoverIdx < simResult.samples.length) {
-        const x = padL + (hoverIdx / Math.max(1, simResult.samples.length - 1)) * plotW;
-        const y = chartTop + chartH - Math.min(1, simResult.samples[hoverIdx].intensity) * chartH;
-        ctx.strokeStyle = "rgba(248, 250, 252, 0.65)";
-        ctx.setLineDash([4, 4]);
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(x, bandTop);
-        ctx.lineTo(x, chartTop + chartH);
-        ctx.stroke();
-        ctx.setLineDash([]);
-
-        ctx.fillStyle = "#f8fafc";
-        ctx.beginPath();
-        ctx.arc(x, y, 4.5, 0, Math.PI * 2);
-        ctx.fill();
-      }
+    } else if (mode === "absorption") {
+      // Continuum dashed reference + absorbed transmitted solid curve
+      drawCurve(
+        absorptionSamples.length,
+        (i) => absorptionSamples[i].continuum,
+        "rgba(148, 163, 184, 0.65)",
+        0,
+        true
+      );
+      drawCurve(
+        absorptionSamples.length,
+        (i) => absorptionSamples[i].transmittedIntensity,
+        "#38bdf8",
+        0.2
+      );
+      ctx.fillStyle = "#94a3b8";
+      ctx.font = "11.5px Inter, sans-serif";
+      [380, 460, 540, 620, 700, 780].forEach((wl, i, arr) => {
+        const x = padL + ((wl - 380) / 400) * plotW;
+        ctx.textAlign = i === 0 ? "left" : i === arr.length - 1 ? "right" : "center";
+        ctx.fillText(`${wl} nm`, x, chartTop + chartH + 22);
+      });
     } else if (mode === "monochromatic") {
       drawCurve(
         monoCoherentProfile.length,
@@ -522,45 +367,72 @@ export function SpectrometerView({ config, onConfigChange }: SpectrometerViewPro
         0.22
       );
       ctx.fillStyle = "#94a3b8";
-      ctx.font = "11px Inter, sans-serif";
-      ctx.textAlign = "center";
-      for (const deg of [-45, -30, -15, 0, 15, 30, 45]) {
+      ctx.font = "11.5px Inter, sans-serif";
+      [-45, -30, -15, 0, 15, 30, 45].forEach((deg, i, arr) => {
         const x = padL + ((deg + 52) / 104) * plotW;
+        ctx.textAlign = i === 0 ? "left" : i === arr.length - 1 ? "right" : "center";
         ctx.fillText(`${deg}°`, x, chartTop + chartH + 22);
-      }
+      });
     } else {
-      // Optional envelope dashed overlay
       if (dsEnvelope) {
-        ctx.beginPath();
-        for (let i = 0; i < doubleSlitSamples.length; i++) {
-          const x = padL + (i / (doubleSlitSamples.length - 1)) * plotW;
-          const y = chartTop + chartH - doubleSlitSamples[i].envelope * chartH;
-          if (i === 0) ctx.moveTo(x, y);
-          else ctx.lineTo(x, y);
-        }
-        ctx.strokeStyle = "rgba(248, 250, 252, 0.45)";
-        ctx.setLineDash([5, 4]);
-        ctx.lineWidth = 1.3;
-        ctx.stroke();
-        ctx.setLineDash([]);
+        drawCurve(
+          doubleSlitSamples.length,
+          (i) => doubleSlitSamples[i].envelope,
+          "rgba(248, 250, 252, 0.45)",
+          0,
+          true
+        );
       }
       drawCurve(
         doubleSlitSamples.length,
         (i) => doubleSlitSamples[i].intensity,
         wavelengthToCss(dsWavelengthNm),
-        0.24
+        0.22
       );
       ctx.fillStyle = "#94a3b8";
-      ctx.font = "11px Inter, sans-serif";
-      ctx.textAlign = "center";
-      for (const mm of [-5, -2.5, 0, 2.5, 5]) {
+      ctx.font = "11.5px Inter, sans-serif";
+      [-5, -2.5, 0, 2.5, 5].forEach((mm, i, arr) => {
         const x = padL + ((mm + 5) / 10) * plotW;
+        ctx.textAlign = i === 0 ? "left" : i === arr.length - 1 ? "right" : "center";
         ctx.fillText(`${mm.toFixed(1)} mm`, x, chartTop + chartH + 22);
-      }
+      });
+    }
+
+    // Hover crosshair across darkroom strip & intensity curve
+    const probeLen =
+      mode === "multi-wavelength"
+        ? simResult.samples.length
+        : mode === "absorption"
+          ? absorptionSamples.length
+          : 0;
+    if (hoverIdx !== null && probeLen > 1 && hoverIdx >= 0 && hoverIdx < probeLen) {
+      const x = padL + (hoverIdx / (probeLen - 1)) * plotW;
+      const val =
+        mode === "multi-wavelength"
+          ? simResult.samples[hoverIdx].intensity
+          : absorptionSamples[hoverIdx].transmittedIntensity;
+      const y = chartTop + chartH - Math.min(1, val) * chartH;
+
+      ctx.strokeStyle = "rgba(248, 250, 252, 0.65)";
+      ctx.setLineDash([4, 4]);
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(x, bandTop);
+      ctx.lineTo(x, chartTop + chartH);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = "#f8fafc";
+      ctx.beginPath();
+      ctx.arc(x, y, 4.5, 0, Math.PI * 2);
+      ctx.fill();
     }
   }, [
     mode,
     simResult,
+    overlayResult,
+    absorptionSamples,
+    absorptionMedium,
     monoCoherentProfile,
     doubleSlitSamples,
     monoWavelengthNm,
@@ -569,21 +441,27 @@ export function SpectrometerView({ config, onConfigChange }: SpectrometerViewPro
     hoverIdx
   ]);
 
-  const handleChartPointerMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    if (mode !== "multi-wavelength") {
+  const handleChartPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const probeLen =
+      mode === "multi-wavelength"
+        ? simResult.samples.length
+        : mode === "absorption"
+          ? absorptionSamples.length
+          : 0;
+    if (probeLen === 0) {
       setHoverIdx(null);
       return;
     }
     const rect = e.currentTarget.getBoundingClientRect();
-    const relX = ((e.clientX - rect.left) / rect.width) * 860;
-    const padL = 54;
-    const plotW = 860 - 54 - 24;
+    const relX = ((e.clientX - rect.left) / rect.width) * 880;
+    const padL = 56;
+    const plotW = 880 - 56 - 24;
     const frac = (relX - padL) / plotW;
     if (frac < 0 || frac > 1) {
       setHoverIdx(null);
       return;
     }
-    setHoverIdx(Math.round(frac * (simResult.samples.length - 1)));
+    setHoverIdx(Math.round(frac * (probeLen - 1)));
   };
 
   const handleAutoCenter = () => {
@@ -618,6 +496,17 @@ export function SpectrometerView({ config, onConfigChange }: SpectrometerViewPro
           s.intensity.toFixed(6)
         ])
       );
+    } else if (mode === "absorption") {
+      downloadCsv(
+        `absorption_${absorptionMedium.id}.csv`,
+        ["wavelength_nm", "continuum_intensity", "transmittance", "transmitted_intensity"],
+        absorptionSamples.map((s) => [
+          s.wavelengthNm.toFixed(2),
+          s.continuum.toFixed(5),
+          s.transmittance.toFixed(5),
+          s.transmittedIntensity.toFixed(5)
+        ])
+      );
     } else if (mode === "double-slit") {
       downloadCsv(
         `double_slit_${dsWavelengthNm}nm_d${dsSeparationMm}mm.csv`,
@@ -642,8 +531,21 @@ export function SpectrometerView({ config, onConfigChange }: SpectrometerViewPro
     }
   };
 
-  const hoveredSample =
-    hoverIdx !== null && mode === "multi-wavelength" ? simResult.samples[hoverIdx] : null;
+  const handleExportPng = () => {
+    const title =
+      mode === "multi-wavelength"
+        ? `虚拟光谱仪实测光谱：${activeSource.name}`
+        : mode === "absorption"
+          ? `基尔霍夫吸收光谱模拟：${absorptionMedium.name}`
+          : mode === "monochromatic"
+            ? `有限缝数光栅衍射（λ = ${monoWavelengthNm} nm，N = ${coherentSlitN}）`
+            : `杨氏双缝干涉强度分布（λ = ${dsWavelengthNm} nm）`;
+    const cond =
+      mode === "double-slit"
+        ? `条件：d = ${dsSeparationMm.toFixed(2)} mm，a = ${dsSlitWidthMm.toFixed(2)} mm，L = ${dsDistanceMm} mm，Δx = ${dsFringeSpacing.toFixed(3)} mm`
+        : `条件：g = ${config.grooveDensityPerMm} 条/mm，W = ${config.illuminatedWidthMm.toFixed(1)} mm，wₛ = ${config.slitWidthMm.toFixed(2)} mm，L = ${config.screenDistanceMm} mm`;
+    exportReportCanvasPng(spectrumCanvasRef.current, `report_${mode}.png`, title, cond);
+  };
 
   const toggleOrder = (m: number) => {
     const exists = config.orders.includes(m);
@@ -653,13 +555,18 @@ export function SpectrometerView({ config, onConfigChange }: SpectrometerViewPro
     onConfigChange({ ...config, orders: next.length > 0 ? next : [1] });
   };
 
+  const hoveredMulti =
+    hoverIdx !== null && mode === "multi-wavelength" ? simResult.samples[hoverIdx] : null;
+  const hoveredAbs =
+    hoverIdx !== null && mode === "absorption" ? absorptionSamples[hoverIdx] : null;
+
   return (
     <div className="page-wrap">
       <div className="page-header">
         <div>
           <h2 className="page-title">虚拟光谱仪实验台</h2>
           <p className="page-lead">
-            基于双缝干涉与多缝衍射光栅方程实时计算光路、暗室光谱带及探测器光强分布。
+            支持在光路画布中直接拖拽狭缝、观察屏距与探测器窗口，实时演算出射光路、暗室光谱带及光强曲线。
           </p>
         </div>
         <div className="row-wrap">
@@ -669,45 +576,70 @@ export function SpectrometerView({ config, onConfigChange }: SpectrometerViewPro
               role="tab"
               aria-selected={mode === "multi-wavelength"}
               className={`seg-btn ${mode === "multi-wavelength" ? "active" : ""}`}
-              onClick={() => setMode("multi-wavelength")}
+              onClick={() => {
+                setMode("multi-wavelength");
+                setHoverIdx(null);
+              }}
             >
-              多波长光栅分光
+              多波长发射分光
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === "absorption"}
+              className={`seg-btn ${mode === "absorption" ? "active" : ""}`}
+              onClick={() => {
+                setMode("absorption");
+                setHoverIdx(null);
+              }}
+            >
+              吸收光谱（暗线）
             </button>
             <button
               type="button"
               role="tab"
               aria-selected={mode === "monochromatic"}
               className={`seg-btn ${mode === "monochromatic" ? "active" : ""}`}
-              onClick={() => setMode("monochromatic")}
+              onClick={() => {
+                setMode("monochromatic");
+                setHoverIdx(null);
+              }}
             >
-              单色光栅与有限缝数
+              有限缝数衍射
             </button>
             <button
               type="button"
               role="tab"
               aria-selected={mode === "double-slit"}
               className={`seg-btn ${mode === "double-slit" ? "active" : ""}`}
-              onClick={() => setMode("double-slit")}
+              onClick={() => {
+                setMode("double-slit");
+                setHoverIdx(null);
+              }}
             >
-              双缝干涉实验
+              双缝干涉
             </button>
           </div>
+          <button type="button" className="btn" onClick={handleExportPng}>
+            <CameraIcon />
+            <span>导出报告图</span>
+          </button>
           <button type="button" className="btn" onClick={handleExportCsv}>
             <DownloadIcon />
-            <span>导出原始 CSV</span>
+            <span>导出 CSV</span>
           </button>
         </div>
       </div>
 
       <div className="workspace-grid">
-        {/* Left Control Panel */}
+        {/* Left Control Column */}
         <section className="card control-stack">
           <div className="card-header" style={{ marginBottom: 4 }}>
             <div className="card-title-group">
               <h3 className="card-title">仪器参数配置</h3>
               <HelpTip
                 title="核心物理方程"
-                body="垂直入射光栅主极大满足 d·sinθ = mλ，屏上坐标 x = L·tanθ；双缝远场小角条纹间距 Δx = λL/d。只有 |mλ/d| < 1 且落入探测器窗口的谱线才可被测得。"
+                body="垂直入射光栅主极大满足 d·sinθ = mλ，屏上坐标 x = L·tanθ；双缝远场小角条纹间距 Δx = λL/d。右侧二维光路图可直接拖动狭缝、观察屏和蓝色探测器窗。"
               />
             </div>
           </div>
@@ -716,7 +648,7 @@ export function SpectrometerView({ config, onConfigChange }: SpectrometerViewPro
             <>
               <div className="field-group">
                 <div className="field-label-row">
-                  <label htmlFor="source-select">光源选择</label>
+                  <label htmlFor="source-select">主光源选择</label>
                   <label className="checkbox-row" style={{ minHeight: 24, fontSize: 13 }}>
                     <input
                       type="checkbox"
@@ -755,7 +687,7 @@ export function SpectrometerView({ config, onConfigChange }: SpectrometerViewPro
                         <input
                           type="range"
                           className="range-input"
-                          style={{ flex: 1, minWidth: 120 }}
+                          style={{ flex: 1, minWidth: 110 }}
                           min={380}
                           max={780}
                           step={1}
@@ -770,6 +702,25 @@ export function SpectrometerView({ config, onConfigChange }: SpectrometerViewPro
                     ))}
                   </div>
                 )}
+              </div>
+
+              <div className="field-group">
+                <label htmlFor="overlay-select" className="field-label-row">
+                  <span>叠加参考光源对比（黄色虚线）</span>
+                </label>
+                <select
+                  id="overlay-select"
+                  className="select-input"
+                  value={overlaySourceId}
+                  onChange={(e) => setOverlaySourceId(e.target.value)}
+                >
+                  <option value="none">不叠加对比光源</option>
+                  {ALL_SOURCES.map((src) => (
+                    <option key={src.id} value={src.id}>
+                      叠加：{src.shortName}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               {!useCustomMix && sourceId === "incandescent" ? (
@@ -791,8 +742,6 @@ export function SpectrometerView({ config, onConfigChange }: SpectrometerViewPro
                 max={1000}
                 step={10}
                 unit="条/mm"
-                helpTitle="光栅常数 d = 1/g"
-                helpBody="刻线越密，光栅常数 d 越小，色散角度越大，但高衍射级次也越容易触发 |mλ/d| ≥ 1 而截止。"
                 onChange={(v) => onConfigChange({ ...config, grooveDensityPerMm: v })}
               />
 
@@ -802,7 +751,6 @@ export function SpectrometerView({ config, onConfigChange }: SpectrometerViewPro
                 min={1}
                 max={15}
                 step={0.5}
-                unit="mm"
                 formatValue={(v) => `${v.toFixed(1)} mm`}
                 onChange={(v) => onConfigChange({ ...config, illuminatedWidthMm: v })}
               />
@@ -814,8 +762,6 @@ export function SpectrometerView({ config, onConfigChange }: SpectrometerViewPro
                 max={1.0}
                 step={0.01}
                 formatValue={(v) => `${v.toFixed(2)} mm`}
-                helpTitle="狭缝宽度权衡"
-                helpBody="狭缝变宽会提高进光通量与抗噪能力，但几何展宽会变粗并降低实际光谱分辨率。"
                 onChange={(v) => onConfigChange({ ...config, slitWidthMm: v })}
               />
 
@@ -861,13 +807,12 @@ export function SpectrometerView({ config, onConfigChange }: SpectrometerViewPro
 
               <div className="field-group">
                 <span className="field-label-row">显示衍射级次 m</span>
-                <div className="row-wrap">
+                <div className="preset-grid-4">
                   {[-1, 0, 1, 2].map((m) => (
                     <button
                       key={m}
                       type="button"
-                      className={`seg-btn ${config.orders.includes(m) ? "active" : ""}`}
-                      style={{ border: "1px solid var(--border-subtle)" }}
+                      className={`choice-btn ${config.orders.includes(m) ? "active" : ""}`}
                       onClick={() => toggleOrder(m)}
                     >
                       {m > 0 ? `+${m} 级` : `${m} 级`}
@@ -882,12 +827,67 @@ export function SpectrometerView({ config, onConfigChange }: SpectrometerViewPro
                   checked={showSingleEnvelope}
                   onChange={(e) => setShowSingleEnvelope(e.target.checked)}
                 />
-                <span>启用单缝衍射包络调制（拓展模型）</span>
+                <span>启用单缝衍射包络调制（拓展）</span>
               </label>
 
               <button type="button" className="btn btn-primary" onClick={handleAutoCenter}>
                 自动对准 +1 级可见光（380–780 nm）
               </button>
+            </>
+          ) : mode === "absorption" ? (
+            <>
+              <div className="field-group">
+                <label htmlFor="absorption-select" className="field-label-row">
+                  吸收介质选择
+                </label>
+                <select
+                  id="absorption-select"
+                  className="select-input"
+                  value={absorptionId}
+                  onChange={(e) => setAbsorptionId(e.target.value)}
+                >
+                  {ABSORPTION_MEDIA.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <SliderControl
+                label="背景连续光源黑体温度 T"
+                value={absorptionTempK}
+                min={2600}
+                max={6500}
+                step={100}
+                unit="K"
+                onChange={setAbsorptionTempK}
+              />
+
+              <SliderControl
+                label="光谱仪刻线密度 g"
+                value={config.grooveDensityPerMm}
+                min={300}
+                max={1000}
+                step={10}
+                unit="条/mm"
+                onChange={(v) => onConfigChange({ ...config, grooveDensityPerMm: v })}
+              />
+
+              <SliderControl
+                label="入射狭缝宽度 wₛ"
+                value={config.slitWidthMm}
+                min={0.05}
+                max={0.6}
+                step={0.01}
+                formatValue={(v) => `${v.toFixed(2)} mm`}
+                onChange={(v) => onConfigChange({ ...config, slitWidthMm: v })}
+              />
+
+              <div className="note-box">
+                <strong>基尔霍夫吸收定律：</strong>
+                低温气体原子会精确吸收与其发射特征波长完全一致的光子，在连续光谱背景上形成清晰暗线（虚线为未吸收前的连续谱）。
+              </div>
             </>
           ) : mode === "monochromatic" ? (
             <>
@@ -910,14 +910,12 @@ export function SpectrometerView({ config, onConfigChange }: SpectrometerViewPro
                 onChange={(v) => onConfigChange({ ...config, grooveDensityPerMm: v })}
               />
               <SliderControl
-                label="参与相干叠加的缝数 N"
+                label="参与相干叠加缝数 N"
                 value={coherentSlitN}
                 min={2}
                 max={60}
                 step={1}
                 unit="缝"
-                helpTitle="有限缝数相干叠加"
-                helpBody="观察 N 从 2 缝增加到 60 缝时，主极大峰宽按 1/N 迅速锐化，次极大被大幅压低。"
                 onChange={setCoherentSlitN}
               />
               <SliderControl
@@ -982,24 +980,24 @@ export function SpectrometerView({ config, onConfigChange }: SpectrometerViewPro
                   checked={dsEnvelope}
                   onChange={(e) => setDsEnvelope(e.target.checked)}
                 />
-                <span>显示单缝衍射包络调制（虚线）</span>
+                <span>显示单缝衍射包络（虚线）</span>
               </label>
             </>
           )}
         </section>
 
-        {/* Right Optical Bench & Spectral Readouts */}
-        <div className="control-stack" style={{ gap: 20 }}>
-          <div className="metrics-grid">
+        {/* Right Interactive Optical Bench & Readouts */}
+        <div className="control-stack" style={{ gap: 18 }}>
+          <div className={mode === "double-slit" ? "metrics-grid-3" : "metrics-grid-4"}>
             {mode === "double-slit" ? (
               <>
                 <div className="metric-card">
-                  <span className="metric-label">理论条纹间距 Δx = λL/d</span>
+                  <span className="metric-label">理论条纹间距 Δx</span>
                   <strong className="metric-value">{dsFringeSpacing.toFixed(3)} mm</strong>
-                  <span className="metric-sub">远场小角近似</span>
+                  <span className="metric-sub">公式 λL / d</span>
                 </div>
                 <div className="metric-card">
-                  <span className="metric-label">10 mm 屏内亮纹数</span>
+                  <span className="metric-label">10 mm 屏内亮纹</span>
                   <strong className="metric-value">
                     {Math.floor(10 / Math.max(0.01, dsFringeSpacing))} 条
                   </strong>
@@ -1021,32 +1019,32 @@ export function SpectrometerView({ config, onConfigChange }: SpectrometerViewPro
                   <span className="metric-sub">{config.grooveDensityPerMm} 条/mm</span>
                 </div>
                 <div className="metric-card">
-                  <span className="metric-label">理论分辨本领 R (+1 级)</span>
+                  <span className="metric-label">理论分辨本领 R</span>
                   <strong className="metric-value">
                     {Math.round(simResult.broadeningAt550Nm.theoreticalResolvingPower)}
                   </strong>
                   <span className="metric-sub">
-                    有效 FWHM: {simResult.broadeningAt550Nm.totalFwhmNm.toFixed(2)} nm
+                    FWHM {simResult.broadeningAt550Nm.totalFwhmNm.toFixed(2)} nm
                   </span>
                 </div>
                 <div className="metric-card">
-                  <span className="metric-label">+1 级探测覆盖波段</span>
+                  <span className="metric-label">+1 级探测波段</span>
                   <strong className="metric-value">
                     {simResult.wavelengthCoverageNm
                       ? `${simResult.wavelengthCoverageNm[0].toFixed(0)}–${simResult.wavelengthCoverageNm[1].toFixed(0)} nm`
                       : "未对准"}
                   </strong>
                   <span className="metric-sub">
-                    相对进光通量 {simResult.relativeThroughput.toFixed(2)}×
+                    相对进光量 {simResult.relativeThroughput.toFixed(2)}×
                   </span>
                 </div>
                 <div className="metric-card">
-                  <span className="metric-label">550 nm 线色散 dx/dλ</span>
+                  <span className="metric-label">550 nm 线色散</span>
                   <strong className="metric-value">
                     {simResult.broadeningAt550Nm.linearDispersionMmPerNm.toFixed(3)} mm/nm
                   </strong>
                   <span className="metric-sub">
-                    像素步长 {(config.detectorWidthMm / (config.detectorPixels - 1)).toFixed(3)} mm
+                    步长 {(config.detectorWidthMm / (config.detectorPixels - 1)).toFixed(3)} mm
                   </span>
                 </div>
               </>
@@ -1055,17 +1053,34 @@ export function SpectrometerView({ config, onConfigChange }: SpectrometerViewPro
 
           <section className="card" style={{ padding: 18 }}>
             <div className="card-header" style={{ marginBottom: 12 }}>
-              <h3 className="card-title">二维分光光路实时视图</h3>
+              <div className="card-title-group">
+                <h3 className="card-title">可交互二维分光光路实验台</h3>
+                {mode !== "double-slit" ? (
+                  <span className="pill pill-interactive">可直接拖动狭缝 / 观察屏 / 探测器</span>
+                ) : null}
+              </div>
               <span className="pill pill-brand">
                 {mode === "double-slit"
                   ? "杨氏双缝远场干涉"
-                  : mode === "monochromatic"
-                    ? `单色光 ${monoWavelengthNm} nm · N=${coherentSlitN} 缝相干`
-                    : activeSource.shortName}
+                  : mode === "absorption"
+                    ? absorptionMedium.name.split("（")[0]
+                    : mode === "monochromatic"
+                      ? `λ=${monoWavelengthNm} nm · N=${coherentSlitN}`
+                      : activeSource.shortName}
               </span>
             </div>
             <div className="canvas-stage">
-              <canvas ref={opticalCanvasRef} />
+              <OpticalBenchCanvas
+                mode={mode}
+                config={config}
+                activeSource={activeSource}
+                absorptionMedium={absorptionMedium}
+                monoWavelengthNm={monoWavelengthNm}
+                dsWavelengthNm={dsWavelengthNm}
+                hoveredWavelengthNm={hoveredWavelengthNm}
+                motionEnabled={motionEnabled}
+                onConfigChange={onConfigChange}
+              />
             </div>
           </section>
 
@@ -1074,29 +1089,40 @@ export function SpectrometerView({ config, onConfigChange }: SpectrometerViewPro
               <h3 className="card-title">
                 {mode === "double-slit"
                   ? "双缝干涉条纹与光强分布"
-                  : mode === "monochromatic"
-                    ? "多缝光栅衍射角分布与主极大锐化"
-                    : "暗室光谱带与探测器光强—波长曲线"}
+                  : mode === "absorption"
+                    ? "暗室吸收光谱带与透射率曲线（虚线为连续背景）"
+                    : mode === "monochromatic"
+                      ? "多缝光栅衍射角分布与主极大锐化"
+                      : "暗室彩色光谱带与探测器光强—波长曲线"}
               </h3>
               <span className="metric-sub">
-                {mode === "multi-wavelength" ? "移动鼠标至曲线上方可实时查询任意点波长与光强" : ""}
+                {mode === "multi-wavelength" || mode === "absorption"
+                  ? "悬停曲线可双向高亮光路射线并读数"
+                  : ""}
               </span>
             </div>
             <div className="canvas-stage">
               <canvas
                 ref={spectrumCanvasRef}
-                onMouseMove={handleChartPointerMove}
-                onMouseLeave={() => setHoverIdx(null)}
+                onPointerMove={handleChartPointerMove}
+                onPointerLeave={() => setHoverIdx(null)}
               />
               {mode === "multi-wavelength" ? (
                 <div className="canvas-readout">
+                  <span>数据源：{activeSource.sourceRef}</span>
                   <span>
-                    数据来源：{activeSource.sourceRef}
+                    {hoveredMulti
+                      ? `像素 #${hoveredMulti.pixelIndex} · x = ${hoveredMulti.positionMm.toFixed(2)} mm · λ = ${hoveredMulti.invertedWavelengthNm ? `${hoveredMulti.invertedWavelengthNm.toFixed(2)} nm` : "—"} · 光强 ${hoveredMulti.intensity.toFixed(3)}`
+                      : "移动鼠标至曲线处查看精确波长与光强"}
                   </span>
+                </div>
+              ) : mode === "absorption" ? (
+                <div className="canvas-readout">
+                  <span>数据源：{absorptionMedium.sourceRef}</span>
                   <span>
-                    {hoveredSample
-                      ? `探针读数：像素 #${hoveredSample.pixelIndex} · x = ${hoveredSample.positionMm.toFixed(2)} mm · 反演 λ = ${hoveredSample.invertedWavelengthNm ? `${hoveredSample.invertedWavelengthNm.toFixed(2)} nm` : "—"} · 光强 ${hoveredSample.intensity.toFixed(3)}`
-                      : "悬停曲线查看像素坐标与反演波长"}
+                    {hoveredAbs
+                      ? `λ = ${hoveredAbs.wavelengthNm.toFixed(1)} nm · 透射率 T = ${(hoveredAbs.transmittance * 100).toFixed(1)}% · 透射光强 ${hoveredAbs.transmittedIntensity.toFixed(3)}`
+                      : "移动鼠标至暗线处读取波长与吸收透射率"}
                   </span>
                 </div>
               ) : null}
