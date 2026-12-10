@@ -43,42 +43,34 @@ npm run build
 npm run build:singlefile
 ```
 
-## 目录结构（5 人按模块分工）
+## 目录结构
 
-完整分工与轻量协作约定见 [docs/TEAM_PLAN.md](docs/TEAM_PLAN.md)。
+分工认领模板见 [docs/TEAM_PLAN.md](docs/TEAM_PLAN.md)。
 
 ```text
 spectro-waveguide-lab/
-├── docs/                           # 团队分工、物理建模规范与 AI 纠错留痕
-│   ├── TEAM_PLAN.md                # 5 人角色分工、领地与 14 天弹性排期
-│   ├── PHYSICS_SPEC.md             # 物理方程、单位约定、近似假设与量化考核对照表
-│   └── AI_USAGE_LOG.md             # AI 辅助建模/编码与人工理论验证纠错记录
+├── docs/                           # 分工模板、物理公式说明与 AI 使用记录
 ├── src/
-│   ├── physics/                    # 纯物理计算内核（无 UI 依赖，可独立单测）
-│   │   ├── types.ts                # 5 人共享的核心 TypeScript 物理数据结构
-│   │   ├── grating.ts              # 双缝干涉、光栅方程、理论分辨本领与基础波导耦合
-│   │   ├── waveguide/              # [成员 B] AR 衍射光波导耦合、FOV 与彩虹色散计算
-│   │   └── identifier/             # [成员 C] 波长反演、寻峰、相似度匹配与盲测引擎
-│   ├── data/                       # [成员 C] NIST 特征谱线库、4 组双谱线与工程配置预设
-│   ├── features/                   # 按功能页拆分的交互模块（降低 Git 冲突）
-│   │   ├── spectrometer/           # [成员 D] 虚拟光谱仪主实验台（光路 + 光谱带 + 曲线）
-│   │   ├── resolution/             # [成员 D] 分辨能力与 4 组双谱线对照实验
-│   │   ├── identifier/             # [成员 C] 未知光源盲测识别界面
-│   │   ├── optimization/           # [成员 D] 380–780 nm 工程优化与理论验证面板
-│   │   └── waveguide/              # [成员 B] AR 衍射光波导镜片拓展实验室
-│   ├── components/                 # [成员 D] 通用基础 UI 组件
-│   ├── utils/                      # [成员 D] 波长转 RGB、CSV 导出、可复现噪声工具
-│   ├── App.tsx
-│   └── main.tsx
-├── experiments/                    # [成员 E] 实验原始数据与素材归档
-│   ├── data/                       # 导出的原始仿真 CSV、理论误差表与盲测统计
-│   ├── charts/                     # 报告用实验曲线与对比图表
-│   └── physical/                   # [成员 B/E] 可选低成本实物验证照片与视频
-├── report/                         # [成员 E] 8–12 页项目报告、视频脚本、答辩 PPT 与权重表
-├── tests/                          # [成员 A] Vitest 物理方程解析解与算法校验
-├── AGENTS.md                       # 轻量团队协作底线
-├── CHANGELOG.md
-└── README.md
+│   ├── physics/                    # 物理计算内核（纯函数，无 UI 依赖）
+│   │   ├── types.ts                # 公共数据结构
+│   │   ├── grating.ts              # 双缝、光栅方程、分辨本领与基础波导耦合
+│   │   ├── waveguide/              # AR 衍射光波导耦合、FOV 与彩虹色散计算
+│   │   └── identifier/             # 波长反演、寻峰、相似度匹配与盲测引擎
+│   ├── data/                       # NIST 特征谱线库、双谱线与配置预设
+│   ├── features/                   # 按页面/功能模块拆分的交互界面
+│   │   ├── spectrometer/           # 虚拟光谱仪主实验台
+│   │   ├── resolution/             # 分辨能力与 4 组双谱线实验
+│   │   ├── identifier/             # 未知光源盲测识别
+│   │   ├── optimization/           # 380–780 nm 工程优化与理论验证
+│   │   └── waveguide/              # AR 衍射光波导拓展实验室
+│   ├── components/                 # 公共 UI 组件
+│   └── utils/                      # 波长转 RGB、CSV 导出、噪声工具
+├── experiments/                    # 原始实验数据、图表与可选实物素材
+│   ├── data/
+│   ├── charts/
+│   └── physical/
+├── report/                         # 项目报告、演示视频脚本与答辩材料
+└── tests/                          # Vitest 物理公式校验测试
 ```
 
 ## 参考资料与数据源

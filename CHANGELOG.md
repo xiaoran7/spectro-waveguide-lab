@@ -5,12 +5,12 @@ All notable changes to this project will be documented in this file.
 ## [0.1.1] - 2026-12-10
 
 ### Added
-- Added 5-person team collaboration plan (`docs/TEAM_PLAN.md`) with relaxed guidelines and clear folder ownership.
+- Added a clean blank team assignment template (`docs/TEAM_PLAN.md`).
 - Structured modular directories across `src/physics/{waveguide,identifier}`, `src/data`, `src/features/{spectrometer,resolution,identifier,optimization,waveguide}`, `src/components`, `src/utils`, `experiments/{data,charts,physical}`, and `report/`.
 - Extracted shared cross-module physics contracts into `src/physics/types.ts`.
 
 ### Changed
-- Relaxed `AGENTS.md` to lightweight team-friendly guidelines focused on core physics fidelity, public repo privacy, and green builds.
+- Simplified `AGENTS.md` and directory READMEs to remove preset role assignments and excess rules.
 
 ## [0.1.0] - 2026-12-10
 
