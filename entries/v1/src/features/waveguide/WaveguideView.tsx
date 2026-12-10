@@ -1,5 +1,6 @@
-import { Box, Camera, Download, Layers, Sparkles } from "lucide-react";
+import { Camera, Cube, DownloadSimple, Sparkle, Stack } from "@phosphor-icons/react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Frac, MathEq, Var } from "../../components/FormulaMath";
 import { HelpTip } from "../../components/HelpTip";
 import { SliderControl } from "../../components/SliderControl";
 import { StudioSwitch } from "../../components/StudioPrimitives";
@@ -429,15 +430,15 @@ export function WaveguideView({
         </div>
         <div className="row-inline">
           <button type="button" className="btn btn-primary btn-sm" onClick={handleApplyOptimalGreenPeriod}>
-            <Sparkles size={14} strokeWidth={1.75} />
+            <Sparkle size={16} weight="duotone" />
             <span>绿光最优周期</span>
           </button>
           <button type="button" className="btn btn-sm" onClick={handleExportWaveguidePng}>
-            <Camera size={14} strokeWidth={1.75} />
+            <Camera size={16} weight="duotone" />
             <span>导出光路图</span>
           </button>
           <button type="button" className="btn btn-sm" onClick={handleExportWaveguideCsv}>
-            <Download size={14} strokeWidth={1.75} />
+            <DownloadSimple size={16} weight="duotone" />
             <span>导出 CSV</span>
           </button>
         </div>
@@ -447,14 +448,42 @@ export function WaveguideView({
         <div className="stage-column">
           <div className="metric-strip">
             <div className="metric-cell">
-              <span className="metric-cell-label">全内反射临界角 θc</span>
+              <span className="metric-cell-label">
+                <span>全内反射临界角 θc</span>
+                <HelpTip
+                  title="全内反射临界角与导通边界"
+                  body="波导内衍射光只有满足 |sinθₘ| > 1/n₂ 且 < 1，才能被锁在玻璃镜片上下表面之间折返传输而不漏出。"
+                  formula={
+                    <MathEq>
+                      <Var sub="c">θ</Var> = arcsin(<Frac num="1" den={<Var sub="2">n</Var>} />) ，{" "}
+                      <Frac num="1" den={<Var sub="2">n</Var>} /> &lt; |sin<Var sub="m">θ</Var>| &lt; 1
+                    </MathEq>
+                  }
+                  liveCalc={`n₂ = ${wgConfig.substrateRefractiveIndex.toFixed(2)} → sinθc = ${(1 / wgConfig.substrateRefractiveIndex).toFixed(3)}，θc = ${criticalAngleDeg.toFixed(2)}°`}
+                  condition="介质界面假定为理想光学抛光平面，周围空气折射率 n₁ = 1.00。"
+                />
+              </span>
               <strong className="metric-cell-value">{criticalAngleDeg.toFixed(2)}°</strong>
               <span className="metric-cell-sub">
                 sinθc = {(1 / wgConfig.substrateRefractiveIndex).toFixed(3)}
               </span>
             </div>
             <div className="metric-cell">
-              <span className="metric-cell-label">RGB 公共 FOV</span>
+              <span className="metric-cell-label">
+                <span>RGB 公共 FOV</span>
+                <HelpTip
+                  title="斜入射光栅耦合与全彩视场窗"
+                  body="不同波长满足不同的导通入射角区间，单层波导的全彩无色缺视场角由 R/G/B 三色导通区间交集决定；三层独立周期可大幅拓宽公共 FOV。"
+                  formula={
+                    <MathEq>
+                      <Var sub="2">n</Var>(λ) sin<Var sub="m">θ</Var> − <Var sub="1">n</Var> sin<Var sub="i">θ</Var> ={" "}
+                      <Frac num={<><Var>m</Var>λ</>} den={<Var sub="wg">d</Var>} />
+                    </MathEq>
+                  }
+                  liveCalc={`当前公共全彩 FOV = ${fovWindows.commonFovDeg.toFixed(1)}°（${wgConfig.multiLayerMode ? "三层分色独立周期" : `单层 d = ${wgConfig.gratingPeriodNm} nm`}）`}
+                  condition="含 Cauchy 正常色散 n(λ) = n_d + B(1/λ² − 1/λ_d²) 时，蓝光折射率略高于红光。"
+                />
+              </span>
               <strong className="metric-cell-value">{fovWindows.commonFovDeg.toFixed(1)}°</strong>
               <span className="metric-cell-sub">
                 {fovWindows.commonMinDeg !== null && fovWindows.commonMaxDeg !== null
@@ -463,7 +492,20 @@ export function WaveguideView({
               </span>
             </div>
             <div className="metric-cell">
-              <span className="metric-cell-label">彩虹色散展宽</span>
+              <span className="metric-cell-label">
+                <span>彩虹色散展宽</span>
+                <HelpTip
+                  title="AR 光波导彩虹伪影机理"
+                  body="宽带光源或环境光经耦出光栅色散后按不同角度射向人眼产生彩色条纹；采用窄带 RGB 激光或多层分色波导可有效抑制。"
+                  formula={
+                    <MathEq>
+                      Δθ ≈ <Frac num="Δλ" den={<><Var sub="wg">d</Var> cosθ</>} />
+                    </MathEq>
+                  }
+                  liveCalc={`当前耦出角展宽 = ${rainbow.angularSpreadDeg.toFixed(1)}°`}
+                  condition="一阶角色散近似，未计入多层膜抗反射镀膜效率曲线。"
+                />
+              </span>
               <strong className="metric-cell-value">{rainbow.angularSpreadDeg.toFixed(1)}°</strong>
               <span className="metric-cell-sub">越窄彩虹伪影越轻</span>
             </div>
@@ -513,7 +555,7 @@ export function WaveguideView({
                   style={{ height: 28, padding: "0 10px", fontSize: 12.5, display: "inline-flex", alignItems: "center", gap: 5 }}
                   onClick={() => setViewDim("3d")}
                 >
-                  <Box size={13} strokeWidth={1.8} />
+                  <Cube size={15} weight="duotone" />
                   <span>3D AR 眼镜</span>
                 </button>
                 <button
@@ -524,7 +566,7 @@ export function WaveguideView({
                   style={{ height: 28, padding: "0 10px", fontSize: 12.5, display: "inline-flex", alignItems: "center", gap: 5 }}
                   onClick={() => setViewDim("2d")}
                 >
-                  <Layers size={13} strokeWidth={1.8} />
+                  <Stack size={15} weight="duotone" />
                   <span>2D 剖面拖拽</span>
                 </button>
               </div>
@@ -538,6 +580,8 @@ export function WaveguideView({
                   motionEnabled={motionEnabled}
                   hudMetrics={hudMetrics}
                   lightPreset={lightPreset}
+                  onWgConfigChange={setWgConfig}
+                  onLightPresetChange={setLightPreset}
                 />
               ) : (
                 <canvas

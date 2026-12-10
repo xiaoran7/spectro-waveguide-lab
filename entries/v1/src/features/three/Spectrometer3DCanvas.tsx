@@ -1,7 +1,21 @@
+import {
+  Aperture,
+  ArrowsHorizontal,
+  CubeFocus,
+  LightbulbFilament,
+  Monitor,
+  SlidersHorizontal,
+  Tag,
+  X
+} from "@phosphor-icons/react";
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { computeGratingLinePosition, doubleSlitFringeSpacingMm } from "../../physics/grating";
+import { Frac, MathEq, Var } from "../../components/FormulaMath";
+import { HelpTip } from "../../components/HelpTip";
+import { SliderControl } from "../../components/SliderControl";
+import { computeGratingLinePosition, doubleSlitFringeSpacingMm, gratingPeriodNm } from "../../physics/grating";
 import { wavelengthToRgb } from "../../physics/wavelengthColor";
 import type { AbsorptionMedium, AbsorptionSample } from "../../physics/absorptionAndPhoto";
 import type {
@@ -12,12 +26,14 @@ import type {
 } from "../../physics/types";
 import type { BenchMode } from "../spectrometer/OpticalBenchCanvas";
 import {
+  UNIT_PULSE_SPHERE_GEO,
   clearThreeGroup,
   createBiconvexLensGeometry,
   createHolographicGratingTexture,
   createPrecisionBreadboardTexture,
   createStudioRenderer,
   createVolumetricBeam,
+  projectWorldToScreen,
   type StudioRendererBundle
 } from "./threeStudio";
 
@@ -25,6 +41,8 @@ interface Spectrometer3DCanvasProps {
   mode: BenchMode;
   config: SpectrometerConfig;
   activeSource: SpectrumSource;
+  sourceId: string;
+  availableSources: Array<{ id: string; shortName: string }>;
   absorptionMedium: AbsorptionMedium;
   simResult: SpectrometerSimulationResult;
   absorptionSamples: AbsorptionSample[];
@@ -34,9 +52,12 @@ interface Spectrometer3DCanvasProps {
   dsSeparationMm: number;
   dsDistanceMm: number;
   motionEnabled: boolean;
+  onConfigChange: (next: SpectrometerConfig) => void;
+  onSourceChange: (nextSourceId: string) => void;
 }
 
 type CameraPreset = "orbit" | "top" | "detector" | "grating";
+type ActivePartId = "lamp" | "slit" | "grating" | "screen";
 
 const CAMERA_PRESETS: Record<
   CameraPreset,
@@ -52,6 +73,8 @@ export function Spectrometer3DCanvas({
   mode,
   config,
   activeSource,
+  sourceId,
+  availableSources,
   absorptionMedium,
   simResult,
   absorptionSamples,
@@ -60,12 +83,35 @@ export function Spectrometer3DCanvas({
   dsWavelengthNm,
   dsSeparationMm,
   dsDistanceMm,
-  motionEnabled
+  motionEnabled,
+  onConfigChange,
+  onSourceChange
 }: Spectrometer3DCanvasProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [camPreset, setCamPreset] = useState<CameraPreset>("orbit");
   const [showCurtain, setShowCurtain] = useState<boolean>(true);
+  const [showPins, setShowPins] = useState<boolean>(true);
+  const [activePart, setActivePart] = useState<ActivePartId | null>(null);
+  const [popoverPos, setPopoverPos] = useState<{ left: number; top: number }>({ left: 24, top: 64 });
+  const [dragStatus, setDragStatus] = useState<string | null>(null);
+  const [hoverCursor, setHoverCursor] = useState<"grab" | "ew-resize" | "ns-resize" | "pointer">("grab");
   const [webglError, setWebglError] = useState<string | null>(null);
+
+  const pinRefs = useRef<Record<ActivePartId, HTMLButtonElement | null>>({
+    lamp: null,
+    slit: null,
+    grating: null,
+    screen: null
+  });
+
+  const configRef = useRef(config);
+  configRef.current = config;
+  const onConfigChangeRef = useRef(onConfigChange);
+  onConfigChangeRef.current = onConfigChange;
+  const motionRef = useRef(motionEnabled);
+  motionRef.current = motionEnabled;
+  const showPinsRef = useRef(showPins);
+  showPinsRef.current = showPins;
 
   const sceneRef = useRef<{
     studio: StudioRendererBundle;
@@ -84,13 +130,39 @@ export function Spectrometer3DCanvas({
     screenCanvas: HTMLCanvasElement;
     lampCoreMat: THREE.MeshStandardMaterial;
     lampLight: THREE.PointLight;
+    interactables: THREE.Object3D[];
     pulses: Array<{ mesh: THREE.Mesh; from: THREE.Vector3; to: THREE.Vector3; offset: number }>;
+    camGoal: { pos: THREE.Vector3; target: THREE.Vector3 } | null;
+    needsRender: boolean;
+    screenX: number;
   } | null>(null);
 
-  const motionRef = useRef(motionEnabled);
-  motionRef.current = motionEnabled;
+  const openPopoverNearPart = (part: ActivePartId) => {
+    const st = sceneRef.current;
+    const container = hostRef.current;
+    if (!st || !container) {
+      setActivePart(part);
+      return;
+    }
+    const w = container.clientWidth || 860;
+    const h = 440;
+    const anchors: Record<ActivePartId, THREE.Vector3> = {
+      lamp: new THREE.Vector3(-5.5, 2.05, 0),
+      slit: new THREE.Vector3(-3.2, 2.45, 0),
+      grating: new THREE.Vector3(-0.8, 2.25, 0),
+      screen: new THREE.Vector3(st.screenX, 2.45, 0)
+    };
+    const pt = projectWorldToScreen(anchors[part], st.camera, w, h);
+    if (pt) {
+      const cardW = 248;
+      const left = Math.max(12, Math.min(w - cardW - 12, pt.x - cardW / 2));
+      const top = Math.max(54, Math.min(h - 210, pt.y + 10));
+      setPopoverPos({ left, top });
+    }
+    setActivePart((cur) => (cur === part ? null : part));
+  };
 
-  // 1. Initialize precision Thorlabs-style 3D optical bench scene
+  // 1. Initialize precision Thorlabs-style 3D optical bench with raycasting direct manipulation
   useEffect(() => {
     const container = hostRef.current;
     if (!container) return;
@@ -119,12 +191,11 @@ export function Spectrometer3DCanvas({
     const controls = new OrbitControls(camera, studio.renderer.domElement);
     controls.target.set(...CAMERA_PRESETS.orbit.target);
     controls.enableDamping = true;
-    controls.dampingFactor = 0.065;
+    controls.dampingFactor = 0.075;
     controls.minDistance = 2.4;
     controls.maxDistance = 18;
     controls.maxPolarAngle = Math.PI * 0.49;
 
-    // Clean studio key + cool fill lights supplementing IBL (balanced to stay below HDR bloom threshold)
     const keyLight = new THREE.DirectionalLight("#ffffff", 0.92);
     keyLight.position.set(7, 11, 8);
     scene.add(keyLight);
@@ -132,7 +203,6 @@ export function Spectrometer3DCanvas({
     fillLight.position.set(-7, 6, -6);
     scene.add(fillLight);
 
-    // PBR optical instrument materials
     const anodizedBlack = new THREE.MeshStandardMaterial({
       color: "#1b1c20",
       metalness: 0.68,
@@ -149,15 +219,10 @@ export function Spectrometer3DCanvas({
       roughness: 0.32
     });
 
-    // Precision Optical Breadboard Table + stainless steel chamfered edge rails
     const breadTex = createPrecisionBreadboardTexture();
     const table = new THREE.Mesh(
       new THREE.BoxGeometry(16.2, 0.34, 8.0),
-      new THREE.MeshStandardMaterial({
-        map: breadTex,
-        metalness: 0.55,
-        roughness: 0.46
-      })
+      new THREE.MeshStandardMaterial({ map: breadTex, metalness: 0.55, roughness: 0.46 })
     );
     table.position.set(0.7, -0.17, 0);
     scene.add(table);
@@ -168,7 +233,6 @@ export function Spectrometer3DCanvas({
     edgeTrimB.position.z = -4.02;
     scene.add(edgeTrimF, edgeTrimB);
 
-    // Twin precision dovetail optical rails along X axis
     for (const rz of [-0.26, 0.26]) {
       const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 13.8, 18), machinedSteel);
       rod.rotation.z = Math.PI / 2;
@@ -181,7 +245,13 @@ export function Spectrometer3DCanvas({
 
     const opticalY = 1.24;
 
-    // Helper: Thorlabs-style pedestal base + stainless steel post + brass thumbscrew
+    const tagPart = (root: THREE.Object3D, part: ActivePartId) => {
+      root.userData.part = part;
+      root.traverse((obj) => {
+        obj.userData.part = part;
+      });
+    };
+
     const addOpticalPost = (x: number, postHeight = 0.72) => {
       const g = new THREE.Group();
       const base = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.14, 0.96), anodizedBlack);
@@ -198,14 +268,13 @@ export function Spectrometer3DCanvas({
       scene.add(g);
     };
 
-    // 1. Finned Precision Lamp House (x = -5.5)
+    // 1. Finned Lamp House (x = -5.5)
     addOpticalPost(-5.5, 0.78);
     const lampGroup = new THREE.Group();
     lampGroup.position.set(-5.5, opticalY, 0);
     const lampBody = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 1.05, 28), anodizedBlack);
     lampBody.rotation.z = Math.PI / 2;
     lampGroup.add(lampBody);
-    // 7 heat-sink cooling fins around lamp cylinder
     for (let i = 0; i < 7; i++) {
       const fin = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.045, 28), anodizedBlack);
       fin.rotation.z = Math.PI / 2;
@@ -229,9 +298,10 @@ export function Spectrometer3DCanvas({
     const lampLight = new THREE.PointLight("#ffffff", 1.5, 7);
     lampLight.position.set(0.82, 0, 0);
     lampGroup.add(lampLight);
+    tagPart(lampGroup, "lamp");
     scene.add(lampGroup);
 
-    // 2. Optical Quartz Absorption Cuvette Cell (x = -4.2, visible in absorption mode)
+    // 2. Optical Quartz Absorption Cuvette Cell (x = -4.2)
     const absorptionCell = new THREE.Group();
     absorptionCell.position.set(-4.2, 0, 0);
     const cellHolder = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.24, 0.76), anodizedBlack);
@@ -243,11 +313,10 @@ export function Spectrometer3DCanvas({
       new THREE.MeshPhysicalMaterial({
         color: "#e0f2fe",
         transparent: true,
-        opacity: 0.32,
+        opacity: 0.3,
         roughness: 0.05,
-        metalness: 0.0,
         ior: 1.46,
-        clearcoat: 1
+        clearcoat: 0.6
       })
     );
     cuvetteGlass.position.y = opticalY;
@@ -268,17 +337,16 @@ export function Spectrometer3DCanvas({
     absorptionCell.visible = false;
     scene.add(absorptionCell);
 
-    // 3. Precision Micrometer Adjustable Entrance Slit (x = -3.2)
+    // 3. Micrometer Adjustable Entrance Slit (x = -3.2) — draggable vertically for slit width
     addOpticalPost(-3.2, 0.65);
+    const slitGroup = new THREE.Group();
     const slitHousing = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.07, 16, 40), anodizedBlack);
     slitHousing.rotation.y = Math.PI / 2;
     slitHousing.position.set(-3.2, opticalY, 0);
-    scene.add(slitHousing);
     const slitLeft = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.98, 0.55), anodizedBlack);
     const slitRight = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.98, 0.55), anodizedBlack);
     slitLeft.position.set(-3.2, opticalY, -0.31);
     slitRight.position.set(-3.2, opticalY, 0.31);
-    // Rotating knurled stainless micrometer drum on top of slit mount
     const micrometerDrum = new THREE.Mesh(
       new THREE.CylinderGeometry(0.11, 0.11, 0.42, 20),
       machinedSteel
@@ -287,7 +355,9 @@ export function Spectrometer3DCanvas({
     const drumTip = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.12, 16), brassAccent);
     drumTip.position.y = 0.26;
     micrometerDrum.add(drumTip);
-    scene.add(slitLeft, slitRight, micrometerDrum);
+    slitGroup.add(slitHousing, slitLeft, slitRight, micrometerDrum);
+    tagPart(slitGroup, "slit");
+    scene.add(slitGroup);
 
     // 4. Precision Lathe-turned Biconvex Glass Collimating Lens (x = -2.0)
     addOpticalPost(-2.0, 0.56);
@@ -303,19 +373,18 @@ export function Spectrometer3DCanvas({
       new THREE.MeshPhysicalMaterial({
         color: "#f8fafc",
         transparent: true,
-        opacity: 0.42,
-        roughness: 0.04,
-        metalness: 0.02,
+        opacity: 0.38,
+        roughness: 0.06,
         ior: 1.52,
-        reflectivity: 0.9,
-        clearcoat: 1.0,
-        clearcoatRoughness: 0.04
+        reflectivity: 0.55,
+        clearcoat: 0.65
       })
     );
     lensGlass.position.set(-2.0, opticalY, 0);
     scene.add(lensMount, retainingRing, lensGlass);
 
-    // 5. Rotary-Stage Holographic Diffraction Grating (x = -0.8)
+    // 5. Rotary-Stage Holographic Diffraction Grating (x = -0.8) — clickable for inline grating controls
+    const gratingGroup = new THREE.Group();
     const rotaryBase = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.62, 0.22, 36), anodizedBlack);
     rotaryBase.position.set(-0.8, 0.16, 0);
     const rotaryDial = new THREE.Mesh(new THREE.CylinderGeometry(0.57, 0.57, 0.05, 36), machinedSteel);
@@ -332,15 +401,17 @@ export function Spectrometer3DCanvas({
         color: "#ffffff",
         transparent: true,
         opacity: 0.62,
-        roughness: 0.12,
-        metalness: 0.25,
-        clearcoat: 1
+        roughness: 0.14,
+        metalness: 0.2,
+        clearcoat: 0.55
       })
     );
     gratingPlate.position.set(-0.8, opticalY, 0);
-    scene.add(rotaryBase, rotaryDial, gratingPillar, gratingFrameOuter, gratingPlate);
+    gratingGroup.add(rotaryBase, rotaryDial, gratingPillar, gratingFrameOuter, gratingPlate);
+    tagPart(gratingGroup, "grating");
+    scene.add(gratingGroup);
 
-    // 6. Precision Sliding Observation Screen + Live High-Res Spectrum Texture + CCD Window
+    // 6. Sliding Observation Screen + Live Spectrum Texture + CCD Window — draggable along rail for L
     const screenAssembly = new THREE.Group();
     const screenCanvas = document.createElement("canvas");
     screenCanvas.width = 1024;
@@ -395,11 +466,14 @@ export function Spectrometer3DCanvas({
       detectorFrame
     );
     screenAssembly.position.set(4.0, 0, 0);
+    tagPart(screenAssembly, "screen");
     scene.add(screenAssembly);
 
     const beamGroup = new THREE.Group();
     const pulseGroup = new THREE.Group();
     scene.add(beamGroup, pulseGroup);
+
+    const interactables: THREE.Object3D[] = [lampGroup, slitGroup, gratingGroup, screenAssembly];
 
     sceneRef.current = {
       studio,
@@ -418,11 +492,140 @@ export function Spectrometer3DCanvas({
       screenCanvas,
       lampCoreMat,
       lampLight,
-      pulses: []
+      interactables,
+      pulses: [],
+      camGoal: null,
+      needsRender: true,
+      screenX: 4.0
     };
+
+    // Cancel camera glide if user manually orbits
+    const onControlStart = () => {
+      if (sceneRef.current) {
+        sceneRef.current.camGoal = null;
+        sceneRef.current.needsRender = true;
+      }
+    };
+    const onControlChange = () => {
+      if (sceneRef.current) sceneRef.current.needsRender = true;
+    };
+    controls.addEventListener("start", onControlStart);
+    controls.addEventListener("change", onControlChange);
+
+    // Direct 3D Raycasting Drag (screen rail L & micrometer slit w_s) + Click-to-configure popovers
+    const domEl = studio.renderer.domElement;
+    const raycaster = new THREE.Raycaster();
+    const ndc = new THREE.Vector2();
+    const benchPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -opticalY);
+    const planeHit = new THREE.Vector3();
+
+    let dragPart: ActivePartId | null = null;
+    let pointerDownPt = { x: 0, y: 0 };
+    let didDrag = false;
+    let startSlitMm = 0.08;
+    let dragStartWorldX = 0;
+    let startScreenL = 200;
+
+    const getHitPart = (ev: PointerEvent): ActivePartId | null => {
+      const rect = domEl.getBoundingClientRect();
+      ndc.x = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
+      ndc.y = -((ev.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(ndc, camera);
+      const hits = raycaster.intersectObjects(interactables, true);
+      for (const h of hits) {
+        const p = h.object.userData?.part as ActivePartId | undefined;
+        if (p) return p;
+      }
+      return null;
+    };
+
+    const onPointerDown = (ev: PointerEvent) => {
+      if (ev.button !== 0) return;
+      const hit = getHitPart(ev);
+      if (!hit) return;
+      pointerDownPt = { x: ev.clientX, y: ev.clientY };
+      didDrag = false;
+
+      if (hit === "screen" || hit === "slit") {
+        dragPart = hit;
+        controls.enabled = false;
+        domEl.setPointerCapture(ev.pointerId);
+        startSlitMm = configRef.current.slitWidthMm;
+        startScreenL = configRef.current.screenDistanceMm;
+        if (hit === "screen" && raycaster.ray.intersectPlane(benchPlane, planeHit)) {
+          dragStartWorldX = planeHit.x;
+        }
+      } else {
+        // Lamp or Grating: track click release
+        dragPart = hit;
+      }
+    };
+
+    const onPointerMove = (ev: PointerEvent) => {
+      if (dragPart === "screen" || dragPart === "slit") {
+        const dist = Math.hypot(ev.clientX - pointerDownPt.x, ev.clientY - pointerDownPt.y);
+        if (dist > 4) didDrag = true;
+        if (!didDrag) return;
+
+        if (dragPart === "screen") {
+          const rect = domEl.getBoundingClientRect();
+          ndc.x = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
+          ndc.y = -((ev.clientY - rect.top) / rect.height) * 2 + 1;
+          raycaster.setFromCamera(ndc, camera);
+          if (raycaster.ray.intersectPlane(benchPlane, planeHit)) {
+            const dxWorld = planeHit.x - dragStartWorldX;
+            const deltaL = (dxWorld / 4.4) * 200;
+            const nextL = Math.max(100, Math.min(300, Math.round((startScreenL + deltaL) / 5) * 5));
+            setDragStatus(`导轨滑动调节屏距 L = ${nextL} mm`);
+            if (nextL !== configRef.current.screenDistanceMm) {
+              onConfigChangeRef.current({ ...configRef.current, screenDistanceMm: nextL });
+            }
+          }
+        } else if (dragPart === "slit") {
+          const dy = pointerDownPt.y - ev.clientY;
+          const nextSlit = Math.max(
+            0.05,
+            Math.min(1.0, Math.round((startSlitMm + dy * 0.0045) * 100) / 100)
+          );
+          setDragStatus(`千分尺调节狭缝 wₛ = ${nextSlit.toFixed(2)} mm`);
+          if (nextSlit !== configRef.current.slitWidthMm) {
+            onConfigChangeRef.current({ ...configRef.current, slitWidthMm: nextSlit });
+          }
+        }
+        return;
+      }
+
+      const hit = getHitPart(ev);
+      if (hit === "screen") setHoverCursor("ew-resize");
+      else if (hit === "slit") setHoverCursor("ns-resize");
+      else if (hit === "grating" || hit === "lamp") setHoverCursor("pointer");
+      else setHoverCursor("grab");
+    };
+
+    const onPointerUp = (ev: PointerEvent) => {
+      if (!dragPart) return;
+      const released = dragPart;
+      dragPart = null;
+      controls.enabled = true;
+      if (domEl.hasPointerCapture(ev.pointerId)) {
+        domEl.releasePointerCapture(ev.pointerId);
+      }
+      setDragStatus(null);
+
+      const moveDist = Math.hypot(ev.clientX - pointerDownPt.x, ev.clientY - pointerDownPt.y);
+      if (!didDrag && moveDist < 6) {
+        openPopoverNearPart(released);
+      }
+    };
+
+    domEl.addEventListener("pointerdown", onPointerDown);
+    domEl.addEventListener("pointermove", onPointerMove);
+    domEl.addEventListener("pointerup", onPointerUp);
+    domEl.addEventListener("pointercancel", onPointerUp);
 
     const resizeObserver = new ResizeObserver(() => {
       studio.resize(container.clientWidth || 860, canvasH);
+      if (sceneRef.current) sceneRef.current.needsRender = true;
     });
     resizeObserver.observe(container);
 
@@ -432,29 +635,91 @@ export function Spectrometer3DCanvas({
       typeof window !== "undefined" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+    const updateFloatingPins = (st: NonNullable<typeof sceneRef.current>) => {
+      const w = container.clientWidth || 860;
+      const anchors: Record<ActivePartId, THREE.Vector3> = {
+        lamp: new THREE.Vector3(-5.5, 1.88, 0.2),
+        slit: new THREE.Vector3(-3.2, 2.7, 0),
+        grating: new THREE.Vector3(-0.8, 2.22, 0),
+        screen: new THREE.Vector3(st.screenX, 2.42, 0)
+      };
+      (Object.keys(anchors) as ActivePartId[]).forEach((key) => {
+        const el = pinRefs.current[key];
+        if (!el) return;
+        if (!showPinsRef.current) {
+          el.style.opacity = "0";
+          el.style.pointerEvents = "none";
+          return;
+        }
+        const pt = projectWorldToScreen(anchors[key], st.camera, w, canvasH);
+        if (!pt || pt.x < 28 || pt.x > w - 28 || pt.y < 52 || pt.y > canvasH - 42) {
+          el.style.opacity = "0";
+          el.style.pointerEvents = "none";
+          return;
+        }
+        el.style.opacity = "1";
+        el.style.pointerEvents = "auto";
+        el.style.left = `${pt.x.toFixed(1)}px`;
+        el.style.top = `${pt.y.toFixed(1)}px`;
+      });
+    };
+
     const tick = () => {
       rafId = requestAnimationFrame(tick);
-      controls.update();
-
+      if (document.hidden) return;
       const st = sceneRef.current;
-      if (st && motionRef.current && !prefersReduced) {
+      if (!st) return;
+
+      let activeFrame = st.needsRender;
+
+      // Smooth spring camera preset glide
+      if (st.camGoal) {
+        st.camera.position.lerp(st.camGoal.pos, 0.11);
+        st.controls.target.lerp(st.camGoal.target, 0.11);
+        activeFrame = true;
+        if (
+          st.camera.position.distanceTo(st.camGoal.pos) < 0.025 &&
+          st.controls.target.distanceTo(st.camGoal.target) < 0.025
+        ) {
+          st.camera.position.copy(st.camGoal.pos);
+          st.controls.target.copy(st.camGoal.target);
+          st.camGoal = null;
+        }
+      }
+
+      const damped = controls.update();
+      if (damped) activeFrame = true;
+
+      if (motionRef.current && !prefersReduced) {
         phase = (phase + 0.0075) % 1;
         for (const p of st.pulses) {
           const t = (phase + p.offset) % 1;
           p.mesh.position.lerpVectors(p.from, p.to, t);
           p.mesh.visible = true;
         }
-      } else if (st) {
+        activeFrame = true;
+      } else if (st.pulses.some((p) => p.mesh.visible)) {
         for (const p of st.pulses) p.mesh.visible = false;
+        activeFrame = true;
       }
 
-      studio.composer.render();
+      if (activeFrame) {
+        st.needsRender = false;
+        studio.composer.render();
+        updateFloatingPins(st);
+      }
     };
     tick();
 
     return () => {
       cancelAnimationFrame(rafId);
       resizeObserver.disconnect();
+      controls.removeEventListener("start", onControlStart);
+      controls.removeEventListener("change", onControlChange);
+      domEl.removeEventListener("pointerdown", onPointerDown);
+      domEl.removeEventListener("pointermove", onPointerMove);
+      domEl.removeEventListener("pointerup", onPointerUp);
+      domEl.removeEventListener("pointercancel", onPointerUp);
       controls.dispose();
       breadTex.dispose();
       holoTex.dispose();
@@ -464,16 +729,24 @@ export function Spectrometer3DCanvas({
     };
   }, []);
 
+  // Trigger smooth damped camera transition on preset click
   useEffect(() => {
     const st = sceneRef.current;
     if (!st) return;
     const p = CAMERA_PRESETS[camPreset];
-    st.camera.position.set(...p.pos);
-    st.controls.target.set(...p.target);
-    st.controls.update();
+    st.camGoal = {
+      pos: new THREE.Vector3(...p.pos),
+      target: new THREE.Vector3(...p.target)
+    };
+    st.needsRender = true;
   }, [camPreset]);
 
-  // Update physical component geometry, volumetric 3D beams, spectral dispersion curtain, and live screen texture
+  // Wake renderer when pin visibility changes
+  useEffect(() => {
+    if (sceneRef.current) sceneRef.current.needsRender = true;
+  }, [showPins]);
+
+  // 2. Sync physical geometry, 128-slice radiating dispersion curtain, volumetric beams & live screen
   useEffect(() => {
     const st = sceneRef.current;
     if (!st) return;
@@ -481,14 +754,13 @@ export function Spectrometer3DCanvas({
     const opticalY = 1.24;
     const gratingX = -0.8;
     const screenX = gratingX + 2.8 + ((config.screenDistanceMm - 100) / 200) * 4.4;
+    st.screenX = screenX;
     st.screenAssembly.position.x = screenX;
 
-    // Slit blades + physical micrometer rotation proportional to slit width
     const halfGap = 0.025 + config.slitWidthMm * 0.24;
     st.slitLeft.position.z = -(0.275 + halfGap);
     st.slitRight.position.z = 0.275 + halfGap;
     st.micrometerDrum.rotation.y = config.slitWidthMm * Math.PI * 6;
-
     st.absorptionCell.visible = mode === "absorption";
 
     const lampRgb =
@@ -517,15 +789,16 @@ export function Spectrometer3DCanvas({
       st.beamGroup.add(createVolumetricBeam(from, to, radius, color, intensity));
       if (pulseOffset !== undefined) {
         const dot = new THREE.Mesh(
-          new THREE.SphereGeometry(Math.max(0.036, radius * 0.9), 10, 10),
+          UNIT_PULSE_SPHERE_GEO,
           new THREE.MeshBasicMaterial({ color: color.clone().multiplyScalar(1.5) })
         );
+        const s = Math.max(0.036, radius * 0.92);
+        dot.scale.set(s, s, s);
         st.pulseGroup.add(dot);
         st.pulses.push({ mesh: dot, from: from.clone(), to: to.clone(), offset: pulseOffset });
       }
     };
 
-    // Collimated incident light path
     const pSource = new THREE.Vector3(-4.8, opticalY, 0);
     const pSlit = new THREE.Vector3(-3.2, opticalY, 0);
     const pLens = new THREE.Vector3(-2.0, opticalY, 0);
@@ -554,9 +827,6 @@ export function Spectrometer3DCanvas({
       st.detectorFrame.scale.set(1, 1, zSpan / 1.8);
     }
 
-    // Build physically exact 128-slice radiating volumetric dispersion curtain
-    // (every wavelength radiates straight from grating to exact grating-equation z on screen,
-    // so black Fraunhofer absorption dips carve straight dark corridors in 3D space)
     const isContinuousCurtain =
       showCurtain &&
       (mode === "absorption" ||
@@ -568,8 +838,8 @@ export function Spectrometer3DCanvas({
       const positions: number[] = [];
       const colors: number[] = [];
       const indices: number[] = [];
-
       const validSlices: Array<{ z: number; r: number; g: number; b: number }> = [];
+
       for (let i = 0; i <= slices; i++) {
         const frac = i / slices;
         const wl = 380 + frac * 400;
@@ -595,47 +865,41 @@ export function Spectrometer3DCanvas({
       }
 
       if (validSlices.length >= 2) {
-        // Build two intersecting thin sheets (horizontal + tilted vertical slab) for true 3D volume feel
         for (const yOff of [-0.14, 0, 0.14]) {
           const baseVertex = positions.length / 3;
           const sheetWeight = yOff === 0 ? 0.58 : 0.24;
           for (let i = 0; i < validSlices.length; i++) {
             const s = validSlices[i];
-            // Vertex 0: grating apex
             positions.push(gratingX, opticalY + yOff * 0.45, 0);
             colors.push(s.r * sheetWeight * 1.15, s.g * sheetWeight * 1.15, s.b * sheetWeight * 1.15);
-            // Vertex 1: screen landing point
             positions.push(screenX - 0.02, opticalY + yOff, s.z);
             colors.push(s.r * sheetWeight * 0.55, s.g * sheetWeight * 0.55, s.b * sheetWeight * 0.55);
-
             if (i < validSlices.length - 1) {
               const a = baseVertex + i * 2;
-              const b = a + 1;
-              const c = a + 2;
-              const d = a + 3;
-              indices.push(a, b, d, a, d, c);
+              indices.push(a, a + 1, a + 3, a, a + 3, a + 2);
             }
           }
         }
-
         const fanGeo = new THREE.BufferGeometry();
         fanGeo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
         fanGeo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
         fanGeo.setIndex(indices);
-
-        const fanMat = new THREE.MeshBasicMaterial({
-          vertexColors: true,
-          transparent: true,
-          opacity: 0.72,
-          blending: THREE.AdditiveBlending,
-          side: THREE.DoubleSide,
-          depthWrite: false
-        });
-        st.beamGroup.add(new THREE.Mesh(fanGeo, fanMat));
+        st.beamGroup.add(
+          new THREE.Mesh(
+            fanGeo,
+            new THREE.MeshBasicMaterial({
+              vertexColors: true,
+              transparent: true,
+              opacity: 0.72,
+              blending: THREE.AdditiveBlending,
+              side: THREE.DoubleSide,
+              depthWrite: false
+            })
+          )
+        );
       }
     }
 
-    // Discrete 3D volumetric diffracted rays
     if (mode === "multi-wavelength" || mode === "absorption") {
       const sampleWls = Array.from({ length: 8 }, (_, i) => 400 + i * 50);
       const rays =
@@ -690,9 +954,9 @@ export function Spectrometer3DCanvas({
         addBeam(
           pGrating,
           new THREE.Vector3(screenX - 0.02, opticalY, mmToZ(pos.screenPositionMm)),
-          m === 0 ? 0.068 : 0.05,
+          m === 0 ? 0.044 : 0.032,
           col,
-          m === 0 ? 1.05 : 0.85,
+          m === 0 ? 0.9 : 0.78,
           idx * 0.18
         );
       });
@@ -707,7 +971,7 @@ export function Spectrometer3DCanvas({
         addBeam(
           new THREE.Vector3(gratingX, opticalY, -0.16),
           new THREE.Vector3(screenX - 0.02, opticalY, zTarget),
-          0.032,
+          0.026,
           col,
           power,
           ((m + maxM) * 0.11) % 1
@@ -715,27 +979,23 @@ export function Spectrometer3DCanvas({
         addBeam(
           new THREE.Vector3(gratingX, opticalY, 0.16),
           new THREE.Vector3(screenX - 0.02, opticalY, zTarget),
-          0.032,
+          0.026,
           col,
           power
         );
       }
     }
 
-    // Paint high-resolution live spectrum + millimeter scale bar onto 3D observation screen
+    // Paint live screen texture
     const sCtx = st.screenCanvas.getContext("2d")!;
     const sw = st.screenCanvas.width;
     const sh = st.screenCanvas.height;
     sCtx.fillStyle = "#040406";
     sCtx.fillRect(0, 0, sw, sh);
 
-    // Top millimeter graduation ticks on the 3D screen itself
     sCtx.fillStyle = "rgba(255,255,255,0.22)";
-    sCtx.font = "500 16px Inter, sans-serif";
-    sCtx.textAlign = "center";
     for (let i = 0; i <= 10; i++) {
-      const tx = (i / 10) * sw;
-      sCtx.fillRect(tx, 0, 2, i % 5 === 0 ? 22 : 12);
+      sCtx.fillRect((i / 10) * sw, 0, 2, i % 5 === 0 ? 22 : 12);
     }
 
     if (mode === "multi-wavelength") {
@@ -755,7 +1015,6 @@ export function Spectrometer3DCanvas({
         sCtx.fillRect(px, 34, 3, sh - 60);
       }
     } else if (mode === "absorption") {
-      // Map each wavelength onto the exact physical +1 order grating position on the 3D screen
       for (let i = 0; i < absorptionSamples.length; i++) {
         const s = absorptionSamples[i];
         const pos = computeGratingLinePosition(
@@ -772,7 +1031,6 @@ export function Spectrometer3DCanvas({
         sCtx.fillStyle = `rgb(${r},${g},${b})`;
         sCtx.fillRect(px, 34, 4, sh - 60);
       }
-      // Faint 0th-order white central beam hit at screen center
       sCtx.fillStyle = "rgba(244, 244, 248, 0.85)";
       sCtx.fillRect(Math.floor(sw * 0.5) - 3, 34, 6, sh - 60);
     } else if (mode === "double-slit") {
@@ -799,6 +1057,7 @@ export function Spectrometer3DCanvas({
       }
     }
     st.screenTexture.needsUpdate = true;
+    st.needsRender = true;
   }, [
     mode,
     config,
@@ -818,9 +1077,13 @@ export function Spectrometer3DCanvas({
     return <div className="callout">{webglError}</div>;
   }
 
+  const dNm = gratingPeriodNm(config.grooveDensityPerMm);
+
   return (
     <div style={{ position: "relative" }}>
-      <div ref={hostRef} style={{ width: "100%", height: 440, cursor: "grab" }} />
+      <div ref={hostRef} style={{ width: "100%", height: 440, cursor: hoverCursor }} />
+
+      {/* Top Camera Presets & Overlays */}
       <div
         style={{
           position: "absolute",
@@ -831,7 +1094,8 @@ export function Spectrometer3DCanvas({
           flexWrap: "wrap",
           justifyContent: "space-between",
           gap: 8,
-          pointerEvents: "none"
+          pointerEvents: "none",
+          zIndex: 10
         }}
       >
         <div
@@ -840,7 +1104,7 @@ export function Spectrometer3DCanvas({
             gap: 3,
             padding: 3,
             borderRadius: 9,
-            background: "rgba(9, 9, 11, 0.78)",
+            background: "rgba(9, 9, 11, 0.8)",
             backdropFilter: "blur(10px)",
             border: "1px solid rgba(255, 255, 255, 0.12)",
             pointerEvents: "auto"
@@ -868,27 +1132,312 @@ export function Spectrometer3DCanvas({
           ))}
         </div>
 
-        <button
-          type="button"
-          onClick={() => setShowCurtain((v) => !v)}
-          style={{
-            height: 32,
-            padding: "0 11px",
-            borderRadius: 9,
-            border: "1px solid rgba(255, 255, 255, 0.14)",
-            background: showCurtain ? "rgba(250, 250, 250, 0.92)" : "rgba(9, 9, 11, 0.78)",
-            color: showCurtain ? "#09090b" : "#d4d4d8",
-            fontSize: 12,
-            fontWeight: 500,
-            cursor: "pointer",
-            pointerEvents: "auto"
-          }}
-        >
-          {showCurtain ? "色散光幕：开" : "色散光幕：关"}
-        </button>
+        <div style={{ display: "inline-flex", gap: 6, pointerEvents: "auto" }}>
+          <button
+            type="button"
+            onClick={() => setShowPins((v) => !v)}
+            style={{
+              height: 32,
+              padding: "0 10px",
+              borderRadius: 9,
+              border: "1px solid rgba(255, 255, 255, 0.14)",
+              background: showPins ? "rgba(250, 250, 250, 0.92)" : "rgba(9, 9, 11, 0.78)",
+              color: showPins ? "#09090b" : "#d4d4d8",
+              fontSize: 12,
+              fontWeight: 500,
+              cursor: "pointer",
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 5
+            }}
+          >
+            <Tag size={14} weight="duotone" />
+            <span>{showPins ? "就近调参标" : "显示标点"}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowCurtain((v) => !v)}
+            style={{
+              height: 32,
+              padding: "0 10px",
+              borderRadius: 9,
+              border: "1px solid rgba(255, 255, 255, 0.14)",
+              background: showCurtain ? "rgba(250, 250, 250, 0.92)" : "rgba(9, 9, 11, 0.78)",
+              color: showCurtain ? "#09090b" : "#d4d4d8",
+              fontSize: 12,
+              fontWeight: 500,
+              cursor: "pointer",
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 5
+            }}
+          >
+            <CubeFocus size={14} weight="duotone" />
+            <span>{showCurtain ? "色散光幕：开" : "色散光幕：关"}</span>
+          </button>
+        </div>
       </div>
+
+      {/* World-Projected Interactive Hardware Pins (positioned via direct DOM refs at 60 FPS) */}
+      <button
+        ref={(el) => {
+          pinRefs.current.lamp = el;
+        }}
+        type="button"
+        className={`scene-pin ${activePart === "lamp" ? "active" : ""}`}
+        style={{ opacity: 0 }}
+        onClick={() => openPopoverNearPart("lamp")}
+      >
+        <span className="scene-pin-dot" style={{ background: "#fbbf24" }} />
+        <span>光源 · {activeSource.shortName.split(" ")[0]}</span>
+      </button>
+
+      <button
+        ref={(el) => {
+          pinRefs.current.slit = el;
+        }}
+        type="button"
+        className={`scene-pin ${activePart === "slit" ? "active" : ""}`}
+        style={{ opacity: 0 }}
+        onClick={() => openPopoverNearPart("slit")}
+      >
+        <span className="scene-pin-dot" style={{ background: "#a78bfa" }} />
+        <span>狭缝 {config.slitWidthMm.toFixed(2)} mm</span>
+      </button>
+
+      <button
+        ref={(el) => {
+          pinRefs.current.grating = el;
+        }}
+        type="button"
+        className={`scene-pin ${activePart === "grating" ? "active" : ""}`}
+        style={{ opacity: 0 }}
+        onClick={() => openPopoverNearPart("grating")}
+      >
+        <span className="scene-pin-dot" style={{ background: "#34d399" }} />
+        <span>光栅 {config.grooveDensityPerMm} 条/mm</span>
+      </button>
+
+      <button
+        ref={(el) => {
+          pinRefs.current.screen = el;
+        }}
+        type="button"
+        className={`scene-pin ${activePart === "screen" ? "active" : ""}`}
+        style={{ opacity: 0 }}
+        onClick={() => openPopoverNearPart("screen")}
+      >
+        <span className="scene-pin-dot" style={{ background: "#38bdf8" }} />
+        <span>观测屏 L = {config.screenDistanceMm} mm</span>
+      </button>
+
+      {/* Live 3D Direct-Drag Floating Readout */}
+      {dragStatus ? (
+        <div className="scene-drag-badge">
+          <ArrowsHorizontal size={13} weight="bold" style={{ verticalAlign: "-2px", marginRight: 5 }} />
+          {dragStatus}
+        </div>
+      ) : null}
+
+      {/* Contextual In-Scene Floating Quick-Controller anchored right beside the clicked 3D device */}
+      <AnimatePresence>
+        {activePart ? (
+          <motion.div
+            key={activePart}
+            className="scene-popover"
+            style={{ left: popoverPos.left, top: popoverPos.top }}
+            initial={{ opacity: 0, scale: 0.94, y: 6 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.94, y: 4 }}
+            transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+          >
+            {activePart === "lamp" ? (
+              <>
+                <div className="scene-popover-header">
+                  <span className="scene-popover-title">
+                    <LightbulbFilament size={15} weight="duotone" />
+                    <span>快捷切换光源</span>
+                    <HelpTip
+                      variant="viewport"
+                      title="光源辐射与特征发射谱"
+                      body="原子气体放电灯发射分立跃迁特征谱线（参考 NIST ASD）；白炽灯近似遵循普朗克黑体辐射连续分布。"
+                      formula={
+                        <MathEq>
+                          <Var>B</Var>(λ, <Var>T</Var>) ∝{" "}
+                          <Frac
+                            num="1"
+                            den={
+                              <>
+                                λ<sup>5</sup>(e<sup>hc / λkT</sup> − 1)
+                              </>
+                            }
+                          />
+                        </MathEq>
+                      }
+                      liveCalc={`当前光源：${activeSource.name}`}
+                      condition="特征谱线取 NIST 可见光主线相对强度；黑体按理想热辐射体近似。"
+                    />
+                  </span>
+                  <button type="button" className="scene-close-btn" onClick={() => setActivePart(null)}>
+                    <X size={13} weight="bold" />
+                  </button>
+                </div>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>
+                  {availableSources.map((s) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      className={`choice-tile ${sourceId === s.id ? "active" : ""}`}
+                      style={{ height: 28, padding: "0 9px", fontSize: 12 }}
+                      onClick={() => onSourceChange(s.id)}
+                    >
+                      {s.shortName}
+                    </button>
+                  ))}
+                </div>
+              </>
+            ) : null}
+
+            {activePart === "slit" ? (
+              <>
+                <div className="scene-popover-header">
+                  <span className="scene-popover-title">
+                    <SlidersHorizontal size={15} weight="duotone" />
+                    <span>入射狭缝千分尺</span>
+                    <HelpTip
+                      variant="viewport"
+                      title="狭缝几何展宽与光通量权衡"
+                      body="狭缝越窄光谱峰越锐利，但进光量成正比下降、信噪比降低。"
+                      formula={
+                        <MathEq>
+                          Δλ<sub>slit</sub> ≈ <Var sub="s">w</Var> ·{" "}
+                          <Frac num="dλ" den="dx" />
+                        </MathEq>
+                      }
+                      liveCalc={`wₛ = ${config.slitWidthMm.toFixed(2)} mm → 狭缝展宽 ${simResult.broadeningAt550Nm.slitFwhmNm.toFixed(3)} nm，相对进光 ${simResult.relativeThroughput.toFixed(2)}×`}
+                      condition="高斯卷积近似，未计入狭缝边缘次级夫琅禾费细纹。"
+                    />
+                  </span>
+                  <button type="button" className="scene-close-btn" onClick={() => setActivePart(null)}>
+                    <X size={13} weight="bold" />
+                  </button>
+                </div>
+                <SliderControl
+                  label="狭缝宽度 wₛ"
+                  value={config.slitWidthMm}
+                  min={0.05}
+                  max={1.0}
+                  step={0.01}
+                  formatValue={(v) => `${v.toFixed(2)} mm`}
+                  onChange={(v) => onConfigChange({ ...config, slitWidthMm: v })}
+                />
+                <span style={{ fontSize: 11.5, color: "#a1a1aa" }}>
+                  提示：也可直接在 3D 狭缝上按住鼠标上下拖动
+                </span>
+              </>
+            ) : null}
+
+            {activePart === "grating" ? (
+              <>
+                <div className="scene-popover-header">
+                  <span className="scene-popover-title">
+                    <Aperture size={15} weight="duotone" />
+                    <span>衍射光栅微调</span>
+                    <HelpTip
+                      variant="viewport"
+                      title="光栅方程与固有分辨本领"
+                      body="刻线密度 g 决定光栅常数 d = 10⁶/g 与色散角；有效照明宽度 W 与 g 的乘积决定参与衍射的总刻线数 N。"
+                      formula={
+                        <MathEq>
+                          <Var>d</Var> sinθ = <Var>m</Var>λ ， <Var>R</Var> = |<Var>m</Var>|<Var>N</Var> = |<Var>m</Var>|<Var>gW</Var>
+                        </MathEq>
+                      }
+                      liveCalc={`d = ${dNm.toFixed(1)} nm，N = ${Math.round(config.grooveDensityPerMm * config.illuminatedWidthMm)} 条，1 级理论 R = ${Math.round(simResult.broadeningAt550Nm.theoreticalResolvingPower)}`}
+                      condition="平行光垂直入射，且需满足 |mλ/d| < 1 才存在实衍射角。"
+                    />
+                  </span>
+                  <button type="button" className="scene-close-btn" onClick={() => setActivePart(null)}>
+                    <X size={13} weight="bold" />
+                  </button>
+                </div>
+                <SliderControl
+                  label="刻线密度 g"
+                  value={config.grooveDensityPerMm}
+                  min={300}
+                  max={1000}
+                  step={10}
+                  unit="条/mm"
+                  onChange={(v) => onConfigChange({ ...config, grooveDensityPerMm: v })}
+                />
+                <SliderControl
+                  label="照明宽度 W"
+                  value={config.illuminatedWidthMm}
+                  min={0.5}
+                  max={15}
+                  step={0.5}
+                  formatValue={(v) => `${v.toFixed(1)} mm`}
+                  onChange={(v) => onConfigChange({ ...config, illuminatedWidthMm: v })}
+                />
+              </>
+            ) : null}
+
+            {activePart === "screen" ? (
+              <>
+                <div className="scene-popover-header">
+                  <span className="scene-popover-title">
+                    <Monitor size={15} weight="duotone" />
+                    <span>观测屏与 CCD 窗口</span>
+                    <HelpTip
+                      variant="viewport"
+                      title="屏上投影坐标与空间线色散"
+                      body="拉远屏距 L 放大空间线色散 dx/dλ，能缓解狭缝和像素展宽，但不会提高光栅固有分辨本领 R = |m|N。"
+                      formula={
+                        <MathEq>
+                          <Var>x</Var> = <Var>L</Var> tanθ ，{" "}
+                          <Frac num="dx" den="dλ" /> ={" "}
+                          <Frac
+                            num={<><Var>m</Var><Var>L</Var></>}
+                            den={<><Var>d</Var> cos<sup>3</sup>θ</>}
+                          />
+                        </MathEq>
+                      }
+                      liveCalc={`L = ${config.screenDistanceMm} mm → 线色散 ${simResult.broadeningAt550Nm.linearDispersionMmPerNm.toFixed(3)} mm/nm`}
+                      condition="平面观察屏垂直于光轴；超出 CCD 窗口的谱线自动截断。"
+                    />
+                  </span>
+                  <button type="button" className="scene-close-btn" onClick={() => setActivePart(null)}>
+                    <X size={13} weight="bold" />
+                  </button>
+                </div>
+                <SliderControl
+                  label="观察屏距 L"
+                  value={config.screenDistanceMm}
+                  min={100}
+                  max={300}
+                  step={5}
+                  unit="mm"
+                  onChange={(v) => onConfigChange({ ...config, screenDistanceMm: v })}
+                />
+                <SliderControl
+                  label="探测器中心"
+                  value={config.detectorCenterMm}
+                  min={-120}
+                  max={240}
+                  step={2}
+                  unit="mm"
+                  onChange={(v) => onConfigChange({ ...config, detectorCenterMm: v })}
+                />
+                <span style={{ fontSize: 11.5, color: "#a1a1aa" }}>
+                  提示：也可直接沿导轨左右拖拽 3D 观测屏
+                </span>
+              </>
+            ) : null}
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
+
       <div className="viewport-footer">
-        <span>左键 360° 环绕 · 滚轮缩放 · 狭缝千分尺与观测屏导轨随参数实时联动</span>
+        <span>直接拖拽 3D 观测屏(L) / 狭缝(wₛ) · 点击光机标签或器件就近调参 · 左键 360° 环绕</span>
         <span>
           <strong>L = {config.screenDistanceMm} mm</strong> · 狭缝{" "}
           <strong>{config.slitWidthMm.toFixed(2)} mm</strong> · 光栅{" "}

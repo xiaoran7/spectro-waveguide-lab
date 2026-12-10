@@ -2,6 +2,24 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.8.0] - 2026-12-10
+
+### Added
+- **Bespoke Optical SVG Emblem & Phosphor Duotone Iconography**:
+  - Created custom optical prism-dispersion SVG brand emblem (`BrandMark.tsx`) and migrated 100% of icons across the app from `lucide-react` to `@phosphor-icons/react` (`duotone` weight), removing unused `lucide-react`.
+  - Added spring-animated top navigation indicator (`layoutId="studio-nav-pill"`) and snappy view/popover transitions via `motion/react` (`MotionConfig reducedMotion="user"`).
+- **Physics Principle & Live-Formula Popover System (`HelpTip.tsx`, `FormulaMath.tsx`)**:
+  - Upgraded `?` tooltips into textbook-grade floating physics cards displaying formatted equations (stacked fractions, square roots, subscripts/superscripts with zero external font dependencies for offline singlefile builds), live substituted numerical evaluations (`实时数值代入`), and physical applicability boundaries (`适用条件与边界`) right beside every KPI metric, chart, and 3D hardware control.
+- **Direct In-Scene 3D Manipulation & Spring Animations**:
+  - **3D Optical Bench (`Spectrometer3DCanvas.tsx`)**: Added WebGL raycasting direct drag on the 3D observation screen rail ($L$) and entrance slit micrometer ($w_s$), world-projected floating hardware pins (`光源 / 狭缝 / 光栅 / 观测屏`), anchored in-scene glass quick-controllers right beside clicked 3D devices, and smooth damped camera preset transitions.
+  - **3D AR Waveguide (`Waveguide3DCanvas.tsx`)**: Added direct 3D drag on the Micro-LED projector ($\theta_i$), world-projected pins (`微光机 / 波导镜片 / 全息虚像`), anchored in-scene quick-controllers, and smooth spring-animated Z separation for `三层爆炸展开` moving each R/G/B glass slab together with its internal TIR rays.
+- **Performance Optimizations**:
+  - Reused shared unit cylinder/sphere geometries in `threeStudio.ts` (`sharedGeo`) to eliminate GC stutter during live 3D/slider dragging, added on-demand idle WebGL rendering when paused, and offscreen-cached the `56 × 28` 2D resolution phase map + Rayleigh contour in `ResolutionView.tsx`.
+- **Beyond-Spec Task 4 Enhancements**:
+  - Added adaptive **5-point quadratic Savitzky-Golay polynomial denoising + soft noise gating** (`smoothSpectrumSavitzkyGolay` & `computeSnrDb`) in Tab 3 with live SNR dB readout and dashed raw vs colored denoised overlay.
+  - Added **Task 1 Analytical 380–780 nm Inverse Spectrometer Geometry Solver** (`solveVisibleSpectrometerGeometry`), **5-Level Noise Robustness Sweep Chart** (`NoiseRobustnessChart.tsx`), and **One-Click Markdown Experiment Summary Export** (`downloadMarkdownFile`) in Tab 4.
+- Expanded Vitest physics verification suite to **21 automated tests**.
+
 ## [0.7.0] - 2026-12-10
 
 ### Added

@@ -23,7 +23,14 @@ import {
   DEFAULT_SPECTROMETER_CONFIG,
   DEFAULT_WAVEGUIDE_CONFIG
 } from "../src/data/opticalCatalog";
-import { identifyUnknownSpectrum, runBlindTestBatch } from "../src/physics/identifier";
+import {
+  computeSnrDb,
+  createSeededRng,
+  identifyUnknownSpectrum,
+  runBlindTestBatch,
+  runNoiseRobustnessSweep,
+  smoothSpectrumSavitzkyGolay
+} from "../src/physics/identifier";
 import { buildDefenseChallengeSet } from "../src/physics/predictChallenge";
 import {
   analyzeDoubletResolution,
@@ -32,7 +39,8 @@ import {
 } from "../src/physics/spectrometer";
 import {
   evaluateEngineeringDesigns,
-  runAnalyticalValidationSuite
+  runAnalyticalValidationSuite,
+  solveVisibleSpectrometerGeometry
 } from "../src/physics/validation";
 import {
   computeEyeBoxHudMetrics,
@@ -261,5 +269,45 @@ describe("5. Absorption Spectra, Photo Calibration & Defense Predict Drills", ()
     for (let i = 0; i < res.samples.length; i++) {
       expect(res.component1[i] + res.component2[i]).toBeCloseTo(res.samples[i].intensity, 8);
     }
+  });
+
+  it("improves spectral SNR via Savitzky-Golay polynomial denoising under high Gaussian noise", () => {
+    const hg = REFERENCE_SOURCES.find((s) => s.id === "mercury")!;
+    const led = REFERENCE_SOURCES.find((s) => s.id === "white-led")!;
+    const cleanHg = simulateSpectrometer(hg, STANDARD_CONFIG);
+    const noisyHg = simulateSpectrometer(hg, STANDARD_CONFIG, {
+      noiseStd: 0.08,
+      rng: createSeededRng(1001)
+    });
+    const denoisedHg = smoothSpectrumSavitzkyGolay(noisyHg.samples, 1);
+    expect(computeSnrDb(denoisedHg, cleanHg.samples)).toBeGreaterThan(
+      computeSnrDb(noisyHg.samples, cleanHg.samples) + 1.5
+    );
+
+    const cleanLed = simulateSpectrometer(led, STANDARD_CONFIG);
+    const noisyLed = simulateSpectrometer(led, STANDARD_CONFIG, {
+      noiseStd: 0.08,
+      rng: createSeededRng(2002)
+    });
+    const denoisedLed = smoothSpectrumSavitzkyGolay(noisyLed.samples, 1);
+    expect(computeSnrDb(denoisedLed, cleanLed.samples)).toBeGreaterThan(
+      computeSnrDb(noisyLed.samples, cleanLed.samples) + 2.0
+    );
+  });
+
+  it("solves Task 1 380-780 nm inverse spectrometer geometry analytically for given box and sensor size", () => {
+    const sol = solveVisibleSpectrometerGeometry(180, 75);
+    expect(sol.feasible).toBe(true);
+    expect(sol.coverageMinNm).not.toBeNull();
+    expect(sol.coverageMaxNm).not.toBeNull();
+    expect(sol.coverageMinNm!).toBeLessThanOrEqual(380);
+    expect(sol.coverageMaxNm!).toBeGreaterThanOrEqual(780);
+  });
+
+  it("runs paired noise-robustness sweep across 5 noise levels", () => {
+    const unknownPool = EXTRA_SOURCES.filter((s) => s.id.endsWith("-unknown"));
+    const sweep = runNoiseRobustnessSweep(STANDARD_CONFIG, REFERENCE_SOURCES, unknownPool, 202612, 10);
+    expect(sweep.length).toBe(5);
+    expect(sweep[0].rawAccuracy).toBeGreaterThanOrEqual(0.8);
   });
 });

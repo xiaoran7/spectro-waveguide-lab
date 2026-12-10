@@ -355,6 +355,75 @@ export function identifyUnknownSpectrum(
   };
 }
 
+/**
+ * Adaptive 5-point quadratic Savitzky-Golay polynomial filter ([-3, 12, 17, 12, -3] / 35)
+ * paired with upper-quartile high-frequency noise estimation & soft dark-floor gating.
+ * Preserves narrow atomic line centroids & heights while suppressing rectified white noise in dark channels.
+ */
+export function smoothSpectrumSavitzkyGolay(
+  samples: DetectorSample[],
+  passes = 1
+): DetectorSample[] {
+  if (samples.length < 5 || passes <= 0) return samples;
+  const n = samples.length;
+  let cur = samples.map((s) => s.intensity);
+
+  // 1. Estimate high-frequency pixel noise using 75th percentile of |ΔI| (robust to 50%-zero half-wave clamping)
+  const absDiffs = new Array<number>(n - 1);
+  for (let i = 0; i < n - 1; i++) {
+    absDiffs[i] = Math.abs(cur[i + 1] - cur[i]);
+  }
+  absDiffs.sort((a, b) => a - b);
+  const q75Diff = absDiffs[Math.floor(absDiffs.length * 0.75)] ?? 0;
+  // On smooth noise-free spectra q75Diff is tiny (<0.002); on rectified Gaussian noise σ, q75(|ΔI|) ≈ 1.15 σ
+  const estNoiseSigma = q75Diff / 1.15;
+
+  // 2. Apply 5-point quadratic Savitzky-Golay filter preserving narrow peaks
+  const kernel = [-3, 12, 17, 12, -3];
+  const norm = 35;
+
+  for (let p = 0; p < passes; p++) {
+    const next = new Array<number>(n);
+    for (let i = 0; i < n; i++) {
+      let acc = 0;
+      for (let k = -2; k <= 2; k++) {
+        const idx = Math.max(0, Math.min(n - 1, i + k));
+        acc += cur[idx] * kernel[k + 2];
+      }
+      next[i] = Math.max(0, acc / norm);
+    }
+    cur = next;
+  }
+
+  // 3. Soft dark-floor gating only when significant detector white noise is detected
+  if (estNoiseSigma > 0.008) {
+    const gate = estNoiseSigma * 0.95;
+    cur = cur.map((v) => (v <= gate ? 0 : v - gate * 0.55));
+  }
+
+  return samples.map((s, i) => ({
+    ...s,
+    intensity: cur[i]
+  }));
+}
+
+/** Computes signal-to-noise ratio (dB) of an observed spectrum relative to its clean physical reference. */
+export function computeSnrDb(observed: DetectorSample[], reference: DetectorSample[]): number {
+  const n = Math.min(observed.length, reference.length);
+  if (n === 0) return 0;
+  let sigPower = 0;
+  let noisePower = 0;
+  for (let i = 0; i < n; i++) {
+    const r = reference[i].intensity;
+    const diff = observed[i].intensity - r;
+    sigPower += r * r;
+    noisePower += diff * diff;
+  }
+  if (noisePower < 1e-12) return 60;
+  if (sigPower < 1e-12) return 0;
+  return 10 * Math.log10(sigPower / noisePower);
+}
+
 export interface BlindTestBatchOptions {
   trialCount: number;
   noiseLevel: number;
@@ -362,6 +431,7 @@ export interface BlindTestBatchOptions {
   includeUnknownClasses: boolean;
   seed: number;
   rejectionThreshold?: number;
+  enableDenoising?: boolean;
 }
 
 /**
@@ -407,7 +477,10 @@ export function runBlindTestBatch(
       rng
     });
 
-    const result = identifyUnknownSpectrum(sim.samples, testConfig, referenceDb, threshold);
+    const inputSamples = options.enableDenoising
+      ? smoothSpectrumSavitzkyGolay(sim.samples, 1)
+      : sim.samples;
+    const result = identifyUnknownSpectrum(inputSamples, testConfig, referenceDb, threshold);
     const isCorrect = pickUnknown
       ? result.rejected
       : !result.rejected && result.predictedId === hiddenSource.id;
@@ -453,4 +526,44 @@ export function runBlindTestBatch(
     unknownTotal,
     unknownRejectedCorrect
   };
+}
+
+export interface NoiseSweepPoint {
+  noiseStd: number;
+  rawAccuracy: number;
+  denoisedAccuracy: number;
+}
+
+/** Runs paired raw vs Savitzky-Golay denoised blind-test batches across increasing noise levels. */
+export function runNoiseRobustnessSweep(
+  config: SpectrometerConfig,
+  referenceDb: SpectrumSource[],
+  unknownPool: SpectrumSource[],
+  seed = 202612,
+  trialsPerLevel = 16
+): NoiseSweepPoint[] {
+  const levels = [0, 0.03, 0.06, 0.09, 0.12];
+  return levels.map((noiseStd, idx) => {
+    const baseOpts = {
+      trialCount: trialsPerLevel,
+      noiseLevel: noiseStd,
+      maxCalibrationShiftMm: 0.06,
+      includeUnknownClasses: true,
+      seed: seed + idx * 101,
+      rejectionThreshold: 0.62
+    };
+    const raw = runBlindTestBatch(config, referenceDb, unknownPool, {
+      ...baseOpts,
+      enableDenoising: false
+    });
+    const denoised = runBlindTestBatch(config, referenceDb, unknownPool, {
+      ...baseOpts,
+      enableDenoising: true
+    });
+    return {
+      noiseStd,
+      rawAccuracy: raw.accuracy,
+      denoisedAccuracy: denoised.accuracy
+    };
+  });
 }

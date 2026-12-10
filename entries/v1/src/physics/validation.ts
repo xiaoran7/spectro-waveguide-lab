@@ -254,6 +254,95 @@ export function downloadCsv(filename: string, headers: string[], rows: Array<Arr
   URL.revokeObjectURL(url);
 }
 
+export interface VisibleInverseSolution {
+  feasible: boolean;
+  grooveDensityPerMm: number;
+  detectorCenterMm: number;
+  requiredSpanMm: number;
+  coverageMinNm: number | null;
+  coverageMaxNm: number | null;
+  linearDispersion550: number;
+}
+
+/**
+ * Task 1 Analytical Inverse Solver:
+ * Given enclosure distance L (mm) and detector chip width D_det (mm), finds the highest groove
+ * density g in [300, 1000] lines/mm whose +1 order 380–780 nm span fits inside 94% of D_det.
+ */
+export function solveVisibleSpectrometerGeometry(
+  screenDistanceMm: number,
+  detectorWidthMm: number
+): VisibleInverseSolution {
+  const usableSpan = detectorWidthMm * 0.94;
+  let bestG = 300;
+  let feasible = false;
+
+  for (let g = 1000; g >= 300; g -= 5) {
+    const pMin = computeGratingLinePosition(380, 1, g, screenDistanceMm);
+    const pMax = computeGratingLinePosition(780, 1, g, screenDistanceMm);
+    if (
+      pMin.valid &&
+      pMax.valid &&
+      pMin.screenPositionMm !== null &&
+      pMax.screenPositionMm !== null
+    ) {
+      const span = pMax.screenPositionMm - pMin.screenPositionMm;
+      if (span <= usableSpan) {
+        bestG = g;
+        feasible = true;
+        break;
+      }
+    }
+  }
+
+  const pMin = computeGratingLinePosition(380, 1, bestG, screenDistanceMm);
+  const pMax = computeGratingLinePosition(780, 1, bestG, screenDistanceMm);
+  const centerMm =
+    pMin.valid && pMax.valid && pMin.screenPositionMm !== null && pMax.screenPositionMm !== null
+      ? Math.round(((pMin.screenPositionMm + pMax.screenPositionMm) / 2) * 10) / 10
+      : 60;
+  const requiredSpanMm =
+    pMin.valid && pMax.valid && pMin.screenPositionMm !== null && pMax.screenPositionMm !== null
+      ? pMax.screenPositionMm - pMin.screenPositionMm
+      : detectorWidthMm;
+
+  const probeCfg: SpectrometerConfig = {
+    grooveDensityPerMm: bestG,
+    illuminatedWidthMm: 6,
+    slitWidthMm: 0.08,
+    screenDistanceMm,
+    detectorWidthMm,
+    detectorCenterMm: centerMm,
+    detectorPixels: 1536,
+    orders: [1]
+  };
+  const cov = computeDetectorCoverageNm(probeCfg);
+  const br = computeBroadeningBreakdown(550, 1, probeCfg);
+
+  return {
+    feasible,
+    grooveDensityPerMm: bestG,
+    detectorCenterMm: centerMm,
+    requiredSpanMm,
+    coverageMinNm: cov ? cov[0] : null,
+    coverageMaxNm: cov ? cov[1] : null,
+    linearDispersion550: br.linearDispersionMmPerNm
+  };
+}
+
+/** Triggers client-side Markdown report draft download for the final team report. */
+export function downloadMarkdownFile(filename: string, content: string): void {
+  const blob = new Blob([content], { type: "text/markdown;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
 /**
  * Exports a report-ready high-resolution PNG from any lab canvas, stamped with
  * clear title, physical axis units, and exact experimental conditions (meets task spec p.14).

@@ -176,6 +176,7 @@ select {
 }
 
 .studio-nav-btn {
+  position: relative;
   height: 34px;
   padding: 0 13px;
   border: none;
@@ -186,10 +187,28 @@ select {
   font-weight: 500;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  justify-content: center;
   white-space: nowrap;
   cursor: pointer;
-  transition: color 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
+  transition: color 0.16s ease;
+}
+
+.studio-nav-pill-bg {
+  position: absolute;
+  inset: 0;
+  border-radius: 9px;
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-sm);
+  border: 1px solid var(--border-hairline);
+  z-index: 0;
+}
+
+.studio-nav-label {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
 }
 
 .studio-nav-btn:hover {
@@ -202,10 +221,8 @@ select {
 }
 
 .studio-nav-btn.active {
-  background: var(--bg-surface);
   color: var(--text-primary);
   font-weight: 600;
-  box-shadow: var(--shadow-sm);
 }
 
 .studio-actions {
@@ -675,10 +692,10 @@ select {
   color: var(--text-primary);
 }
 
-/* 4. Radix Popover (Inline Help) */
+/* 4. Radix Popover (Inline Physics Formula & Principle Help) */
 .help-btn {
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
   padding: 0;
   border-radius: 999px;
   border: 1px solid var(--border-subtle);
@@ -689,7 +706,7 @@ select {
   justify-content: center;
   cursor: pointer;
   flex-shrink: 0;
-  transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+  transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease, transform 0.14s ease;
 }
 
 .help-btn:hover,
@@ -698,28 +715,282 @@ select {
   color: var(--text-primary);
   border-color: var(--border-strong);
   background: var(--bg-subtle);
+  transform: scale(1.08);
+}
+
+.help-btn-viewport {
+  border-color: rgba(255, 255, 255, 0.22);
+  background: rgba(15, 15, 19, 0.72);
+  color: #d4d4d8;
+}
+
+.help-btn-viewport:hover,
+.help-btn-viewport:focus-visible {
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.45);
+  background: rgba(39, 39, 42, 0.9);
 }
 
 .rx-popover-content {
-  z-index: 70;
-  width: min(310px, 86vw);
-  padding: 12px 14px;
-  border-radius: 12px;
+  z-index: 90;
+  width: min(320px, 88vw);
+  padding: 13px 15px;
+  border-radius: 13px;
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   box-shadow: var(--shadow-pop);
   font-size: 13px;
-  line-height: 1.58;
+  line-height: 1.56;
   color: var(--text-secondary);
-  animation: popIn 0.15s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: popIn 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.rx-popover-rich {
+  width: min(378px, 90vw);
 }
 
 .rx-popover-content strong {
   display: block;
-  margin-bottom: 4px;
-  font-size: 13px;
+  margin-bottom: 5px;
+  font-size: 13.5px;
   font-weight: 600;
   color: var(--text-primary);
+}
+
+.popover-body {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+.formula-box {
+  margin-top: 9px;
+  padding: 9px 12px;
+  border-radius: 9px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+  color: var(--text-primary);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px 10px;
+  max-width: 100%;
+  overflow-x: auto;
+  font-family: "Cambria Math", "STIX Two Math", "Times New Roman", Georgia, serif;
+  font-size: 14.5px;
+  line-height: 1.4;
+}
+
+.math-eq {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.math-frac {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  vertical-align: middle;
+  margin: 0 2px;
+  font-size: 0.92em;
+  line-height: 1.15;
+}
+
+.math-num {
+  padding: 0 3px 2px;
+  border-bottom: 1px solid currentColor;
+}
+
+.math-den {
+  padding: 2px 3px 0;
+}
+
+.math-sqrt {
+  display: inline-flex;
+  align-items: stretch;
+  margin: 0 2px;
+}
+
+.math-radical {
+  font-size: 1.15em;
+  line-height: 1;
+  margin-right: 1px;
+}
+
+.math-radicand {
+  border-top: 1px solid currentColor;
+  padding: 1px 3px 0;
+}
+
+.math-var i {
+  font-style: italic;
+}
+
+.math-var sub,
+.math-var sup {
+  font-size: 0.72em;
+  line-height: 0;
+}
+
+.formula-live {
+  margin-top: 8px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: var(--ok-soft);
+  border: 1px solid light-dark(rgba(5, 150, 105, 0.2), rgba(52, 211, 153, 0.24));
+  color: var(--text-primary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.formula-live-tag {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ok);
+}
+
+.formula-cond {
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 1px dashed var(--border-subtle);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.formula-cond span {
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+/* ==========================================================================
+   In-Scene 3D Direct-Manipulation Pins & Contextual Glass Popovers
+   ========================================================================== */
+.scene-pin {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 25px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(12, 12, 16, 0.82);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: #e4e4e7;
+  font-size: 11.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+  z-index: 8;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.14s ease,
+    background-color 0.14s ease, color 0.14s ease;
+}
+
+.scene-pin:hover,
+.scene-pin.active {
+  transform: translate(-50%, -106%) scale(1.04);
+  border-color: rgba(255, 255, 255, 0.55);
+  background: rgba(250, 250, 250, 0.96);
+  color: #09090b;
+}
+
+.scene-pin-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #38bdf8;
+  flex-shrink: 0;
+}
+
+.scene-pin.active .scene-pin-dot,
+.scene-pin:hover .scene-pin-dot {
+  background: #0284c7;
+}
+
+.scene-popover {
+  position: absolute;
+  z-index: 16;
+  width: 248px;
+  padding: 12px 13px;
+  border-radius: 13px;
+  background: rgba(15, 15, 19, 0.92);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.65);
+  color: #f4f4f5;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  --text-primary: #fafafa;
+  --text-secondary: #a1a1aa;
+  --text-muted: #a1a1aa;
+  --bg-subtle: rgba(255, 255, 255, 0.08);
+  --bg-hover: rgba(255, 255, 255, 0.16);
+  --border-hairline: rgba(255, 255, 255, 0.1);
+  --border-subtle: rgba(255, 255, 255, 0.15);
+  --ink-solid: #fafafa;
+  --ink-on-solid: #09090b;
+}
+
+.scene-popover-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.scene-popover-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #fafafa;
+}
+
+.scene-close-btn {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  border: none;
+  background: rgba(255, 255, 255, 0.08);
+  color: #d4d4d8;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.scene-close-btn:hover {
+  background: rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+}
+
+.scene-drag-badge {
+  position: absolute;
+  bottom: 46px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(250, 250, 250, 0.94);
+  color: #09090b;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+  z-index: 15;
 }
 
 @keyframes popIn {

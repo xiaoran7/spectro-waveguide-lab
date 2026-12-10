@@ -1,4 +1,4 @@
-import { Moon, Sun } from "lucide-react";
+import { MoonStars, SunHorizon } from "@phosphor-icons/react";
 import { useEffect } from "react";
 
 function getSystemScheme(): "light" | "dark" {
@@ -62,11 +62,11 @@ export function ThemeToggle() {
       title="切换浅色 / 深色主题"
     >
       <span className="theme-icon-dark">
-        <Moon size={16} strokeWidth={1.75} />
+        <MoonStars size={18} weight="duotone" />
         <span className="sr-only">切换到深色主题</span>
       </span>
       <span className="theme-icon-light">
-        <Sun size={16} strokeWidth={1.75} />
+        <SunHorizon size={18} weight="duotone" />
         <span className="sr-only">切换到浅色主题</span>
       </span>
     </button>

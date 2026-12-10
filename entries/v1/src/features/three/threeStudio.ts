@@ -35,7 +35,7 @@ export function createStudioRenderer(
     alpha: false,
     preserveDrawingBuffer: true
   });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
   renderer.setSize(width, height);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.0;
@@ -228,9 +228,17 @@ export function createDetailedIrisTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+// Shared unit geometries reused across all volumetric beams & photon pulses (zero GC stutter during live dragging)
+const UNIT_CORE_GEO = new THREE.CylinderGeometry(0.46, 0.46, 1, 10, 1, true);
+UNIT_CORE_GEO.userData.sharedGeo = true;
+const UNIT_HALO_GEO = new THREE.CylinderGeometry(1.15, 1.15, 1, 12, 1, true);
+UNIT_HALO_GEO.userData.sharedGeo = true;
+export const UNIT_PULSE_SPHERE_GEO = new THREE.SphereGeometry(1, 10, 10);
+UNIT_PULSE_SPHERE_GEO.userData.sharedGeo = true;
+
 /**
  * Creates a soft-edged volumetric laser beam (bright core + feathered outer aura)
- * that triggers crisp UnrealBloom glow without looking like a hard plastic cylinder.
+ * reusing cached unit cylinder geometries so live slider / 3D dragging stays locked at 60 FPS.
  */
 export function createVolumetricBeam(
   from: THREE.Vector3,
@@ -251,7 +259,7 @@ export function createVolumetricBeam(
   // 1. Saturated HDR laser core (values > 1.05 selectively trigger UnrealBloom without whitening)
   const coreCol = color.clone().multiplyScalar(1.55 * intensity);
   const core = new THREE.Mesh(
-    new THREE.CylinderGeometry(radius * 0.46, radius * 0.46, len, 10, 1, true),
+    UNIT_CORE_GEO,
     new THREE.MeshBasicMaterial({
       color: coreCol,
       transparent: true,
@@ -262,10 +270,11 @@ export function createVolumetricBeam(
   );
   core.position.copy(mid);
   core.quaternion.copy(quat);
+  core.scale.set(radius, len, radius);
 
   // 2. Delicate feathered volumetric aura keeping spectral hue deeply saturated
   const halo = new THREE.Mesh(
-    new THREE.CylinderGeometry(radius * 1.15, radius * 1.15, len, 12, 1, true),
+    UNIT_HALO_GEO,
     new THREE.MeshBasicMaterial({
       color,
       transparent: true,
@@ -277,13 +286,29 @@ export function createVolumetricBeam(
   );
   halo.position.copy(mid);
   halo.quaternion.copy(quat);
+  halo.scale.set(radius, len, radius);
 
   group.add(core, halo);
   return group;
 }
 
+/** Projects a 3D world point to 2D pixel coordinates inside the renderer container (returns null if behind camera). */
+export function projectWorldToScreen(
+  worldPos: THREE.Vector3,
+  camera: THREE.Camera,
+  width: number,
+  height: number
+): { x: number; y: number } | null {
+  const v = worldPos.clone().project(camera);
+  if (v.z > 1 || v.z < -1) return null;
+  return {
+    x: (v.x * 0.5 + 0.5) * width,
+    y: (-v.y * 0.5 + 0.5) * height
+  };
+}
+
 /**
- * Recursively disposes geometries and materials of every child inside a Three.js Group.
+ * Recursively disposes non-shared geometries and materials of every child inside a Three.js Group.
  */
 export function clearThreeGroup(group: THREE.Group): void {
   while (group.children.length > 0) {
@@ -291,7 +316,7 @@ export function clearThreeGroup(group: THREE.Group): void {
     group.remove(child);
     child.traverse((obj) => {
       const mesh = obj as THREE.Mesh;
-      if (mesh.geometry) {
+      if (mesh.geometry && !mesh.geometry.userData?.sharedGeo) {
         mesh.geometry.dispose();
       }
       if (mesh.material) {

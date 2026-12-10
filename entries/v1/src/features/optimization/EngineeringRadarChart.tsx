@@ -1,4 +1,4 @@
-import { Camera } from "lucide-react";
+import { Camera } from "@phosphor-icons/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { exportReportCanvasPng } from "../../physics/validation";
 import type { EngineeringComparisonRow } from "../../physics/types";
@@ -211,7 +211,7 @@ export function EngineeringRadarChart({ rows }: EngineeringRadarChartProps) {
         <div className="panel-header" style={{ marginBottom: 4 }}>
           <span className="inspector-heading">点击方案高亮多维权衡</span>
           <button type="button" className="btn btn-sm" onClick={handleExportRadarPng}>
-            <Camera size={13} strokeWidth={1.75} />
+            <Camera size={15} weight="duotone" />
             <span>导出雷达图</span>
           </button>
         </div>

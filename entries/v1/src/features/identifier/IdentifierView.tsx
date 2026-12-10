@@ -1,5 +1,13 @@
-import { Camera, Download, Eye, EyeOff, RefreshCw, Shuffle } from "lucide-react";
+import {
+  ArrowsClockwise,
+  Camera,
+  DownloadSimple,
+  Eye,
+  EyeSlash,
+  Shuffle
+} from "@phosphor-icons/react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Frac, MathEq, Var } from "../../components/FormulaMath";
 import { HelpTip } from "../../components/HelpTip";
 import { SliderControl } from "../../components/SliderControl";
 import { StudioSwitch } from "../../components/StudioPrimitives";
@@ -7,9 +15,11 @@ import { DEFAULT_SPECTROMETER_CONFIG } from "../../data/opticalCatalog";
 import { EXTRA_SOURCES, REFERENCE_SOURCES } from "../../data/spectraDb";
 import { computeGratingLinePosition } from "../../physics/grating";
 import {
+  computeSnrDb,
   createSeededRng,
   identifyUnknownSpectrum,
-  runBlindTestBatch
+  runBlindTestBatch,
+  smoothSpectrumSavitzkyGolay
 } from "../../physics/identifier";
 import { simulateSpectrometer } from "../../physics/spectrometer";
 import { downloadCsv, exportReportCanvasPng } from "../../physics/validation";
@@ -35,6 +45,7 @@ export function IdentifierView({ config }: IdentifierViewProps) {
   const [rejectionThreshold, setRejectionThreshold] = useState(0.62);
   const [includeUnknowns, setIncludeUnknowns] = useState(true);
   const [autoAlignVisible, setAutoAlignVisible] = useState(true);
+  const [enableDenoising, setEnableDenoising] = useState(true);
   const [trialCount, setTrialCount] = useState(20);
   const [seed, setSeed] = useState(202612);
 
@@ -77,24 +88,42 @@ export function IdentifierView({ config }: IdentifierViewProps) {
       rng
     });
 
+    const processedSamples = enableDenoising
+      ? smoothSpectrumSavitzkyGolay(sim.samples, 1)
+      : sim.samples;
+
     const prediction = identifyUnknownSpectrum(
-      sim.samples,
+      processedSamples,
       idConfig,
       REFERENCE_SOURCES,
       rejectionThreshold
     );
 
     const trueTemplateSim = simulateSpectrometer(hiddenSource, idConfig);
+    const rawSnrDb = computeSnrDb(sim.samples, trueTemplateSim.samples);
+    const processedSnrDb = computeSnrDb(processedSamples, trueTemplateSim.samples);
 
     return {
       hiddenSource,
       pickUnknown,
       appliedShift,
-      samples: sim.samples,
+      rawSamples: sim.samples,
+      samples: processedSamples,
       trueTemplateSamples: trueTemplateSim.samples,
+      rawSnrDb,
+      processedSnrDb,
       prediction
     };
-  }, [seed, singleRound, includeUnknowns, calibrationShiftMm, noiseLevel, idConfig, rejectionThreshold]);
+  }, [
+    seed,
+    singleRound,
+    includeUnknowns,
+    calibrationShiftMm,
+    noiseLevel,
+    idConfig,
+    rejectionThreshold,
+    enableDenoising
+  ]);
 
   const batchSummary: BlindTestSummary = useMemo(
     () =>
@@ -104,9 +133,19 @@ export function IdentifierView({ config }: IdentifierViewProps) {
         maxCalibrationShiftMm: calibrationShiftMm,
         includeUnknownClasses: includeUnknowns,
         seed,
-        rejectionThreshold
+        rejectionThreshold,
+        enableDenoising
       }),
-    [idConfig, trialCount, noiseLevel, calibrationShiftMm, includeUnknowns, seed, rejectionThreshold]
+    [
+      idConfig,
+      trialCount,
+      noiseLevel,
+      calibrationShiftMm,
+      includeUnknowns,
+      seed,
+      rejectionThreshold,
+      enableDenoising
+    ]
   );
 
   useEffect(() => {
@@ -228,6 +267,25 @@ export function IdentifierView({ config }: IdentifierViewProps) {
         ctx.lineWidth = 1.6;
         ctx.stroke();
         ctx.setLineDash([]);
+      }
+    }
+
+    // Draw translucent raw noisy trace behind denoised spectrum when SG filter is enabled
+    if (enableDenoising && noiseLevel > 0) {
+      const rawPts = singleBlindCase.rawSamples.filter(
+        (s) => s.invertedWavelengthNm !== null && s.invertedWavelengthNm >= 380 && s.invertedWavelengthNm <= 780
+      );
+      if (rawPts.length > 1) {
+        ctx.beginPath();
+        rawPts.forEach((pt, idx) => {
+          const x = wlToX(pt.invertedWavelengthNm!);
+          const y = baselineY - Math.min(1, pt.intensity) * plotH;
+          if (idx === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        });
+        ctx.strokeStyle = "rgba(161, 161, 170, 0.34)";
+        ctx.lineWidth = 1.1;
+        ctx.stroke();
       }
     }
 
@@ -359,15 +417,15 @@ export function IdentifierView({ config }: IdentifierViewProps) {
         {subTab === "blind-box" ? (
           <div className="row-inline">
             <button type="button" className="btn btn-primary btn-sm" onClick={handleDrawNext}>
-              <Shuffle size={14} strokeWidth={1.75} />
+              <Shuffle size={16} weight="duotone" />
               <span>抽取下一组盲盒</span>
             </button>
             <button type="button" className="btn btn-sm" onClick={handleExportPng}>
-              <Camera size={14} strokeWidth={1.75} />
+              <Camera size={16} weight="duotone" />
               <span>导出报告图</span>
             </button>
             <button type="button" className="btn btn-sm" onClick={handleExportBlindCsv}>
-              <Download size={14} strokeWidth={1.75} />
+              <DownloadSimple size={16} weight="duotone" />
               <span>导出 CSV</span>
             </button>
           </div>
@@ -426,7 +484,7 @@ export function IdentifierView({ config }: IdentifierViewProps) {
                   className="btn btn-sm"
                   onClick={() => setRevealed((r) => !r)}
                 >
-                  {revealed ? <EyeOff size={14} /> : <Eye size={14} />}
+                  {revealed ? <EyeSlash size={16} weight="duotone" /> : <Eye size={16} weight="duotone" />}
                   <span>{revealed ? "隐藏标签" : "揭晓真实标签"}</span>
                 </button>
               </div>
@@ -619,12 +677,30 @@ export function IdentifierView({ config }: IdentifierViewProps) {
           <aside className="inspector" aria-label="盲测控制参数">
             <div className="inspector-section">
               <div className="inspector-heading">
-                <span>干扰与噪声</span>
+                <span>干扰、降噪与拒识</span>
                 <HelpTip
-                  title="无标签泄露盲测"
-                  body="识别器仅接收带噪探测器像素数组，经 λ = (d/m)·sin(atan(x/L)) 独立反演波长并比对 7 类参考库。"
+                  title="无标签盲测反演与 Savitzky-Golay 降噪"
+                  body="识别器仅接收像素光强数组，经光栅几何公式独立反演波长，结合 5 点二次 Savitzky-Golay 多项式平滑与峰位 F1 + 曲线余弦相似度联合判别。"
+                  formula={
+                    <MathEq>
+                      λ̂ = <Frac num={<Var>d</Var>} den={<Var>m</Var>} /> sin(arctan(
+                      <Frac num={<Var>x</Var>} den={<Var>L</Var>} />)) ， cos(A, B) ={" "}
+                      <Frac num="A · B" den="‖A‖‖B‖" />
+                    </MathEq>
+                  }
+                  liveCalc={
+                    noiseLevel > 0
+                      ? `当前样本 SNR：原始 ${singleBlindCase.rawSnrDb.toFixed(1)} dB → ${enableDenoising ? `SG 降噪后 ${singleBlindCase.processedSnrDb.toFixed(1)} dB (+${Math.max(0, singleBlindCase.processedSnrDb - singleBlindCase.rawSnrDb).toFixed(1)} dB)` : "未开启降噪"}`
+                      : "当前无注入噪声（理想高信噪比基线）"
+                  }
+                  condition="若最高匹配度低于拒识阈值，输出「未知光源（拒识）」以拦截 Cd/Li 等库外元素。"
                 />
               </div>
+                <StudioSwitch
+                label="5点 Savitzky-Golay 降噪"
+                checked={enableDenoising}
+                onCheckedChange={setEnableDenoising}
+              />
               <SliderControl
                 label="高斯白噪声"
                 value={noiseLevel}
@@ -683,7 +759,7 @@ export function IdentifierView({ config }: IdentifierViewProps) {
                 className="btn btn-full"
                 onClick={() => setSeed((s) => s + 137)}
               >
-                <RefreshCw size={14} strokeWidth={1.75} />
+                <ArrowsClockwise size={16} weight="duotone" />
                 <span>切换随机种子（#{seed}）</span>
               </button>
             </div>

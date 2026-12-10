@@ -1,5 +1,6 @@
-import { Download, Upload } from "lucide-react";
+import { DownloadSimple, UploadSimple } from "@phosphor-icons/react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Frac, MathEq, Var } from "../../components/FormulaMath";
 import { HelpTip } from "../../components/HelpTip";
 import { REFERENCE_SOURCES } from "../../data/spectraDb";
 import {
@@ -235,8 +236,20 @@ export function PhotoCalibratorPanel({ idConfig }: PhotoCalibratorPanelProps) {
         <div className="panel-title-wrap">
           <h2 className="panel-title">实物照片两点波长标定（手机 + CD 简易光谱仪）</h2>
           <HelpTip
-            title="两点线性标定原理"
-            body="将照片上的蓝/绿游标 A、B 分别拖到两条已知参考亮线中心，建立标尺 λ(x) = λ₁ + (x − x₁)·Δλ/Δx，即可自动提取光强曲线并识别元素。"
+            title="手机 + CD 光盘实拍两点标定原理"
+            body="将照片上的蓝/绿游标 A、B 分别拖到两条已知参考亮线中心，建立像素—波长标定方程并自动送入识别引擎。"
+            formula={
+              <MathEq>
+                λ(<Var>x</Var>) = <Var sub="A">λ</Var> +{" "}
+                <Frac
+                  num={<><Var sub="B">λ</Var> − <Var sub="A">λ</Var></>}
+                  den={<><Var sub="B">x</Var> − <Var sub="A">x</Var></>}
+                />
+                (<Var>x</Var> − <Var sub="A">x</Var>)
+              </MathEq>
+            }
+            liveCalc={`A(${calAx} px → ${calAWl} nm)，B(${calBx} px → ${calBWl} nm) → 标定斜率 ${((calBWl - calAWl) / Math.max(1, calBx - calAx)).toFixed(3)} nm/px`}
+            condition="小视场角近似线性色散；广角畸变较大时可用多点二次拟合修正。"
           />
         </div>
         <div className="row-inline">
@@ -252,11 +265,11 @@ export function PhotoCalibratorPanel({ idConfig }: PhotoCalibratorPanelProps) {
             className="btn btn-primary btn-sm"
             onClick={() => fileInputRef.current?.click()}
           >
-            <Upload size={14} strokeWidth={1.75} />
+            <UploadSimple size={15} weight="duotone" />
             <span>上传实拍光谱照片</span>
           </button>
           <button type="button" className="btn btn-sm" onClick={handleExportCalibratedCsv}>
-            <Download size={14} strokeWidth={1.75} />
+            <DownloadSimple size={15} weight="duotone" />
             <span>导出标定 CSV</span>
           </button>
         </div>

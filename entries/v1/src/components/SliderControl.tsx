@@ -1,5 +1,5 @@
 import * as Slider from "@radix-ui/react-slider";
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 import { HelpTip } from "./HelpTip";
 
 interface SliderControlProps {
@@ -12,10 +12,13 @@ interface SliderControlProps {
   formatValue?: (val: number) => string;
   helpTitle?: string;
   helpBody?: string;
+  helpFormula?: ReactNode;
+  helpLiveCalc?: string;
+  helpCondition?: string;
   onChange: (nextValue: number) => void;
 }
 
-/** Modern Radix UI Slider with thin precision track and crisp shadow thumb. */
+/** Modern Radix UI Slider with thin precision track, crisp shadow thumb, and optional physics formula popover. */
 export function SliderControl({
   label,
   value,
@@ -26,6 +29,9 @@ export function SliderControl({
   formatValue,
   helpTitle,
   helpBody,
+  helpFormula,
+  helpLiveCalc,
+  helpCondition,
   onChange
 }: SliderControlProps) {
   const labelId = useId();
@@ -36,7 +42,15 @@ export function SliderControl({
       <div className="slider-header">
         <span id={labelId} className="slider-label">
           <span>{label}</span>
-          {helpTitle && helpBody ? <HelpTip title={helpTitle} body={helpBody} /> : null}
+          {helpTitle && helpBody ? (
+            <HelpTip
+              title={helpTitle}
+              body={helpBody}
+              formula={helpFormula}
+              liveCalc={helpLiveCalc}
+              condition={helpCondition}
+            />
+          ) : null}
         </span>
         <span className="slider-value">{displayValue}</span>
       </div>

@@ -1,15 +1,28 @@
-import { ArrowRight, CheckCircle2, Download, RefreshCw } from "lucide-react";
+import {
+  ArrowRight,
+  ArrowsClockwise,
+  CheckCircle,
+  CompassTool,
+  DownloadSimple,
+  FileText
+} from "@phosphor-icons/react";
 import { useMemo, useState } from "react";
+import { Frac, MathEq, Var } from "../../components/FormulaMath";
 import { HelpTip } from "../../components/HelpTip";
+import { SliderControl } from "../../components/SliderControl";
 import { ENGINEERING_PRESETS } from "../../data/spectraDb";
 import { buildDefenseChallengeSet } from "../../physics/predictChallenge";
 import {
   downloadCsv,
+  downloadMarkdownFile,
   evaluateEngineeringDesigns,
-  runAnalyticalValidationSuite
+  runAnalyticalValidationSuite,
+  solveVisibleSpectrometerGeometry
 } from "../../physics/validation";
+import { computeRgbFovWindows } from "../../physics/waveguide";
 import type { SpectrometerConfig, WaveguideConfig } from "../../physics/types";
 import { EngineeringRadarChart } from "./EngineeringRadarChart";
+import { NoiseRobustnessChart } from "./NoiseRobustnessChart";
 
 interface OptimizationViewProps {
   config: SpectrometerConfig;
@@ -28,6 +41,14 @@ export function OptimizationView({ config, wgConfig, onApplyPreset }: Optimizati
   const [drillIdx, setDrillIdx] = useState(0);
   const [selectedOption, setSelectedOption] = useState<string | null>(null);
   const [verified, setVerified] = useState(false);
+
+  // Task 1 interactive inverse solver constraints (enclosure L & CCD sensor width D_det)
+  const [boxLengthMm, setBoxLengthMm] = useState(180);
+  const [sensorWidthMm, setSensorWidthMm] = useState(72);
+  const inverseSol = useMemo(
+    () => solveVisibleSpectrometerGeometry(boxLengthMm, sensorWidthMm),
+    [boxLengthMm, sensorWidthMm]
+  );
 
   const challenges = useMemo(
     () => buildDefenseChallengeSet(config, wgConfig, drillBatchSeed),
@@ -116,23 +137,68 @@ export function OptimizationView({ config, wgConfig, onApplyPreset }: Optimizati
     );
   };
 
+  const handleExportMarkdownSummary = () => {
+    const wgFov = computeRgbFovWindows(wgConfig);
+    const lines: string[] = [
+      "# 智能光谱分析仪与 AR 衍射光波导虚拟实验室 — 实验数据汇总",
+      "",
+      `> 生成时间：${new Date().toISOString().slice(0, 19).replace("T", " ")} · 署名：Tanner`,
+      "",
+      "## 一、解析理论与仿真数值对照（8 组工况）",
+      "",
+      "| 类别 | 测试工况 | 理论值 | 仿真值 | 单位 | 相对误差 | 状态 |",
+      "| :--- | :--- | ---: | ---: | :---: | ---: | :---: |",
+      ...validationRows.map(
+        (r) =>
+          `| ${r.category} | ${r.caseDescription} | ${r.theoreticalValue.toFixed(4)} | ${r.simulatedValue.toFixed(4)} | ${r.unit} | ${r.relativeErrorPercent.toFixed(4)}% | ${r.passed ? "通过" : "超差"} |`
+      ),
+      "",
+      "## 二、任务一：380–780 nm 可见光光谱仪逆向尺寸求解",
+      "",
+      `- 给定腔体屏距约束：$L = ${boxLengthMm}\\text{ mm}$，CCD 宽度：$D_{\\text{det}} = ${sensorWidthMm}\\text{ mm}$`,
+      `- 解析求得最高可用刻线密度：$g = ${inverseSol.grooveDensityPerMm}\\text{ 条/mm}$，探测器中心：$x_c = ${inverseSol.detectorCenterMm}\\text{ mm}$`,
+      `- 实际一级覆盖波段：${inverseSol.coverageMinNm ? `${inverseSol.coverageMinNm.toFixed(0)}–${inverseSol.coverageMaxNm?.toFixed(0)} nm` : "未对准"}，550 nm 线色散：${inverseSol.linearDispersion550.toFixed(3)} mm/nm`,
+      "",
+      "## 三、任务二：多工程方案横向定量权衡",
+      "",
+      "| 方案 | g / W / wₛ / L | +1 级覆盖波段 | 理论 R | 589 nm FWHM | 钠 D 线 | 相对通量 | 近似尺寸 |",
+      "| :--- | :--- | :--- | ---: | ---: | :---: | ---: | ---: |",
+      ...comparisonRows.map(
+        (c) =>
+          `| ${c.name} | ${c.grooveDensityPerMm} / ${c.illuminatedWidthMm}mm / ${c.slitWidthMm}mm / ${c.screenDistanceMm}mm | ${c.coverageMinNm !== null && c.coverageMaxNm !== null ? `${c.coverageMinNm.toFixed(0)}–${c.coverageMaxNm.toFixed(0)} nm` : "未对准"} | ${Math.round(c.theoreticalR)} | ${c.effectiveFwhmAt589Nm.toFixed(3)} nm | ${c.resolvesSodiumD ? "可分" : "不可分"} | ${c.relativeThroughput.toFixed(2)}× | 约 ${c.footprintMm} mm |`
+      ),
+      "",
+      "## 四、拓展创新：AR 衍射光波导镜片实时状态",
+      "",
+      `- 架构：${wgConfig.multiLayerMode ? "三层 R/G/B 独立周期分色波导" : `单层统一周期（d = ${wgConfig.gratingPeriodNm} nm）`}`,
+      `- 基底折射率：$n_2 = ${wgConfig.substrateRefractiveIndex.toFixed(2)}$，临界角 $\\theta_c = ${((Math.asin(1 / wgConfig.substrateRefractiveIndex) * 180) / Math.PI).toFixed(2)}^\\circ$`,
+      `- RGB 全彩公共 FOV：${wgFov.commonFovDeg.toFixed(1)}°`,
+      ""
+    ];
+    downloadMarkdownFile("spectro_lab_experiment_summary.md", lines.join("\n"));
+  };
+
   return (
     <div className="studio-container">
       <div className="view-toolbar">
         <div className="view-heading-group">
           <h2 className="view-title">理论验证、工程权衡与答辩演练</h2>
           <p className="view-subtitle">
-            8 组解析对照验证（误差上限 ≤ 5%）、多方案同基准工程权衡及随机改参预测核验。
+            8 组解析对照验证（误差 ≤ 5%）、任务一逆向尺寸求解、多方案雷达权衡、降噪鲁棒性曲线与答辩演练。
           </p>
         </div>
         <div className="row-inline">
           <button type="button" className="btn btn-sm" onClick={handleExportValidationCsv}>
-            <Download size={14} strokeWidth={1.75} />
+            <DownloadSimple size={15} weight="duotone" />
             <span>导出验证 CSV</span>
           </button>
-          <button type="button" className="btn btn-primary btn-sm" onClick={handleExportEngineeringCsv}>
-            <Download size={14} strokeWidth={1.75} />
-            <span>导出工程方案 CSV</span>
+          <button type="button" className="btn btn-sm" onClick={handleExportEngineeringCsv}>
+            <DownloadSimple size={15} weight="duotone" />
+            <span>导出工程 CSV</span>
+          </button>
+          <button type="button" className="btn btn-primary btn-sm" onClick={handleExportMarkdownSummary}>
+            <FileText size={15} weight="duotone" />
+            <span>导出报告速报 MD</span>
           </button>
         </div>
       </div>
@@ -299,8 +365,88 @@ export function OptimizationView({ config, wgConfig, onApplyPreset }: Optimizati
             </div>
           ))}
         </div>
-      </section>
+        <div className="two-col" style={{ marginTop: 14 }}>
+          <div className="panel" style={{ padding: 14, background: "var(--bg-subtle)" }}>
+            <div className="panel-header" style={{ marginBottom: 10 }}>
+              <div className="panel-title-wrap">
+                <CompassTool size={16} weight="duotone" />
+                <h4 className="panel-title">任务一：380–780 nm 腔体与传感器逆向求解器</h4>
+                <HelpTip
+                  title="给定仪器尺寸反求最优刻线密度"
+                  body="在限定屏距 L 与 CCD 芯片宽度 D_det 条件下，由光栅方程严格反求不溢出传感器边缘的最大可用刻线密度 g_max，兼顾全可见光覆盖与最高线色散。"
+                  formula={
+                    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 4 }}>
+                      <MathEq>
+                        <Var>x</Var>(780) − <Var>x</Var>(380) ≤ 0.94 <Var sub="det">D</Var>
+                      </MathEq>
+                      <MathEq>
+                        <Var>x</Var>(λ) = <Var>L</Var> tan(arcsin(<Frac num={<>λ<Var>g</Var></>} den="10⁶" />))
+                      </MathEq>
+                    </div>
+                  }
+                  liveCalc={`L=${boxLengthMm} mm，D=${sensorWidthMm} mm → 最优 g=${inverseSol.grooveDensityPerMm} 条/mm，中心 x_c=${inverseSol.detectorCenterMm} mm，550 nm 线色散 ${inverseSol.linearDispersion550.toFixed(3)} mm/nm`}
+                  condition="预留 6% 边缘余量防止标定微漂导致端波长截断。"
+                />
+              </div>
+              <span className={`status-chip ${inverseSol.feasible ? "ok" : "warn"}`}>
+                <span className="status-dot" />
+                {inverseSol.feasible ? "全可见光覆盖可行" : "需放宽尺寸"}
+              </span>
+            </div>
+            <div className="stack-sm">
+              <SliderControl
+                label="限定腔体屏距 L"
+                value={boxLengthMm}
+                min={100}
+                max={300}
+                step={10}
+                unit="mm"
+                onChange={setBoxLengthMm}
+              />
+              <SliderControl
+                label="限定 CCD 芯片宽度 D_det"
+                value={sensorWidthMm}
+                min={28}
+                max={120}
+                step={2}
+                unit="mm"
+                onChange={setSensorWidthMm}
+              />
+              <div className="callout">
+                <strong>推荐最优解：</strong>g = <strong>{inverseSol.grooveDensityPerMm} 条/mm</strong> · 中心{" "}
+                <strong>{inverseSol.detectorCenterMm} mm</strong> · 覆盖{" "}
+                <strong>
+                  {inverseSol.coverageMinNm && inverseSol.coverageMaxNm
+                    ? `${inverseSol.coverageMinNm.toFixed(0)}–${inverseSol.coverageMaxNm.toFixed(0)} nm`
+                    : "需增大芯片"}
+                </strong>
+                （550 nm 线色散 {inverseSol.linearDispersion550.toFixed(3)} mm/nm）
+              </div>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm btn-full"
+                onClick={() =>
+                  onApplyPreset({
+                    ...config,
+                    grooveDensityPerMm: inverseSol.grooveDensityPerMm,
+                    screenDistanceMm: boxLengthMm,
+                    detectorWidthMm: sensorWidthMm,
+                    detectorCenterMm: inverseSol.detectorCenterMm,
+                    orders: [0, 1]
+                  })
+                }
+              >
+                <CheckCircle size={15} weight="duotone" />
+                <span>一键将此任务一求解结果载入主实验台</span>
+              </button>
+            </div>
+          </div>
 
+          <div className="panel" style={{ padding: 14, background: "var(--bg-subtle)" }}>
+            <NoiseRobustnessChart config={config} />
+          </div>
+        </div>
+      </section>
       {/* Oral Defense Predict -> Simulate -> Verify */}
       <section className="panel">
         <div className="panel-header">
@@ -324,7 +470,7 @@ export function OptimizationView({ config, wgConfig, onApplyPreset }: Optimizati
                 setVerified(false);
               }}
             >
-              <RefreshCw size={13} strokeWidth={1.8} />
+              <ArrowsClockwise size={15} weight="duotone" />
               <span>基于当前参数随机刷新题组</span>
             </button>
           </div>
@@ -380,7 +526,7 @@ export function OptimizationView({ config, wgConfig, onApplyPreset }: Optimizati
             onClick={() => setVerified(true)}
             style={{ opacity: selectedOption ? 1 : 0.45 }}
           >
-            <CheckCircle2 size={14} strokeWidth={1.8} />
+            <CheckCircle size={15} weight="duotone" />
             <span>运行物理仿真核验</span>
           </button>
           <button
@@ -389,7 +535,7 @@ export function OptimizationView({ config, wgConfig, onApplyPreset }: Optimizati
             onClick={() => handleSelectDrill((drillIdx + 1) % challenges.length)}
           >
             <span>下一题</span>
-            <ArrowRight size={14} strokeWidth={1.75} />
+            <ArrowRight size={15} weight="duotone" />
           </button>
         </div>
 

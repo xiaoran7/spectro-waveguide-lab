@@ -1,5 +1,14 @@
-import { Box, Camera, Crosshair, Download, Layers, Plus, Trash2 } from "lucide-react";
+import {
+  Camera,
+  Crosshair,
+  Cube,
+  DownloadSimple,
+  Plus,
+  Stack,
+  Trash
+} from "@phosphor-icons/react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Frac, MathEq, Sqrt, Var } from "../../components/FormulaMath";
 import { HelpTip } from "../../components/HelpTip";
 import { SliderControl } from "../../components/SliderControl";
 import { StudioSelect, StudioSwitch } from "../../components/StudioPrimitives";
@@ -843,11 +852,11 @@ export function SpectrometerView({
 
         <div className="row-inline">
           <button type="button" className="btn btn-sm" onClick={handleExportPng}>
-            <Camera size={14} strokeWidth={1.75} />
+            <Camera size={16} weight="duotone" />
             <span>导出报告图</span>
           </button>
           <button type="button" className="btn btn-sm" onClick={handleExportCsv}>
-            <Download size={14} strokeWidth={1.75} />
+            <DownloadSimple size={16} weight="duotone" />
             <span>导出 CSV</span>
           </button>
         </div>
@@ -860,7 +869,21 @@ export function SpectrometerView({
             {mode === "double-slit" ? (
               <>
                 <div className="metric-cell">
-                  <span className="metric-cell-label">条纹间距 Δx = λL/d</span>
+                  <span className="metric-cell-label">
+                    <span>条纹间距 Δx = λL/d</span>
+                    <HelpTip
+                      title="杨氏双缝干涉条纹间距"
+                      body="两相干子波在远场屏上相遇产生等间距明暗条纹，叠加单缝衍射包络后出现多级调制与缺级。"
+                      formula={
+                        <MathEq>
+                          Δ<Var>x</Var> = <Frac num={<>λ<Var>L</Var></>} den={<Var>d</Var>} /> ，{" "}
+                          <Var>I</Var>(θ) = <Var sub="0">I</Var> cos<sup>2</sup>β · sinc<sup>2</sup>α
+                        </MathEq>
+                      }
+                      liveCalc={`λ=${dsWavelengthNm} nm，L=${dsDistanceMm} mm，d=${dsSeparationMm.toFixed(2)} mm → Δx = ${dsFringeSpacing.toFixed(3)} mm`}
+                      condition="远场小角近似（λ ≪ d ≪ L），单色相干平行光垂直入射。"
+                    />
+                  </span>
                   <strong className="metric-cell-value">{dsFringeSpacing.toFixed(3)} mm</strong>
                   <span className="metric-cell-sub">远场小角近似</span>
                 </div>
@@ -872,7 +895,20 @@ export function SpectrometerView({
                   <span className="metric-cell-sub">含中央 0 级</span>
                 </div>
                 <div className="metric-cell">
-                  <span className="metric-cell-label">缺级比 d / a</span>
+                  <span className="metric-cell-label">
+                    <span>缺级比 d / a</span>
+                    <HelpTip
+                      title="双缝干涉缺级条件"
+                      body="当双缝干涉主极大恰好落在单缝衍射极小位置（sinθ = kλ/a）时，该级明纹强度被包络调制为零。"
+                      formula={
+                        <MathEq>
+                          <Var>m</Var> = <Var>k</Var> · <Frac num={<Var>d</Var>} den={<Var>a</Var>} /> （<Var>k</Var> = ±1, ±2…）
+                        </MathEq>
+                      }
+                      liveCalc={`d/a = ${dsSeparationMm.toFixed(2)} / ${dsSlitWidthMm.toFixed(2)} = ${(dsSeparationMm / dsSlitWidthMm).toFixed(2)}`}
+                      condition="当 d/a 为整数时，第 ±(d/a)、±2(d/a) 级干涉明纹缺级。"
+                    />
+                  </span>
                   <strong className="metric-cell-value">
                     {(dsSeparationMm / dsSlitWidthMm).toFixed(2)}
                   </strong>
@@ -882,14 +918,46 @@ export function SpectrometerView({
             ) : (
               <>
                 <div className="metric-cell">
-                  <span className="metric-cell-label">光栅常数 d</span>
+                  <span className="metric-cell-label">
+                    <span>光栅常数 d</span>
+                    <HelpTip
+                      title="多缝衍射光栅方程"
+                      body="相邻刻线间距 d = 10⁶ / g 决定各波长主极大的衍射角分布。"
+                      formula={
+                        <MathEq>
+                          <Var>d</Var> sinθ = <Var>m</Var>λ ， <Var>x</Var> = <Var>L</Var> tanθ
+                        </MathEq>
+                      }
+                      liveCalc={`g = ${config.grooveDensityPerMm} 条/mm → d = ${gratingPeriodNm(config.grooveDensityPerMm).toFixed(1)} nm`}
+                      condition="平行光垂直入射；需满足 |mλ/d| < 1 才存在实衍射级次。"
+                    />
+                  </span>
                   <strong className="metric-cell-value">
                     {gratingPeriodNm(config.grooveDensityPerMm).toFixed(1)} nm
                   </strong>
                   <span className="metric-cell-sub">{config.grooveDensityPerMm} 条/mm</span>
                 </div>
                 <div className="metric-cell">
-                  <span className="metric-cell-label">理论分辨本领 R</span>
+                  <span className="metric-cell-label">
+                    <span>理论分辨本领 R</span>
+                    <HelpTip
+                      title="光栅分辨本领与综合仪器展宽"
+                      body="理论分辨本领仅取决于衍射级次与有效刻线数；真实光谱线宽由衍射、狭缝与像素三项展宽按高斯卷积合成。"
+                      formula={
+                        <MathEq>
+                          <Var>R</Var> = |<Var>m</Var>|<Var>N</Var> ， Δλ<sub>eff</sub> ={" "}
+                          <Sqrt>
+                            Δλ<sub>diff</sub>
+                            <sup>2</sup> + Δλ<sub>slit</sub>
+                            <sup>2</sup> + Δλ<sub>px</sub>
+                            <sup>2</sup>
+                          </Sqrt>
+                        </MathEq>
+                      }
+                      liveCalc={`N = ${Math.round(config.grooveDensityPerMm * config.illuminatedWidthMm)} 条 → R = ${Math.round(simResult.broadeningAt550Nm.theoreticalResolvingPower)}；有效 FWHM = ${simResult.broadeningAt550Nm.totalFwhmNm.toFixed(3)} nm`}
+                      condition="拉远屏距 L 不会提高光栅固有 R，仅放大线色散以缓解狭缝与像素限制。"
+                    />
+                  </span>
                   <strong className="metric-cell-value">
                     {Math.round(simResult.broadeningAt550Nm.theoreticalResolvingPower)}
                   </strong>
@@ -898,7 +966,25 @@ export function SpectrometerView({
                   </span>
                 </div>
                 <div className="metric-cell">
-                  <span className="metric-cell-label">+1 级采集波段</span>
+                  <span className="metric-cell-label">
+                    <span>+1 级采集波段</span>
+                    <HelpTip
+                      title="探测器有限窗口波长覆盖"
+                      body="由 CCD 传感器边界坐标 xₘᵢₙ、xₘₐₓ 经光栅方程反演得到有效采集波段，超出窗口的谱线自动截断。"
+                      formula={
+                        <MathEq>
+                          λ(<Var>x</Var>) = <Frac num={<Var>d</Var>} den={<Var>m</Var>} /> sin(arctan(
+                          <Frac num={<Var>x</Var>} den={<Var>L</Var>} />))
+                        </MathEq>
+                      }
+                      liveCalc={
+                        simResult.wavelengthCoverageNm
+                          ? `探测窗 [${(config.detectorCenterMm - config.detectorWidthMm / 2).toFixed(1)}, ${(config.detectorCenterMm + config.detectorWidthMm / 2).toFixed(1)}] mm → ${simResult.wavelengthCoverageNm[0].toFixed(0)}–${simResult.wavelengthCoverageNm[1].toFixed(0)} nm`
+                          : "当前窗口未覆盖 +1 级光谱"
+                      }
+                      condition="可见光全覆盖目标需涵盖 380–780 nm。"
+                    />
+                  </span>
                   <strong className="metric-cell-value">
                     {simResult.wavelengthCoverageNm
                       ? `${simResult.wavelengthCoverageNm[0].toFixed(0)}–${simResult.wavelengthCoverageNm[1].toFixed(0)} nm`
@@ -910,7 +996,22 @@ export function SpectrometerView({
                 </div>
                 <div className="metric-cell">
                   <span className="metric-cell-label">
-                    {Math.round(simResult.broadeningAt550Nm.wavelengthNm)} nm 线色散
+                    <span>{Math.round(simResult.broadeningAt550Nm.wavelengthNm)} nm 线色散</span>
+                    <HelpTip
+                      title="观察屏空间线色散率"
+                      body="单位波长差在观察屏上展开的物理距离，与屏距 L 成正比、随衍射角增大按 1/cos³θ 非线性放大。"
+                      formula={
+                        <MathEq>
+                          <Frac num="dx" den="dλ" /> ={" "}
+                          <Frac
+                            num={<><Var>m</Var><Var>L</Var></>}
+                            den={<><Var>d</Var> cos<sup>3</sup>θ</>}
+                          />
+                        </MathEq>
+                      }
+                      liveCalc={`当前线色散 ${simResult.broadeningAt550Nm.linearDispersionMmPerNm.toFixed(3)} mm/nm，像素间距 ${(config.detectorWidthMm / (config.detectorPixels - 1)).toFixed(3)} mm`}
+                      condition="由 x = L tanθ 对 λ 严格求导得出，未做小角线性化简化。"
+                    />
                   </span>
                   <strong className="metric-cell-value">
                     {simResult.broadeningAt550Nm.linearDispersionMmPerNm.toFixed(3)} mm/nm
@@ -943,7 +1044,7 @@ export function SpectrometerView({
                   style={{ height: 28, padding: "0 10px", fontSize: 12.5, display: "inline-flex", alignItems: "center", gap: 5 }}
                   onClick={() => setViewDim("3d")}
                 >
-                  <Box size={13} strokeWidth={1.8} />
+                  <Cube size={15} weight="duotone" />
                   <span>3D 实验室</span>
                 </button>
                 <button
@@ -954,7 +1055,7 @@ export function SpectrometerView({
                   style={{ height: 28, padding: "0 10px", fontSize: 12.5, display: "inline-flex", alignItems: "center", gap: 5 }}
                   onClick={() => setViewDim("2d")}
                 >
-                  <Layers size={13} strokeWidth={1.8} />
+                  <Stack size={15} weight="duotone" />
                   <span>2D 拖拽</span>
                 </button>
               </div>
@@ -965,6 +1066,11 @@ export function SpectrometerView({
                   mode={mode}
                   config={config}
                   activeSource={activeSource}
+                  sourceId={sourceId}
+                  availableSources={ALL_SOURCES.slice(0, 7).map((s) => ({
+                    id: s.id,
+                    shortName: s.shortName
+                  }))}
                   absorptionMedium={absorptionMedium}
                   simResult={simResult}
                   absorptionSamples={absorptionSamples}
@@ -974,6 +1080,11 @@ export function SpectrometerView({
                   dsSeparationMm={dsSeparationMm}
                   dsDistanceMm={dsDistanceMm}
                   motionEnabled={motionEnabled}
+                  onConfigChange={onConfigChange}
+                  onSourceChange={(id) => {
+                    setUseCustomMix(false);
+                    setSourceId(id);
+                  }}
                 />
               ) : (
                 <OpticalBenchCanvas
@@ -1105,7 +1216,7 @@ export function SpectrometerView({
                                 setCustomLines((prev) => prev.filter((_, i) => i !== idx))
                               }
                             >
-                              <Trash2 size={13} />
+                              <Trash size={14} weight="duotone" />
                             </button>
                           ) : null}
                         </div>
@@ -1148,7 +1259,7 @@ export function SpectrometerView({
                           ])
                         }
                       >
-                        <Plus size={14} />
+                        <Plus size={14} weight="bold" />
                         <span>添加一条特征谱线</span>
                       </button>
                     ) : null}
@@ -1268,7 +1379,7 @@ export function SpectrometerView({
                   onChange={(v) => onConfigChange({ ...config, detectorPixels: v })}
                 />
                 <button type="button" className="btn btn-primary btn-full" onClick={handleAutoCenter}>
-                  <Crosshair size={14} strokeWidth={1.8} />
+                  <Crosshair size={16} weight="duotone" />
                   <span>自动对准 380–780 nm</span>
                 </button>
               </div>

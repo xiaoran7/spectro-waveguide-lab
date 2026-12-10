@@ -1,6 +1,6 @@
+import { CaretDown, Check } from "@phosphor-icons/react";
 import * as Select from "@radix-ui/react-select";
 import * as Switch from "@radix-ui/react-switch";
-import { Check, ChevronDown } from "lucide-react";
 import { useId } from "react";
 
 interface StudioSelectOption {
@@ -40,7 +40,7 @@ export function StudioSelect({
         >
           <Select.Value />
           <Select.Icon asChild>
-            <ChevronDown size={15} strokeWidth={1.75} style={{ opacity: 0.65, flexShrink: 0 }} />
+            <CaretDown size={15} weight="duotone" style={{ opacity: 0.72, flexShrink: 0 }} />
           </Select.Icon>
         </Select.Trigger>
         <Select.Portal>
@@ -49,7 +49,7 @@ export function StudioSelect({
               {options.map((opt) => (
                 <Select.Item key={opt.value} value={opt.value} className="rx-select-item">
                   <Select.ItemIndicator className="rx-select-indicator">
-                    <Check size={14} strokeWidth={2} />
+                    <Check size={14} weight="bold" />
                   </Select.ItemIndicator>
                   <Select.ItemText>{opt.label}</Select.ItemText>
                 </Select.Item>
