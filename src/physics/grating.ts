@@ -7,25 +7,9 @@
  * - illuminatedWidthMm: millimeters (mm)
  */
 
-export interface GratingLinePosition {
-  wavelengthNm: number;
-  order: number;
-  sinTheta: number;
-  valid: boolean;
-  thetaRad: number | null;
-  thetaDeg: number | null;
-  screenPositionMm: number | null;
-}
+import type { GratingLinePosition, WaveguideCouplingResult } from "./types";
 
-export interface WaveguideCouplingResult {
-  wavelengthNm: number;
-  order: number;
-  sinThetaOut: number;
-  diffracted: boolean;
-  thetaDeg: number | null;
-  criticalAngleDeg: number;
-  trappedByTir: boolean;
-}
+export type { GratingLinePosition, WaveguideCouplingResult };
 
 /** Grating period d in nanometers from groove density (lines/mm). */
 export function gratingPeriodNm(grooveDensityPerMm: number): number {
