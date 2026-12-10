@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.2.0] - 2026-12-10
+
+### Changed
+- Reorganized repository into a 4-way parallel prototype ("horse-race") layout:
+  - Added independent prototype folders `entries/v1/` through `entries/v4/` (tech-stack agnostic).
+  - Moved the preconfigured Vite + React + TypeScript + Vitest scaffold into `starter/` as an optional template.
+  - Added `final/` for the selected/merged submission build.
+  - Updated `docs/TEAM_PLAN.md`, `README.md`, `AGENTS.md`, and `.gitignore` (with Python ignore rules).
+
 ## [0.1.1] - 2026-12-10
 
 ### Added
