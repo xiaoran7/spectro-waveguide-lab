@@ -3,6 +3,7 @@ dist/
 dist-singlefile/
 coverage/
 .vite/
+*.tsbuildinfo
 .env
 .env.local
 .DS_Store
