@@ -1,0 +1,313 @@
+{
+  "fps": 30,
+  "width": 1920,
+  "height": 1080,
+  "chapters": [
+    {
+      "name": "ch1_bench",
+      "file": "video/live_ch1_bench.mp4",
+      "frames": 620,
+      "durationSec": 20.667,
+      "events": [
+        {
+          "frame": 70,
+          "type": "drag_start",
+          "note": "g: 600 -> 960 条/mm",
+          "from": 600,
+          "to": 960
+        },
+        {
+          "frame": 138,
+          "type": "drag_end",
+          "note": "g: 600 -> 960 条/mm"
+        },
+        {
+          "frame": 184,
+          "type": "drag_start",
+          "note": "L: 200 -> 260 mm",
+          "from": 200,
+          "to": 260
+        },
+        {
+          "frame": 238,
+          "type": "drag_end",
+          "note": "L: 200 -> 260 mm"
+        },
+        {
+          "frame": 280,
+          "type": "click",
+          "note": "3D camera top view",
+          "x": 360,
+          "y": 344
+        },
+        {
+          "frame": 344,
+          "type": "click",
+          "note": "3D camera orbit view",
+          "x": 291,
+          "y": 344
+        },
+        {
+          "frame": 394,
+          "type": "click",
+          "note": "open formula popover",
+          "x": 613,
+          "y": 160
+        },
+        {
+          "frame": 452,
+          "type": "click",
+          "note": "close formula popover",
+          "x": 613,
+          "y": 160
+        },
+        {
+          "frame": 484,
+          "type": "click",
+          "note": "switch Fraunhofer absorption",
+          "x": 358,
+          "y": 98
+        }
+      ]
+    },
+    {
+      "name": "ch2_resolution",
+      "file": "video/live_ch2_resolution.mp4",
+      "frames": 428,
+      "durationSec": 14.267,
+      "events": [
+        {
+          "frame": 72,
+          "type": "drag_start",
+          "note": "g: 600 -> 900 条/mm",
+          "from": 600,
+          "to": 900
+        },
+        {
+          "frame": 138,
+          "type": "drag_end",
+          "note": "g: 600 -> 900 条/mm"
+        },
+        {
+          "frame": 186,
+          "type": "click",
+          "note": "apply sodium-D high-res preset",
+          "x": 1374,
+          "y": 98
+        },
+        {
+          "frame": 262,
+          "type": "drag_start",
+          "note": "2D phase map live drag"
+        },
+        {
+          "frame": 376,
+          "type": "drag_end",
+          "note": "2D phase map resolved"
+        }
+      ]
+    },
+    {
+      "name": "ch3_identifier",
+      "file": "video/live_ch3_identifier.mp4",
+      "frames": 506,
+      "durationSec": 16.867,
+      "meta": {
+        "accOff": "60.0%",
+        "accOn": "100.0%",
+        "noisePct": 9.5
+      },
+      "events": [
+        {
+          "frame": 62,
+          "type": "drag_start",
+          "note": "noise: 2% -> 9.5%"
+        },
+        {
+          "frame": 120,
+          "type": "drag_end",
+          "note": "noise: 2% -> 9.5%"
+        },
+        {
+          "frame": 162,
+          "type": "click",
+          "note": "SG denoising OFF",
+          "x": 1628,
+          "y": 200
+        },
+        {
+          "frame": 240,
+          "type": "click",
+          "note": "SG denoising ON",
+          "x": 1628,
+          "y": 200
+        },
+        {
+          "frame": 324,
+          "type": "click",
+          "note": "reveal blind truth",
+          "x": 1237,
+          "y": 283
+        },
+        {
+          "frame": 400,
+          "type": "click",
+          "note": "draw next blind sample",
+          "x": 1380,
+          "y": 98
+        },
+        {
+          "frame": 456,
+          "type": "click",
+          "note": "reveal 2nd blind truth",
+          "x": 1237,
+          "y": 283
+        }
+      ]
+    },
+    {
+      "name": "ch4_validation",
+      "file": "video/live_ch4_validation.mp4",
+      "frames": 468,
+      "durationSec": 15.6,
+      "events": [
+        {
+          "frame": 96,
+          "type": "scroll",
+          "note": "scroll to radar chart"
+        },
+        {
+          "frame": 170,
+          "type": "click",
+          "note": "radar 方案 A：便携全可见光型FWHM",
+          "x": 1299,
+          "y": 187
+        },
+        {
+          "frame": 216,
+          "type": "click",
+          "note": "radar 方案 B：教学均衡通用型FWHM",
+          "x": 1299,
+          "y": 238
+        },
+        {
+          "frame": 262,
+          "type": "click",
+          "note": "radar 方案 C：钠双线高分辨型FWHM",
+          "x": 1299,
+          "y": 288
+        },
+        {
+          "frame": 294,
+          "type": "scroll",
+          "note": "scroll to inverse solver & noise robustness"
+        },
+        {
+          "frame": 368,
+          "type": "drag_start",
+          "note": "inverse L: 180 -> 260 mm",
+          "from": 180,
+          "to": 260
+        },
+        {
+          "frame": 426,
+          "type": "drag_end",
+          "note": "inverse L: 180 -> 260 mm"
+        }
+      ]
+    },
+    {
+      "name": "ch5_waveguide",
+      "file": "video/live_ch5_waveguide.mp4",
+      "frames": 726,
+      "durationSec": 24.2,
+      "events": [
+        {
+          "frame": 80,
+          "type": "click",
+          "note": "enable 3-layer RGB waveguide",
+          "x": 1574,
+          "y": 216
+        },
+        {
+          "frame": 120,
+          "type": "click",
+          "note": "high-index n2=1.80",
+          "x": 1574,
+          "y": 263
+        },
+        {
+          "frame": 160,
+          "type": "click",
+          "note": "narrowband RGB laser",
+          "x": 1599,
+          "y": 751
+        },
+        {
+          "frame": 208,
+          "type": "click",
+          "note": "explode 3 waveguide layers",
+          "x": 1013,
+          "y": 358
+        },
+        {
+          "frame": 280,
+          "type": "click",
+          "note": "3D top-down TIR view",
+          "x": 396,
+          "y": 359
+        },
+        {
+          "frame": 354,
+          "type": "click",
+          "note": "3D AR glasses overview",
+          "x": 303,
+          "y": 359
+        },
+        {
+          "frame": 396,
+          "type": "scroll",
+          "note": "scroll to show 3D AR + Eye-Box HUD"
+        },
+        {
+          "frame": 470,
+          "type": "drag_start",
+          "note": "theta_i: 0 -> +16 deg",
+          "from": 0,
+          "to": 16
+        },
+        {
+          "frame": 516,
+          "type": "drag_end",
+          "note": "theta_i: 0 -> +16 deg"
+        },
+        {
+          "frame": 550,
+          "type": "drag_start",
+          "note": "theta_i: +16 -> -12 deg",
+          "from": 16,
+          "to": -12
+        },
+        {
+          "frame": 600,
+          "type": "drag_end",
+          "note": "theta_i: +16 -> -12 deg"
+        },
+        {
+          "frame": 634,
+          "type": "drag_start",
+          "note": "theta_i: -12 -> 0 deg",
+          "from": -12,
+          "to": 0
+        },
+        {
+          "frame": 672,
+          "type": "drag_end",
+          "note": "theta_i: -12 -> 0 deg"
+        }
+      ]
+    }
+  ],
+  "totalLiveFrames": 2748,
+  "totalLiveSec": 91.6
+}

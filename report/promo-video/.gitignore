@@ -1,0 +1,9 @@
+# Dependencies & rendered outputs
+node_modules/
+out/
+
+# Auto-captured screenshots, raw browser recordings & local audio assets
+# (Regenerated locally via scripts/capture-spectrolab.mjs, scripts/record-live-demo.mjs, scripts/make-ambient-bed.py)
+public/textures/live/
+public/video/
+public/audio/

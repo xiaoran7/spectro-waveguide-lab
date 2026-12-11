@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.9.0] - 2026-12-11
+
+### Added
+- **Remotion Demo & Promo Video Production Suite (`report/promo-video/`)**:
+  - Added deterministic 30fps live browser interaction recorder (`scripts/record-live-demo.mjs`), 2x/4x UI asset capture pipeline (`scripts/capture-spectrolab.mjs`), and procedural serene ambient audio generator (`scripts/make-ambient-bed.py`) with cross-platform environment-variable Chrome resolution.
+  - Added **`CutD-LiveDemo`** (`src/cutD/CutDMain.tsx`): 96-second restrained live-interaction walkthrough covering all 5 SpectroLab tabs (3D optical bench slider & absorption curtain, sodium D doublet & 2D Rayleigh phase-map live drag, 9.5% noise Savitzky-Golay `60% → 100%` blind-test toggle, 8-row `< 0.5%` validation + 4-axis radar + inverse solver, and single-layer BK7 LED → 3-layer RGB exploded AR waveguide & Eye-Box HUD live $\theta_i$ control).
+  - Added 3 stylized promo compositions (**`CutA-DarkroomKeynote`**, **`CutB-StudioPrecision`**, **`CutC-BeatSyncShowcase`**) with dual BGM / SFX-only (`props-nobgm.json`) rendering support and clean `.gitignore` rules keeping large media binaries out of Git.
+
 ## [0.8.0] - 2026-12-10
 
 ### Added

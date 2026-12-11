@@ -1,0 +1,286 @@
+{
+  "pageW": 1920,
+  "dark": {
+    "tab1": {
+      "pageH": 1360,
+      "viewportBench": {
+        "x": 225,
+        "y": 251,
+        "w": 1088,
+        "h": 561
+      },
+      "benchFull": {
+        "x": 233,
+        "y": 251,
+        "w": 1088,
+        "h": 561
+      },
+      "nav": {
+        "file": "dark-nav.png",
+        "x": 0,
+        "y": 0,
+        "w": 1905,
+        "h": 58
+      },
+      "bench4x": {
+        "file": "dark-tab1-bench-4x.png",
+        "x": 225,
+        "y": 251,
+        "w": 1088,
+        "h": 561
+      },
+      "spectrum": {
+        "file": "dark-tab1-spectrum.png",
+        "x": 233,
+        "y": 828,
+        "w": 1088,
+        "h": 488
+      }
+    },
+    "tab2": {
+      "pageH": 1283,
+      "doubletPanel": {
+        "x": 233,
+        "y": 254,
+        "w": 1088,
+        "h": 453
+      },
+      "phasePanel": {
+        "file": "dark-tab2-phase.png",
+        "x": 233,
+        "y": 723,
+        "w": 1088,
+        "h": 364
+      }
+    },
+    "tab3": {
+      "pageH": 1790,
+      "singlePanel": {
+        "file": "dark-tab3-single.png",
+        "x": 233,
+        "y": 250,
+        "w": 1088,
+        "h": 788
+      },
+      "matrixPanel": {
+        "file": "dark-tab3-matrix.png",
+        "x": 233,
+        "y": 1055,
+        "w": 1088,
+        "h": 691
+      }
+    },
+    "tab4": {
+      "pageH": 2739,
+      "radarCenter": {
+        "cx": 592,
+        "cy": 394,
+        "w": 689,
+        "h": 427
+      },
+      "radarPanel": {
+        "file": "dark-tab4-radar-panel.png",
+        "x": 233,
+        "y": 729,
+        "w": 1440,
+        "h": 1573
+      },
+      "robustPanel": null,
+      "validationCard": {
+        "x": 233,
+        "y": 151,
+        "w": 1440,
+        "h": 560
+      }
+    },
+    "tab5": {
+      "pageH": 1539,
+      "ar3d4x": {
+        "file": "dark-tab5-3d-4x.png",
+        "x": 225,
+        "y": 266,
+        "w": 1088,
+        "h": 561
+      },
+      "hud4x": {
+        "file": "dark-tab5-hud-4x.png",
+        "x": 233,
+        "y": 843,
+        "w": 1088,
+        "h": 391
+      },
+      "metrics": {
+        "file": "dark-tab5-metrics.png",
+        "x": 225,
+        "y": 151,
+        "w": 1088,
+        "h": 99
+      },
+      "inspector": {
+        "file": "dark-tab5-inspector.png",
+        "x": 1333,
+        "y": 151,
+        "w": 332,
+        "h": 732
+      },
+      "fullBoxes": {
+        "header": {
+          "x": 0,
+          "y": 0,
+          "w": 1905,
+          "h": 58
+        },
+        "metrics": {
+          "x": 233,
+          "y": 151,
+          "w": 1088,
+          "h": 99
+        },
+        "ar3dPanel": {
+          "x": 233,
+          "y": 266,
+          "w": 1088,
+          "h": 561
+        },
+        "hudPanel": {
+          "x": 233,
+          "y": 843,
+          "w": 1088,
+          "h": 391
+        },
+        "inspector": {
+          "x": 1341,
+          "y": 154,
+          "w": 332,
+          "h": 732
+        }
+      }
+    }
+  },
+  "light": {
+    "tab1": {
+      "pageH": 1360,
+      "bench4x": {
+        "file": "light-tab1-bench-4x.png",
+        "x": 225,
+        "y": 251,
+        "w": 1088,
+        "h": 561
+      },
+      "formula": {
+        "file": "light-tab1-formula.png",
+        "x": 603,
+        "y": 178,
+        "w": 378,
+        "h": 268
+      }
+    },
+    "tab2": {
+      "phasePanel": {
+        "file": "light-tab2-phase.png",
+        "x": 233,
+        "y": 723,
+        "w": 1088,
+        "h": 364
+      }
+    },
+    "tab4": {
+      "pageH": 2739,
+      "validationRows": [
+        {
+          "x": 255,
+          "y": 293,
+          "w": 1396,
+          "h": 50
+        },
+        {
+          "x": 255,
+          "y": 343,
+          "w": 1396,
+          "h": 50
+        },
+        {
+          "x": 255,
+          "y": 392,
+          "w": 1396,
+          "h": 50
+        },
+        {
+          "x": 255,
+          "y": 442,
+          "w": 1396,
+          "h": 50
+        },
+        {
+          "x": 255,
+          "y": 492,
+          "w": 1396,
+          "h": 50
+        },
+        {
+          "x": 255,
+          "y": 542,
+          "w": 1396,
+          "h": 50
+        },
+        {
+          "x": 255,
+          "y": 592,
+          "w": 1396,
+          "h": 50
+        },
+        {
+          "x": 255,
+          "y": 642,
+          "w": 1396,
+          "h": 49
+        }
+      ],
+      "radarCard": {
+        "file": "light-tab4-radar-card.png",
+        "x": 233,
+        "y": 729,
+        "w": 1440,
+        "h": 1573
+      },
+      "robustCard": null
+    },
+    "tab5": {
+      "pageH": 1539,
+      "ar3dBox": {
+        "x": 233,
+        "y": 266,
+        "w": 1088,
+        "h": 561
+      },
+      "hudBox": {
+        "x": 233,
+        "y": 843,
+        "w": 1088,
+        "h": 391
+      },
+      "hud4x": {
+        "file": "light-tab5-hud-4x.png",
+        "x": 233,
+        "y": 843,
+        "w": 1088,
+        "h": 391
+      }
+    },
+    "tab1Emission": {
+      "pageH": 1360,
+      "benchPanel": {
+        "x": 233,
+        "y": 251,
+        "w": 1088,
+        "h": 561
+      },
+      "spectrumPanel": {
+        "x": 233,
+        "y": 828,
+        "w": 1088,
+        "h": 488
+      }
+    }
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "name": "spectrolab-promo-video",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "remotion studio src/index.ts",
+    "capture": "node scripts/capture-spectrolab.mjs",
+    "record:demo": "node scripts/record-live-demo.mjs",
+    "render:a": "remotion render src/index.ts CutA-DarkroomKeynote out/SpectroLab_CutA_DarkroomKeynote.mp4",
+    "render:a:nobgm": "remotion render src/index.ts CutA-DarkroomKeynote out/SpectroLab_CutA_DarkroomKeynote_nobgm.mp4 --props=props-nobgm.json",
+    "render:b": "remotion render src/index.ts CutB-StudioPrecision out/SpectroLab_CutB_StudioPrecision.mp4",
+    "render:b:nobgm": "remotion render src/index.ts CutB-StudioPrecision out/SpectroLab_CutB_StudioPrecision_nobgm.mp4 --props=props-nobgm.json",
+    "render:c": "remotion render src/index.ts CutC-BeatSyncShowcase out/SpectroLab_CutC_BeatSyncShowcase.mp4",
+    "render:c:nobgm": "remotion render src/index.ts CutC-BeatSyncShowcase out/SpectroLab_CutC_BeatSyncShowcase_nobgm.mp4 --props=props-nobgm.json",
+    "render:d": "remotion render src/index.ts CutD-LiveDemo out/SpectroLab_LiveDemo_Walkthrough.mp4",
+    "render:d:nobgm": "remotion render src/index.ts CutD-LiveDemo out/SpectroLab_LiveDemo_Walkthrough_nobgm.mp4 --props=props-nobgm.json"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.484",
+    "@remotion/motion-blur": "4.0.484",
+    "react": "19.2.7",
+    "react-dom": "19.2.7",
+    "remotion": "4.0.484"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.17",
+    "puppeteer-core": "^24.0.0",
+    "typescript": "^5.8.2"
+  }
+}
