@@ -1,0 +1,181 @@
+{
+  "version": "stage2-2026.12",
+  "created_at": "2026-12-14T11:57:28.907501+00:00",
+  "scope": "实际开发检查；非实物性能证明",
+  "checks": {
+    "gaussian": {
+      "validation_all_screen_distances": "13/13 at 10,20,30cm",
+      "design_candidates": 3,
+      "recognition_accuracy": [
+        [
+          0.0,
+          1.0
+        ],
+        [
+          0.01,
+          1.0
+        ],
+        [
+          0.05,
+          1.0
+        ]
+      ],
+      "pair_analysis": {
+        "status": "达到本项目曲线分辨标准",
+        "resolved": true,
+        "peaks": [
+          {
+            "pixel": 978,
+            "x_mm": 75.55496800400161,
+            "wavelength_nm": 588.9969395859237,
+            "height": 1.0,
+            "fwhm_mm": 0.024667636360618417
+          },
+          {
+            "pixel": 1069,
+            "x_mm": 75.64383519150161,
+            "wavelength_nm": 589.6030590719088,
+            "height": 0.9995047722981963,
+            "fwhm_mm": 0.024680009618791132
+          }
+        ],
+        "valley_ratio": 0.0002994115743288618,
+        "valley_depth": 0.9997005884256711,
+        "gap_pixels": 90.08124842315738,
+        "criterion": "两目标中心附近各有主峰，中心间距至少2像素，峰间谷值≤较弱峰高的80%；经验教学标准，不是瑞利判据。"
+      }
+    },
+    "finite": {
+      "validation_all_screen_distances": "13/13 at 10,20,30cm",
+      "design_candidates": 3,
+      "recognition_accuracy": [
+        [
+          0.0,
+          1.0
+        ],
+        [
+          0.01,
+          1.0
+        ],
+        [
+          0.05,
+          1.0
+        ]
+      ],
+      "pair_analysis": {
+        "status": "达到本项目曲线分辨标准",
+        "resolved": true,
+        "peaks": [
+          {
+            "pixel": 978,
+            "x_mm": 75.55496800400161,
+            "wavelength_nm": 588.9969395859237,
+            "height": 1.0,
+            "fwhm_mm": 0.02514557498362535
+          },
+          {
+            "pixel": 1069,
+            "x_mm": 75.64383519150161,
+            "wavelength_nm": 589.6030590719088,
+            "height": 0.9994866833026791,
+            "fwhm_mm": 0.025156920687592788
+          }
+        ],
+        "valley_ratio": 0.019580705180881886,
+        "valley_depth": 0.9804192948191182,
+        "gap_pixels": 90.08124842315738,
+        "criterion": "两目标中心附近各有主峰，中心间距至少2像素，峰间谷值≤较弱峰高的80%；经验教学标准，不是瑞利判据。"
+      }
+    },
+    "convergence": {
+      "version": "stage2-2026.12",
+      "created_at": "2026-12-14T11:57:28.907268+00:00",
+      "parameters": {
+        "density": 600.0,
+        "slit": 0.05,
+        "illumination": 10.0,
+        "distance": 20.0,
+        "order": 1,
+        "pixels": 1024,
+        "detector": 2,
+        "center": 69.91666649389916,
+        "focal": 100.0,
+        "wavelength": 550.0,
+        "temperature": 5500.0,
+        "separation": 0.3,
+        "noise": 0,
+        "source": "mono",
+        "pair": [
+          589.0,
+          589.6
+        ],
+        "custom": [
+          [
+            450.0,
+            1.0
+          ],
+          [
+            550.0,
+            0.8
+          ],
+          [
+            650.0,
+            0.6
+          ]
+        ],
+        "model": "finite"
+      },
+      "rows": [
+        {
+          "half": 10,
+          "grid_step": 0.01,
+          "received_weight": 1.0000000000000002,
+          "untruncated_kernel_area": 0.9898729991417251,
+          "fwhm_mm": 0.11902197633730793,
+          "relative_l1_to_reference": 0.015023089654185593
+        },
+        {
+          "half": 20,
+          "grid_step": 0.01,
+          "received_weight": 1.0000000000000002,
+          "untruncated_kernel_area": 0.9949345819551634,
+          "fwhm_mm": 0.11902197633730793,
+          "relative_l1_to_reference": 0.005069466947106473
+        },
+        {
+          "half": 20,
+          "grid_step": 0.005,
+          "received_weight": 1.0000000000000002,
+          "untruncated_kernel_area": 0.9949345819551217,
+          "fwhm_mm": 0.11902196165698342,
+          "relative_l1_to_reference": 0.005069467740936167
+        },
+        {
+          "half": 20,
+          "grid_step": 0.0025,
+          "received_weight": 1.0000000000000002,
+          "untruncated_kernel_area": 0.9949345819551216,
+          "fwhm_mm": 0.11902195795883586,
+          "relative_l1_to_reference": 0.005069467937248478
+        },
+        {
+          "half": 40,
+          "grid_step": 0.0025,
+          "received_weight": 1.0000000000000002,
+          "untruncated_kernel_area": 0.9974670505966914,
+          "fwhm_mm": 0.11902195795883586,
+          "relative_l1_to_reference": 0.0
+        }
+      ],
+      "symmetry_max_abs": 1.594722617848099e-13,
+      "angular_quadrature_relative_change": 0.00024847136160194825,
+      "local_model_vs_angular_reference_l1": 0.00018322478885694042,
+      "note": "末行是更细数值参考而非精确真值；原始权重保留。接收量≤1仅在单位线强、归一化截断核模型内解释；角度参考81/321点也有离散误差。没有将单个算例推广为全参数域通过。"
+    },
+    "calibration": {
+      "holdout_rmse_nm": 0.05539499110704434,
+      "monotonic": true,
+      "stale_parameters_rejected": true
+    }
+  }
+}

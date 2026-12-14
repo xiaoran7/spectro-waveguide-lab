@@ -1,0 +1,43 @@
+{
+  "version": "stage1-2026.12",
+  "created_at": "2026-12-13T14:20:34.511307+00:00",
+  "scope": "开发检查；非真实仪器验证或完整验收",
+  "results": {
+    "gaussian": {
+      "validation_passed": 13,
+      "validation_total": 13,
+      "search_examined": 243,
+      "search_feasible": 189,
+      "calibration_holdout_rmse_nm": 0.05539499110704434,
+      "uncalibrated_rmse_nm": 1.387172658610779,
+      "scan_rows": 3
+    },
+    "finite": {
+      "validation_passed": 13,
+      "validation_total": 13,
+      "search_examined": 243,
+      "search_feasible": 189,
+      "calibration_holdout_rmse_nm": 0.05539499110704434,
+      "uncalibrated_rmse_nm": 1.387172658610779,
+      "scan_rows": 3
+    }
+  },
+  "http_check": {
+    "pages": [
+      "/",
+      "/stage1.js",
+      "/api/config"
+    ],
+    "post_200": [
+      "simulate",
+      "double-slit",
+      "compare",
+      "validation",
+      "optimize",
+      "scan",
+      "calibration"
+    ],
+    "zero_order_calibration_status": 400
+  },
+  "browser_check": "内置浏览器连接127.0.0.1超时，未完成页面可视化验收"
+}

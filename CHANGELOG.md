@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+- Add an independent standard-library Python + HTML/Canvas spectrometer under `entries/v3/`.
+- Include isolated theory checks, finite-aperture local response, pixel integration, curve-based doublet analysis, convergence studies, constrained design, CSV calibration and reproducible synthetic recognition studies.
+- Add unified experiment history and CSV/JSON/PNG/ZIP exports, runnable checks and explicit model/validation limits.
+- Keep AR waveguide extension out of this entry's current scope; do not replace other entries or the final selection.
+
 ### Changed
 - Automatically merge ready PRs into `main` from writers using a project branch or their own fork. PRs from read-only contributors still need a maintainer to merge them.
 

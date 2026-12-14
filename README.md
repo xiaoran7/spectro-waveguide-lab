@@ -47,6 +47,20 @@ npm test
 npm run build:singlefile
 ```
 
+## Python 独立赛马版 (`entries/v3/`)
+
+Python 3.10+，仅标准库，无需安装第三方依赖：
+
+```bash
+python entries/v3/server.py
+# 浏览器访问 http://127.0.0.1:8765
+
+python entries/v3/checks/check_stage2.py
+python entries/v3/checks/check_stage2_http.py
+```
+
+Windows也可双击 `entries/v3/start.bat`。本版聚焦光谱仪实验，AR波导拓展未实现。详见[Entry v3](entries/v3/README.md)与[模型及验证边界](entries/v3/STAGE2.md)。
+
 ## 参考资料与数据源
 
 - OpenStax *University Physics, Volume 3*, Chapter 4: Diffraction Gratings

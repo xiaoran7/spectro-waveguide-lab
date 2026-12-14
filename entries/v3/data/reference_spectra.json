@@ -1,0 +1,7 @@
+{
+  "hydrogen": {"name":"氢 H","lines":[[410.17,0.18],[434.05,0.3],[486.13,0.55],[656.28,1]],"source":"https://physics.nist.gov/PhysRefData/Handbook/Tables/hydrogentable2.htm"},
+  "helium": {"name":"氦 He","lines":[[388.86,0.25],[402.62,0.15],[447.15,0.45],[471.31,0.2],[501.57,0.3],[587.56,1],[667.82,0.45],[706.52,0.35]],"source":"https://physics.nist.gov/PhysRefData/Handbook/Tables/heliumtable2_a.htm"},
+  "mercury": {"name":"汞 Hg","lines":[[404.66,0.4],[435.83,0.8],[546.07,1],[576.96,0.6],[579.07,0.5]],"source":"https://physics.nist.gov/PhysRefData/Handbook/Tables/mercurytable2.htm"},
+  "sodium": {"name":"钠 Na","lines":[[588.995,1],[589.592,0.5]],"source":"https://physics.nist.gov/PhysRefData/Handbook/Tables/sodiumtable2.htm"},
+  "neon": {"name":"氖 Ne","lines":[[540.06,0.15],[585.25,0.65],[594.48,0.35],[603.00,0.4],[607.43,0.3],[614.31,0.45],[621.73,0.4],[626.65,0.5],[633.44,0.5],[638.30,0.7],[640.22,1],[650.65,0.4],[659.90,0.5],[703.24,0.65]],"source":"https://physics.nist.gov/PhysRefData/Handbook/Tables/neontable2.htm"}
+}
