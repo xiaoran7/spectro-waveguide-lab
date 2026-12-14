@@ -1,0 +1,12 @@
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+const root = path.resolve(__dirname, '..');
+let html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+html = html.replace(/<link rel="stylesheet" href="([^"<>]+\.css)">/g, (_, file) => '<style>\n' + fs.readFileSync(path.join(root, file), 'utf8') + '\n</style>');
+html = html.replace(/<script src="(js\/[^"<>]+)"><\/script>/g, (_, file) => '<script>\n' + fs.readFileSync(path.join(root, file), 'utf8').replace(/<\/script/gi, '<\\/script') + '\n</script>');
+const license = fs.readFileSync(path.join(root, 'js/vendor/three-r128/LICENSE'), 'utf8');
+html = html.replace('</head>', () => `<!-- Three.js r128\n${license}\n-->\n</head>`);
+if (/<script\b[^>]*\bsrc=|<link rel="stylesheet"/i.test(html)) throw new Error('单文件仍依赖外部资源');
+fs.writeFileSync(path.join(root, '光栅光谱分析虚拟实验室-单文件.html'), html, 'utf8');
+console.log('Built standalone HTML with inline CSS and JavaScript.');

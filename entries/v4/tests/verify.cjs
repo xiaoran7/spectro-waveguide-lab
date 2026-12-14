@@ -1,0 +1,228 @@
+/* Node 验收测试：node tests/verify.cjs
+   覆盖任务书量化指标中的物理与识别关键项。 */
+'use strict';
+
+require('../js/sources.js');
+require('../js/physics.js');
+require('../js/recognize.js');
+
+const P = globalThis.SPEC.physics;
+const R = globalThis.SPEC.recognize;
+const SRC = globalThis.SPEC.sources;
+
+let failures = 0;
+const log = [];
+function check(name, cond, detail) {
+  const ok = !!cond;
+  if (!ok) failures++;
+  log.push({ name, ok, detail: detail == null ? '' : detail });
+  console.log((ok ? 'PASS' : 'FAIL') + '  ' + name + (detail ? '  — ' + detail : ''));
+}
+
+function relErr(a, b) { return Math.abs(a - b) / Math.abs(b) * 100; }
+function base(over) {
+  return P.buildParams(Object.assign({
+    linesPerMm: 600, illumWidthMm: 20, slitWidthMm: 0.10,
+    distanceMm: 200, detectorWidthMm: 60, samples: 2048,
+    centerNm: 580, noise: 0
+  }, over || {}));
+}
+function lineSource(pairs) {
+  return { id: 't', name: 't', kind: 'line', lines: pairs.map(([nm, I]) => ({ nm, I: I == null ? 100 : I })) };
+}
+
+/* 1. 默认覆盖可见光 */
+{
+  const p = base();
+  const cov = P.coverage(p);
+  check('默认参数覆盖 380–780 nm', cov.coversVisible,
+    'lo=' + cov.lo.toFixed(1) + ' hi=' + cov.hi.toFixed(1));
+}
+
+/* 2. 光栅角与谱线位置：5 个波长 */
+{
+  const p = base({ detectorWidthMm: 100 });
+  const cases = [[450, 450], [500, 500], [550, 550], [600, 600], [650, 650]];
+  const src = lineSource(cases.map(c => [c[1], 100]));
+  const det = P.computeDetector(p, src, { seed: 1 });
+  let maxAng = 0, maxPos = 0;
+  for (const [, lam] of cases) {
+    const pk = P.nearestPeak(det.peaks, lam, 3);
+    if (!pk) { maxAng = 999; maxPos = 999; continue; }
+    const ySim = -p.detectorWidthMm / 2 + (pk.subIndex + 0.5) * p.pixelWidthMm;
+    const thT = Math.asin(lam * 1e-6 / p.dMm);
+    const thS = p.thetaC + Math.atan(ySim / p.distanceMm);
+    maxAng = Math.max(maxAng, relErr(thS, thT));
+    const yT = p.distanceMm * Math.tan(thT - p.thetaC);
+    maxPos = Math.max(maxPos, relErr(ySim, yT));
+  }
+  check('衍射角理论—仿真（5 组，≤5%）', maxAng <= 5, 'max err=' + maxAng.toFixed(3) + '%');
+  check('谱线位置理论—仿真（≤5%）', maxPos <= 5, 'max err=' + maxPos.toFixed(3) + '%');
+}
+
+/* 3. 级次合法性 */
+{
+  const p = base({ linesPerMm: 1000 });
+  const ok1 = P.yForLambda(p, 700, 3) === null;
+  const ok2 = P.yForLambda(p, 400, 2) !== null;
+  const gs = P.gratingScreen({ wavelengthNm: 780, linesPerMm: 1000, distanceMm: 200, screenWidthMm: 400, samples: 3000 });
+  const row2 = gs.rows.find(r => r.m === 2);
+  check('|mλ/d|>1 的级次被判定为无效', ok1 && !row2.valid, 'm=3@700nm/1000lpm; m=2@780nm');
+  check('合法级次正常计算', ok2, 'm=2@400nm/1000lpm');
+
+  const gs2 = P.gratingScreen({ wavelengthNm: 589, linesPerMm: 600, distanceMm: 200, screenWidthMm: 500, samples: 4000 });
+  let maxErr = 0;
+  for (const row of gs2.rows) {
+    if (row.inside && Number.isFinite(row.errorPct)) maxErr = Math.max(maxErr, row.errorPct);
+  }
+  check('单色光各衍射级位置（≤5%）', maxErr <= 5, 'max err=' + maxErr.toFixed(3) + '%');
+}
+
+/* 4. 双缝条纹间距 */
+{
+  const ds = P.doubleSlit({
+    wavelengthNm: 632.8, separationMm: 0.25, distanceMm: 1500,
+    screenWidthMm: 40, samples: 4000, slitWidthMm: 0.03
+  });
+  check('双缝条纹间距 Δx=λL/d（≤5%）', ds.errorPct <= 5,
+    'theory=' + ds.theorySpacing.toFixed(3) + ' mm, measured=' + ds.measuredSpacing.toFixed(3) + ' mm, err=' + ds.errorPct.toFixed(2) + '%');
+}
+
+/* 5. 分辨本领与狭缝影响 */
+{
+  const narrow = P.buildParams({
+    linesPerMm: 1000, illumWidthMm: 30, slitWidthMm: 0.05,
+    distanceMm: 200, detectorWidthMm: 6, samples: 2048,
+    centerNm: 589.3, noise: 0
+  });
+  const wide = Object.assign({}, narrow, { slitWidthMm: 0.60 });
+  const a = P.measureDoublet(narrow, 589.00, 589.59);
+  const b = P.measureDoublet(wide, 589.00, 589.59);
+  check('钠双线在窄狭缝下可分辨', a.resolved, 'FWHM=' + a.fwhmTheory.toFixed(3) + ' nm, dip=' + (a.dip == null ? '—' : a.dip.toFixed(3)));
+  check('宽狭缝下钠双线不可分辨（方向正确）', !b.resolved, 'FWHM=' + b.fwhmTheory.toFixed(3) + ' nm');
+}
+
+/* 6. 距离缩放 */
+{
+  const p1 = base({ distanceMm: 200, detectorWidthMm: 100 });
+  const p2 = base({ distanceMm: 100, detectorWidthMm: 100 });
+  const src = lineSource([[650, 100]]);
+  const d1 = P.computeDetector(p1, src, { seed: 2 });
+  const d2 = P.computeDetector(p2, src, { seed: 3 });
+  const k1 = P.nearestPeak(d1.peaks, 650, 3);
+  const k2 = P.nearestPeak(d2.peaks, 650, 3);
+  const y1 = -50 + (k1.subIndex + 0.5) * (100 / 2048);
+  const y2 = -50 + (k2.subIndex + 0.5) * (100 / 2048);
+  const ratio = y1 / y2;
+  check('距离缩放 y∝L（≤5%）', Math.abs(ratio - 2) / 2 * 100 <= 5, 'ratio=' + ratio.toFixed(4));
+}
+
+/* 7. 采样与确定性 */
+{
+  const p = base({ samples: 512, noise: 0.01 });
+  const a = P.computeDetector(p, SRC.get('mercury'), { seed: 42 });
+  const b = P.computeDetector(p, SRC.get('mercury'), { seed: 42 });
+  const c = P.computeDetector(p, SRC.get('mercury'), { seed: 43 });
+  let same = a.intensity.length === 512 && a.intensity.length === b.intensity.length;
+  for (let i = 0; i < a.intensity.length && same; i++) if (a.intensity[i] !== b.intensity[i]) same = false;
+  let differ = false;
+  for (let i = 0; i < a.intensity.length && !differ; i++) if (a.intensity[i] !== c.intensity[i]) differ = true;
+  check('采样点数与数组长度一致', a.intensity.length === 512 && a.lambdaNm.length === 512);
+  check('固定种子结果可复现', same);
+  check('不同种子噪声不同', differ);
+}
+
+/* 8. 连续谱物理趋势 */
+{
+  const inc = SRC.get('incandescent');
+  const i400 = inc.continuum(400), i750 = inc.continuum(750);
+  check('白炽灯连续谱可见区趋势合理', i750 > i400 * 1.5,
+    'I(750)/I(400)=' + (i750 / i400).toFixed(2));
+}
+
+/* 9. 盲测识别 */
+{
+  const p = base({ noise: 0.005, detectorWidthMm: 60 });
+  const run = R.runBlindTest(p, 10, 123456);
+  check('低噪声盲测 10 次正确率 ≥80%', run.accuracy >= 0.8,
+    'correct=' + run.correct + '/' + run.count + ' (' + (run.accuracy * 100).toFixed(0) + '%)');
+  if (run.accuracy < 0.8) {
+    run.trials.forEach(t => console.log('   trial', t.index, t.truthName, '→', t.predictedName, t.score.toFixed(3)));
+  }
+}
+
+/* 10. 验证套件 */
+{
+  const v = P.runValidation();
+  const measurable = v.rows.filter(r => r.group !== '分辨本领');
+  const bad = v.rows.filter(r => !r.pass);
+  check('模型验证 ≥6 组可判定对照', measurable.length >= 6, 'rows=' + measurable.length);
+  check('模型验证全部相对误差 ≤5%', bad.length === 0,
+    bad.map(r => r.group + '/' + r.name + ' ' + (Number.isFinite(r.errorPct) ? r.errorPct.toFixed(2) + '%' : 'NaN')).join('; ') || 'all pass');
+  v.rows.forEach(r => {
+    if (!r.pass) console.log('   failing:', JSON.stringify(r));
+  });
+}
+
+/* 11. 双线只覆盖一部分不能报分辨；覆盖范围跨过 0° 时仍可反演有效像元。 */
+{
+  const p = base({ centerNm: 525, detectorWidthMm: 10, linesPerMm: 1000, distanceMm: 300 });
+  const r = P.measureDoublet(p, 500, 550);
+  check('双线中心在窗内不代表两条谱线都被覆盖', !r.covered && !r.resolved && r.dip == null);
+  const wide = base({ distanceMm: 100, detectorWidthMm: 200, linesPerMm: 300 });
+  check('探测器跨过正入射方向不产生虚假零波长', P.coverage(wide).lo === null && Number.isNaN(P.lambdaAtY(wide, -100, 1)));
+}
+
+/* 12. 波导解析边界、镜像和独立角度扫描。 */
+require('../js/waveguide.js');
+{
+  const solve = globalThis.SPEC.waveguide.solve;
+  const params = { period: 400, index: 1.8, incidence: 0, ambient: -50, order: 1 };
+  const s = solve(params), mirror = solve({ ...params, order: -1, ambient: 50 });
+  const expected = (Math.asin(1.8 - 635 / 400) - Math.asin(1 - 450 / 400)) * 180 / Math.PI;
+  check('三色均导通且视场解析值一致', s.rows.every(r => r.state === '导通') && Math.abs(s.fov - expected) < 1e-9, s.fov.toFixed(4) + '°');
+  check('反转级次和入射方向得到镜像', Math.abs(s.lo + mirror.hi) < 1e-9 && s.rows.every((r, i) => Math.abs(r.theta + mirror.rows[i].theta) < 1e-9 && Math.abs(r.exit + mirror.rows[i].exit) < 1e-9));
+  check('临界角等号判为漏出，掠射等号判为截止', solve({ ...params, period: 450 }).rows[0].state === '漏出' && solve({ ...params, index: 635 / 400 }).rows[2].state === '截止');
+  check('空气侧无传播级次时不输出伪角度', solve({ ...params, ambient: 0 }).rows.every(r => r.exit === null));
+  check('无共同视场时宽度为零', solve({ ...params, period: 350, index: 1.5 }).fov === 0);
+  let errors = 0;
+  for (const order of [-1, 1]) for (const period of [350, 400, 500]) for (const index of [1.5, 1.8, 2]) {
+    for (let incidence = -89; incidence <= 89; incidence++) {
+      const test = solve({ ...params, order, period, index, incidence });
+      if ((incidence > test.lo && incidence < test.hi) !== test.rows.every(r => r.state === '导通')) errors++;
+    }
+  }
+  check('3222 组波导视场区间与逐色导通条件相符', errors === 0, errors + ' discrepancies');
+}
+
+/* 13. 显示采样、探测边界、空谱和拒识。 */
+require('../js/plot.js');
+{
+  const pixel = globalThis.SPEC.plot.strongestPixel;
+  const xs = Array(2048).fill(0);
+  xs[1037] = 1;
+  check('窄谱线在缩放光谱带中保留真实峰值像元', [301, 640, 1024, 2048, 2400].every(w =>
+    Array.from({ length: w }, (_, x) => pixel(xs, x, w)).includes(1037)));
+  const wide = base({ centerNm: 780, linesPerMm: 1000, distanceMm: 100, detectorWidthMm: 200 });
+  const c = P.coverage(wide);
+  const valid = P.computeDetector(wide, SRC.get('mercury')).lambdaNm.filter(Number.isFinite);
+  check('探测器跨过掠射角仍覆盖可见光，有效边界与实际像元一致', c.hi === null && c.coversVisible &&
+    Math.abs(c.sampledLo - valid[0]) < 1e-9 && Math.abs(c.sampledHi - valid[valid.length - 1]) < 1e-9);
+  const p = base({ noise: 0.005 });
+  const invalid = SRC.makeCustom([{ nm: 349, I: 10 }, { nm: 500, I: 0 }, { nm: 600, I: 1001 }, { nm: 1101, I: 10 }]);
+  const dark = P.computeDetector(p, invalid);
+  check('超限和零强度自定义谱线不产生信号', invalid.lines.length === 0 && dark.intensity.every(v => v === 0));
+  check('空谱和库外单色光均拒识', R.recognize(dark, p).reject && R.recognize(P.computeDetector(p, SRC.makeCustom([{ nm: 510, I: 50 }])), p).reject);
+  const first = P.computeDetector(p, SRC.get('hydrogen'));
+  const masked = { lambdaNm: first.lambdaNm, intensity: first.intensity, peaks: first.peaks };
+  check('移除光源标签后仍能识别氢谱', R.recognize(masked, p).best?.id === 'hydrogen');
+  const zero = R.runBlindTest(p, 10, 0);
+  check('盲测支持种子 0 且结果可复现', zero.seed === 0 && JSON.stringify(zero) === JSON.stringify(R.runBlindTest(p, 10, 0)));
+  let invalidWaveguide = false;
+  try { globalThis.SPEC.waveguide.solve({ period: 0, index: 1.8, order: 1, incidence: 0, ambient: 0 }); }
+  catch (e) { invalidWaveguide = e instanceof RangeError; }
+  check('非法光栅周期被拦截', invalidWaveguide);
+}
+
+console.log('\n' + (failures === 0 ? `ALL ${log.length} TESTS PASSED` : failures + ' TEST(S) FAILED'));
+process.exitCode = failures === 0 ? 0 : 1;
