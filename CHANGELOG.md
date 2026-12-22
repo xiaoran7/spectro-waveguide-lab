@@ -11,7 +11,7 @@ All notable changes to this project will be documented in this file.
 - Keep AR waveguide extension out of this entry's current scope; do not replace other entries or the final selection.
 
 ### Changed
-- Automatically merge ready PRs into `main` from writers using a project branch or their own fork. PRs from read-only contributors still need a maintainer to merge them.
+- Remove the privileged auto-merge workflow. Team changes now go through native GitHub review before a maintainer merges them.
 
 ## [0.9.0] - 2026-12-11
 
