@@ -52,11 +52,20 @@ export function resampleToWavelengthGrid(
   order = 1
 ): Float64Array {
   const grid = new Float64Array(GRID_LEN);
-  const counts = new Float64Array(GRID_LEN);
+  const n = samples.length;
+  if (n < 2) {
+    return grid;
+  }
 
   // Pair each valid pixel with its physically inverted wavelength
-  const pts: Array<{ wl: number; val: number }> = [];
-  for (const s of samples) {
+  const wls = new Float64Array(n);
+  const vals = new Float64Array(n);
+  let count = 0;
+  let isSorted = true;
+  let prevWl = -Infinity;
+
+  for (let i = 0; i < n; i++) {
+    const s = samples[i];
     const wl = invertPositionToWavelengthNm(
       s.positionMm,
       order,
@@ -64,27 +73,48 @@ export function resampleToWavelengthGrid(
       config.screenDistanceMm
     );
     if (wl !== null && wl >= GRID_MIN_NM - 5 && wl <= GRID_MAX_NM + 5) {
-      pts.push({ wl, val: Math.max(0, s.intensity) });
+      wls[count] = wl;
+      vals[count] = s.intensity > 0 ? s.intensity : 0;
+      if (wl < prevWl) {
+        isSorted = false;
+      }
+      prevWl = wl;
+      count++;
     }
   }
-  if (pts.length < 2) {
+  if (count < 2) {
     return grid;
   }
-  pts.sort((a, b) => a.wl - b.wl);
+
+  let sortedWls = wls;
+  let sortedVals = vals;
+  if (!isSorted) {
+    const indices = new Array<number>(count);
+    for (let i = 0; i < count; i++) {
+      indices[i] = i;
+    }
+    indices.sort((a, b) => wls[a] - wls[b]);
+    sortedWls = new Float64Array(count);
+    sortedVals = new Float64Array(count);
+    for (let i = 0; i < count; i++) {
+      const idx = indices[i];
+      sortedWls[i] = wls[idx];
+      sortedVals[i] = vals[idx];
+    }
+  }
 
   // Linear interpolation onto uniform 1 nm grid
   let cursor = 0;
   for (let i = 0; i < GRID_LEN; i++) {
     const targetWl = GRID_MIN_NM + i * GRID_STEP_NM;
-    while (cursor < pts.length - 2 && pts[cursor + 1].wl < targetWl) {
+    while (cursor < count - 2 && sortedWls[cursor + 1] < targetWl) {
       cursor++;
     }
-    const p0 = pts[cursor];
-    const p1 = pts[cursor + 1];
-    if (targetWl >= p0.wl && targetWl <= p1.wl && p1.wl > p0.wl) {
-      const t = (targetWl - p0.wl) / (p1.wl - p0.wl);
-      grid[i] = p0.val + t * (p1.val - p0.val);
-      counts[i] = 1;
+    const wl0 = sortedWls[cursor];
+    const wl1 = sortedWls[cursor + 1];
+    if (targetWl >= wl0 && targetWl <= wl1 && wl1 > wl0) {
+      const t = (targetWl - wl0) / (wl1 - wl0);
+      grid[i] = sortedVals[cursor] + t * (sortedVals[cursor + 1] - sortedVals[cursor]);
     }
   }
 
@@ -114,7 +144,8 @@ export function detectSpectralPeaks(
   const threshold = maxVal * minRelativeIntensity;
 
   // Estimate noise floor from lower 30% quartile to avoid mistaking noise ripples for peaks
-  const sorted = [...smoothed].sort((a, b) => a - b);
+  const sorted = Float64Array.from(smoothed);
+  sorted.sort();
   const baseline = sorted[Math.floor(sorted.length * 0.3)] ?? 0;
   const effectiveThreshold = Math.max(threshold, baseline + maxVal * 0.12);
 
@@ -189,22 +220,81 @@ function spectrumFillFraction(grid: Float64Array): number {
   return active / grid.length;
 }
 
+export interface PreparedReferencePeak {
+  readonly wl: number;
+  readonly intensity: number;
+}
+
+export interface PreparedReferenceTemplate {
+  readonly sourceId: string;
+  readonly sourceName: string;
+  readonly isLineSource: boolean;
+  readonly refGrid: Float64Array;
+  readonly refFill: number;
+  readonly clusteredPeaks: readonly PreparedReferencePeak[];
+}
+
+export interface PreparedReferenceTemplateSet {
+  readonly broadeningTotalFwhmNm: number;
+  readonly peakToleranceNm: number;
+  readonly templates: readonly PreparedReferenceTemplate[];
+}
+
+const MAX_TEMPLATE_CACHE_ENTRIES = 32;
+const referenceTemplateCache = new Map<string, PreparedReferenceTemplateSet>();
+
+function buildGeometryCacheKey(config: SpectrometerConfig): string {
+  return [
+    config.grooveDensityPerMm,
+    config.illuminatedWidthMm,
+    config.slitWidthMm,
+    config.screenDistanceMm,
+    config.detectorWidthMm,
+    config.detectorCenterMm,
+    config.detectorPixels,
+    config.slitOpeningRatio ?? 0.32,
+    config.includeEnvelope ?? true ? 1 : 0
+  ].join("|");
+}
+
+function buildReferenceDbCacheKey(referenceDb: SpectrumSource[]): string {
+  return referenceDb
+    .map((src) => {
+      const linesKey = src.lines
+        ? src.lines.map((l) => `${l.wavelengthNm}:${l.intensity}`).join(",")
+        : "";
+      const bandsKey = src.bands
+        ? src.bands.map((b) => `${b.centerNm}:${b.fwhmNm}:${b.intensity}`).join(",")
+        : "";
+      return `${src.id}\u001f${src.name}\u001f${src.kind}\u001f${src.temperatureK ?? ""}\u001f${linesKey}\u001f${bandsKey}`;
+    })
+    .join("\u001e");
+}
+
+/** Clears the cached +1-order reference templates (useful for tests or memory reset). */
+export function clearReferenceTemplateCache(): void {
+  referenceTemplateCache.clear();
+}
+
 /**
- * Identifies an unknown light source purely from detector pixel measurements.
- * Combines inverted peak matching + normalized wavelength-grid cosine similarity + fill-factor prior,
- * with explicit unknown-class rejection when similarity falls below threshold.
+ * Simulates and resamples each reference source once per +1-order spectrometer geometry,
+ * caching normalized grids, fill fractions, and resolution-clustered line peaks in a bounded LRU cache.
  */
-export function identifyUnknownSpectrum(
-  observedSamples: DetectorSample[],
+export function prepareReferenceTemplates(
   config: SpectrometerConfig,
-  referenceDb: SpectrumSource[],
-  rejectionThreshold = 0.62
-): IdentificationResult {
-  const obsGrid = resampleToWavelengthGrid(observedSamples, config, 1);
-  const obsPeaks = detectSpectralPeaks(observedSamples, config);
-  const obsFill = spectrumFillFraction(obsGrid);
+  referenceDb: SpectrumSource[]
+): PreparedReferenceTemplateSet {
+  const cacheKey = `${buildGeometryCacheKey(config)}||${buildReferenceDbCacheKey(referenceDb)}`;
+  const cached = referenceTemplateCache.get(cacheKey);
+  if (cached) {
+    referenceTemplateCache.delete(cacheKey);
+    referenceTemplateCache.set(cacheKey, cached);
+    return cached;
+  }
+
   const broadening = computeBroadeningBreakdown(550, 1, config);
   const peakToleranceNm = Math.max(3.5, broadening.totalFwhmNm * 2.2);
+  const clusterSpacingNm = Math.max(2.0, broadening.totalFwhmNm);
 
   // Use +1 order clean simulation under the same spectrometer geometry for each reference template
   const templateConfig: SpectrometerConfig = {
@@ -212,10 +302,65 @@ export function identifyUnknownSpectrum(
     orders: [1]
   };
 
-  const candidates: IdentificationCandidate[] = referenceDb.map((refSource) => {
+  const templates: PreparedReferenceTemplate[] = referenceDb.map((refSource) => {
     const refSim = simulateSpectrometer(refSource, templateConfig);
     const refGrid = resampleToWavelengthGrid(refSim.samples, templateConfig, 1);
     const refFill = spectrumFillFraction(refGrid);
+    const isLineSource =
+      refSource.kind === "line" && Boolean(refSource.lines && refSource.lines.length > 0);
+
+    const clusteredPeaks: PreparedReferencePeak[] = [];
+    if (isLineSource && refSource.lines) {
+      // Cluster close reference lines (like Na D1/D2) if below current instrument resolution
+      for (const l of [...refSource.lines].sort((a, b) => b.intensity - a.intensity)) {
+        if (l.intensity < 0.18) {
+          continue;
+        }
+        if (!clusteredPeaks.some((c) => Math.abs(c.wl - l.wavelengthNm) < clusterSpacingNm)) {
+          clusteredPeaks.push({ wl: l.wavelengthNm, intensity: l.intensity });
+        }
+      }
+    }
+
+    return {
+      sourceId: refSource.id,
+      sourceName: refSource.name,
+      isLineSource,
+      refGrid,
+      refFill,
+      clusteredPeaks
+    };
+  });
+
+  const prepared: PreparedReferenceTemplateSet = {
+    broadeningTotalFwhmNm: broadening.totalFwhmNm,
+    peakToleranceNm,
+    templates
+  };
+
+  if (referenceTemplateCache.size >= MAX_TEMPLATE_CACHE_ENTRIES) {
+    const oldestKey = referenceTemplateCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      referenceTemplateCache.delete(oldestKey);
+    }
+  }
+  referenceTemplateCache.set(cacheKey, prepared);
+  return prepared;
+}
+
+function identifyUnknownSpectrumWithTemplates(
+  observedSamples: DetectorSample[],
+  config: SpectrometerConfig,
+  templateSet: PreparedReferenceTemplateSet,
+  rejectionThreshold: number
+): IdentificationResult {
+  const obsGrid = resampleToWavelengthGrid(observedSamples, config, 1);
+  const obsPeaks = detectSpectralPeaks(observedSamples, config);
+  const obsFill = spectrumFillFraction(obsGrid);
+  const { peakToleranceNm, templates } = templateSet;
+
+  const candidates: IdentificationCandidate[] = templates.map((template) => {
+    const { refGrid, refFill, clusteredPeaks } = template;
     const cosSim = cosineSimilarity(obsGrid, refGrid);
 
     let peakMatchScore = cosSim;
@@ -223,24 +368,14 @@ export function identifyUnknownSpectrum(
     let referencePeaksCount = 0;
     let evidence = "";
 
-    if (refSource.kind === "line" && refSource.lines && refSource.lines.length > 0) {
-      // Cluster close reference lines (like Na D1/D2) if below current instrument resolution
-      const clusteredRef: Array<{ wl: number; intensity: number }> = [];
-      for (const l of [...refSource.lines].sort((a, b) => b.intensity - a.intensity)) {
-        if (l.intensity < 0.18) {
-          continue;
-        }
-        if (!clusteredRef.some((c) => Math.abs(c.wl - l.wavelengthNm) < Math.max(2.0, broadening.totalFwhmNm))) {
-          clusteredRef.push({ wl: l.wavelengthNm, intensity: l.intensity });
-        }
-      }
-      referencePeaksCount = clusteredRef.length;
+    if (template.isLineSource) {
+      referencePeaksCount = clusteredPeaks.length;
 
       let matchedWeight = 0;
       let totalRefWeight = 0;
       const matchedLabels: string[] = [];
 
-      for (const rPeak of clusteredRef) {
+      for (const rPeak of clusteredPeaks) {
         totalRefWeight += rPeak.intensity;
         const bestObs = obsPeaks.reduce<DetectedPeak | null>((best, p) => {
           const dist = Math.abs(p.wavelengthNm - rPeak.wl);
@@ -267,7 +402,7 @@ export function identifyUnknownSpectrum(
       let totalObsWeight = 0;
       for (const oPeak of obsPeaks) {
         totalObsWeight += oPeak.intensity;
-        const hitsRef = clusteredRef.some((r) => Math.abs(r.wl - oPeak.wavelengthNm) <= peakToleranceNm);
+        const hitsRef = clusteredPeaks.some((r) => Math.abs(r.wl - oPeak.wavelengthNm) <= peakToleranceNm);
         if (hitsRef) {
           explainedObsWeight += oPeak.intensity;
         }
@@ -287,8 +422,8 @@ export function identifyUnknownSpectrum(
           : `未命中参考特征峰（容差 ±${peakToleranceNm.toFixed(1)} nm），曲线余弦 ${(cosSim * 100).toFixed(1)}%`;
 
       return {
-        sourceId: refSource.id,
-        sourceName: refSource.name,
+        sourceId: template.sourceId,
+        sourceName: template.sourceName,
         score: Math.max(0, Math.min(1, combined)),
         peakMatchScore,
         cosineSimilarity: cosSim,
@@ -309,8 +444,8 @@ export function identifyUnknownSpectrum(
       evidence = `连续谱归一化余弦相似度 ${(cosSim * 100).toFixed(1)}%，包络匹配 ${(shapeScore * 100).toFixed(1)}%`;
 
       return {
-        sourceId: refSource.id,
-        sourceName: refSource.name,
+        sourceId: template.sourceId,
+        sourceName: template.sourceName,
         score: Math.max(0, Math.min(1, combined)),
         peakMatchScore: shapeScore,
         cosineSimilarity: cosSim,
@@ -356,6 +491,26 @@ export function identifyUnknownSpectrum(
 }
 
 /**
+ * Identifies an unknown light source purely from detector pixel measurements.
+ * Combines inverted peak matching + normalized wavelength-grid cosine similarity + fill-factor prior,
+ * with explicit unknown-class rejection when similarity falls below threshold.
+ */
+export function identifyUnknownSpectrum(
+  observedSamples: DetectorSample[],
+  config: SpectrometerConfig,
+  referenceDb: SpectrumSource[],
+  rejectionThreshold = 0.62
+): IdentificationResult {
+  const templateSet = prepareReferenceTemplates(config, referenceDb);
+  return identifyUnknownSpectrumWithTemplates(
+    observedSamples,
+    config,
+    templateSet,
+    rejectionThreshold
+  );
+}
+
+/**
  * Adaptive 5-point quadratic Savitzky-Golay polynomial filter ([-3, 12, 17, 12, -3] / 35)
  * paired with upper-quartile high-frequency noise estimation & soft dark-floor gating.
  * Preserves narrow atomic line centroids & heights while suppressing rectified white noise in dark channels.
@@ -369,11 +524,11 @@ export function smoothSpectrumSavitzkyGolay(
   let cur = samples.map((s) => s.intensity);
 
   // 1. Estimate high-frequency pixel noise using 75th percentile of |ΔI| (robust to 50%-zero half-wave clamping)
-  const absDiffs = new Array<number>(n - 1);
+  const absDiffs = new Float64Array(n - 1);
   for (let i = 0; i < n - 1; i++) {
     absDiffs[i] = Math.abs(cur[i + 1] - cur[i]);
   }
-  absDiffs.sort((a, b) => a - b);
+  absDiffs.sort();
   const q75Diff = absDiffs[Math.floor(absDiffs.length * 0.75)] ?? 0;
   // On smooth noise-free spectra q75Diff is tiny (<0.002); on rectified Gaussian noise σ, q75(|ΔI|) ≈ 1.15 σ
   const estNoiseSigma = q75Diff / 1.15;
@@ -452,6 +607,7 @@ export function runBlindTestBatch(
     ...config,
     orders: [1]
   };
+  const templateSet = prepareReferenceTemplates(testConfig, referenceDb);
 
   let correctCount = 0;
   let knownTotal = 0;
@@ -480,7 +636,12 @@ export function runBlindTestBatch(
     const inputSamples = options.enableDenoising
       ? smoothSpectrumSavitzkyGolay(sim.samples, 1)
       : sim.samples;
-    const result = identifyUnknownSpectrum(inputSamples, testConfig, referenceDb, threshold);
+    const result = identifyUnknownSpectrumWithTemplates(
+      inputSamples,
+      testConfig,
+      templateSet,
+      threshold
+    );
     const isCorrect = pickUnknown
       ? result.rejected
       : !result.rejected && result.predictedId === hiddenSource.id;
@@ -543,27 +704,64 @@ export function runNoiseRobustnessSweep(
   trialsPerLevel = 16
 ): NoiseSweepPoint[] {
   const levels = [0, 0.03, 0.06, 0.09, 0.12];
+  const maxCalibrationShiftMm = 0.06;
+  const rejectionThreshold = 0.62;
+  const testConfig: SpectrometerConfig = {
+    ...config,
+    orders: [1]
+  };
+  const templateSet = prepareReferenceTemplates(testConfig, referenceDb);
+
   return levels.map((noiseStd, idx) => {
-    const baseOpts = {
-      trialCount: trialsPerLevel,
-      noiseLevel: noiseStd,
-      maxCalibrationShiftMm: 0.06,
-      includeUnknownClasses: true,
-      seed: seed + idx * 101,
-      rejectionThreshold: 0.62
-    };
-    const raw = runBlindTestBatch(config, referenceDb, unknownPool, {
-      ...baseOpts,
-      enableDenoising: false
-    });
-    const denoised = runBlindTestBatch(config, referenceDb, unknownPool, {
-      ...baseOpts,
-      enableDenoising: true
-    });
+    const rng = createSeededRng(seed + idx * 101);
+    let rawCorrect = 0;
+    let denoisedCorrect = 0;
+
+    for (let i = 0; i < trialsPerLevel; i++) {
+      const pickUnknown = unknownPool.length > 0 && rng() < 0.25;
+      const pool = pickUnknown ? unknownPool : referenceDb;
+      const hiddenSource = pool[Math.floor(rng() * pool.length)];
+      const shiftMm = (rng() * 2 - 1) * maxCalibrationShiftMm;
+
+      // Simulate noisy unknown spectrum once and evaluate both raw and denoised modes
+      const sim = simulateSpectrometer(hiddenSource, testConfig, {
+        noiseStd,
+        calibrationShiftMm: shiftMm,
+        rng
+      });
+
+      const rawResult = identifyUnknownSpectrumWithTemplates(
+        sim.samples,
+        testConfig,
+        templateSet,
+        rejectionThreshold
+      );
+      const rawIsCorrect = pickUnknown
+        ? rawResult.rejected
+        : !rawResult.rejected && rawResult.predictedId === hiddenSource.id;
+      if (rawIsCorrect) {
+        rawCorrect++;
+      }
+
+      const denoisedSamples = smoothSpectrumSavitzkyGolay(sim.samples, 1);
+      const denoisedResult = identifyUnknownSpectrumWithTemplates(
+        denoisedSamples,
+        testConfig,
+        templateSet,
+        rejectionThreshold
+      );
+      const denoisedIsCorrect = pickUnknown
+        ? denoisedResult.rejected
+        : !denoisedResult.rejected && denoisedResult.predictedId === hiddenSource.id;
+      if (denoisedIsCorrect) {
+        denoisedCorrect++;
+      }
+    }
+
     return {
       noiseStd,
-      rawAccuracy: raw.accuracy,
-      denoisedAccuracy: denoised.accuracy
+      rawAccuracy: trialsPerLevel > 0 ? rawCorrect / trialsPerLevel : 0,
+      denoisedAccuracy: trialsPerLevel > 0 ? denoisedCorrect / trialsPerLevel : 0
     };
   });
 }

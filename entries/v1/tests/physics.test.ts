@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   ENGINEERING_PRESETS,
   EXTRA_SOURCES,
@@ -24,17 +24,21 @@ import {
   DEFAULT_WAVEGUIDE_CONFIG
 } from "../src/data/opticalCatalog";
 import {
+  clearReferenceTemplateCache,
   computeSnrDb,
   createSeededRng,
   identifyUnknownSpectrum,
+  prepareReferenceTemplates,
   runBlindTestBatch,
   runNoiseRobustnessSweep,
   smoothSpectrumSavitzkyGolay
 } from "../src/physics/identifier";
 import { buildDefenseChallengeSet } from "../src/physics/predictChallenge";
+import * as spectrometerModule from "../src/physics/spectrometer";
 import {
   analyzeDoubletResolution,
   computeBroadeningBreakdown,
+  planckRelativeIntensity,
   simulateSpectrometer
 } from "../src/physics/spectrometer";
 import {
@@ -309,5 +313,195 @@ describe("5. Absorption Spectra, Photo Calibration & Defense Predict Drills", ()
     const sweep = runNoiseRobustnessSweep(STANDARD_CONFIG, REFERENCE_SOURCES, unknownPool, 202612, 10);
     expect(sweep.length).toBe(5);
     expect(sweep[0].rawAccuracy).toBeGreaterThanOrEqual(0.8);
+  });
+});
+
+describe("6. Reference Template Caching, Planck Peak Cache & Shared Sweep Parity", () => {
+  it("matches direct uncached Planck blackbody normalization across temperatures", () => {
+    const directPlanck = (wavelengthNm: number, temperatureK: number) => {
+      const h = 6.62607015e-34;
+      const c = 2.99792458e8;
+      const k = 1.380649e-23;
+      const raw = (wlNm: number) => {
+        const wlM = wlNm * 1e-9;
+        const exp = (h * c) / (wlM * k * temperatureK);
+        return exp > 700 ? 0 : 1 / (wlM ** 5 * (Math.exp(exp) - 1));
+      };
+      let peak = 0;
+      for (let wl = 380; wl <= 780; wl += 5) {
+        const v = raw(wl);
+        if (v > peak) peak = v;
+      }
+      return peak > 0 ? raw(wavelengthNm) / peak : 0;
+    };
+
+    for (const temp of [2900, 4200, 5500, 2900]) {
+      for (const wl of [380, 450, 550, 656.28, 780]) {
+        expect(planckRelativeIntensity(wl, temp)).toBe(directPlanck(wl, temp));
+      }
+    }
+  });
+
+  it("maintains exact parity between cached and uncached identifyUnknownSpectrum and runBlindTestBatch", () => {
+    const unknownPool = EXTRA_SOURCES.filter((s) => s.id.endsWith("-unknown"));
+    const hg = REFERENCE_SOURCES.find((s) => s.id === "mercury")!;
+    const sim = simulateSpectrometer(hg, STANDARD_CONFIG, {
+      noiseStd: 0.03,
+      calibrationShiftMm: 0.04,
+      rng: createSeededRng(909)
+    });
+
+    clearReferenceTemplateCache();
+    const coldId = identifyUnknownSpectrum(sim.samples, STANDARD_CONFIG, REFERENCE_SOURCES, 0.62);
+    const warmId = identifyUnknownSpectrum(sim.samples, STANDARD_CONFIG, REFERENCE_SOURCES, 0.62);
+    expect(warmId).toEqual(coldId);
+
+    const batchOpts = {
+      trialCount: 16,
+      noiseLevel: 0.05,
+      maxCalibrationShiftMm: 0.06,
+      includeUnknownClasses: true,
+      seed: 20261210,
+      rejectionThreshold: 0.62,
+      enableDenoising: true
+    };
+    clearReferenceTemplateCache();
+    const coldBatch = runBlindTestBatch(STANDARD_CONFIG, REFERENCE_SOURCES, unknownPool, batchOpts);
+    const warmBatch = runBlindTestBatch(STANDARD_CONFIG, REFERENCE_SOURCES, unknownPool, batchOpts);
+    expect(warmBatch).toEqual(coldBatch);
+  });
+
+  it("maintains exact parity between shared-trial runNoiseRobustnessSweep and independent paired runBlindTestBatch calls", () => {
+    const unknownPool = EXTRA_SOURCES.filter((s) => s.id.endsWith("-unknown"));
+    const seed = 202612;
+    const trialsPerLevel = 16;
+    const levels = [0, 0.03, 0.06, 0.09, 0.12];
+
+    const expected = levels.map((noiseStd, idx) => {
+      const baseOpts = {
+        trialCount: trialsPerLevel,
+        noiseLevel: noiseStd,
+        maxCalibrationShiftMm: 0.06,
+        includeUnknownClasses: true,
+        seed: seed + idx * 101,
+        rejectionThreshold: 0.62
+      };
+      const raw = runBlindTestBatch(STANDARD_CONFIG, REFERENCE_SOURCES, unknownPool, {
+        ...baseOpts,
+        enableDenoising: false
+      });
+      const denoised = runBlindTestBatch(STANDARD_CONFIG, REFERENCE_SOURCES, unknownPool, {
+        ...baseOpts,
+        enableDenoising: true
+      });
+      return {
+        noiseStd,
+        rawAccuracy: raw.accuracy,
+        denoisedAccuracy: denoised.accuracy
+      };
+    });
+
+    clearReferenceTemplateCache();
+    const actual = runNoiseRobustnessSweep(
+      STANDARD_CONFIG,
+      REFERENCE_SOURCES,
+      unknownPool,
+      seed,
+      trialsPerLevel
+    );
+    expect(actual).toEqual(expected);
+  });
+
+  it("reuses cached templates across identifyUnknownSpectrum, runBlindTestBatch, and runNoiseRobustnessSweep (87 cold / 80 warm calls)", () => {
+    const unknownPool = EXTRA_SOURCES.filter((s) => s.id.endsWith("-unknown"));
+    const spy = vi.spyOn(spectrometerModule, "simulateSpectrometer");
+
+    try {
+      clearReferenceTemplateCache();
+      runNoiseRobustnessSweep(STANDARD_CONFIG, REFERENCE_SOURCES, unknownPool, 202612, 16);
+      // 7 reference templates + (5 noise levels * 16 shared trials) = 87 calls
+      expect(spy).toHaveBeenCalledTimes(87);
+
+      spy.mockClear();
+      runNoiseRobustnessSweep(STANDARD_CONFIG, REFERENCE_SOURCES, unknownPool, 202612, 16);
+      // Warm cache: 0 template calls + 80 shared trials
+      expect(spy).toHaveBeenCalledTimes(80);
+
+      spy.mockClear();
+      runBlindTestBatch(STANDARD_CONFIG, REFERENCE_SOURCES, unknownPool, {
+        trialCount: 20,
+        noiseLevel: 0.03,
+        maxCalibrationShiftMm: 0.05,
+        includeUnknownClasses: true,
+        seed: 77
+      });
+      expect(spy).toHaveBeenCalledTimes(20);
+
+      const sample = simulateSpectrometer(REFERENCE_SOURCES[0], STANDARD_CONFIG);
+      spy.mockClear();
+      identifyUnknownSpectrum(sample.samples, STANDARD_CONFIG, REFERENCE_SOURCES, 0.62);
+      expect(spy).toHaveBeenCalledTimes(0);
+
+      // Changing orders alone still reuses +1-order templates
+      identifyUnknownSpectrum(
+        sample.samples,
+        { ...STANDARD_CONFIG, orders: [0, 1, 2] },
+        REFERENCE_SOURCES,
+        0.62
+      );
+      expect(spy).toHaveBeenCalledTimes(0);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("invalidates cached templates whenever any +1-order geometry field or referenceDb content changes", () => {
+    const spy = vi.spyOn(spectrometerModule, "simulateSpectrometer");
+
+    try {
+      clearReferenceTemplateCache();
+      const basePrepared = prepareReferenceTemplates(STANDARD_CONFIG, REFERENCE_SOURCES);
+      expect(spy).toHaveBeenCalledTimes(REFERENCE_SOURCES.length);
+
+      const geometryMutations: Array<[string, Partial<SpectrometerConfig>]> = [
+        ["grooveDensityPerMm", { grooveDensityPerMm: 750 }],
+        ["illuminatedWidthMm", { illuminatedWidthMm: 10 }],
+        ["slitWidthMm", { slitWidthMm: 0.16 }],
+        ["screenDistanceMm", { screenDistanceMm: 240 }],
+        ["detectorWidthMm", { detectorWidthMm: 84 }],
+        ["detectorCenterMm", { detectorCenterMm: 80 }],
+        ["detectorPixels", { detectorPixels: 1024 }],
+        ["slitOpeningRatio", { slitOpeningRatio: 0.45 }],
+        ["includeEnvelope", { includeEnvelope: false }]
+      ];
+
+      for (const [, patch] of geometryMutations) {
+        const mutatedConfig: SpectrometerConfig = { ...STANDARD_CONFIG, ...patch };
+        spy.mockClear();
+        const cachedRun = prepareReferenceTemplates(mutatedConfig, REFERENCE_SOURCES);
+        expect(spy).toHaveBeenCalledTimes(REFERENCE_SOURCES.length);
+        expect(cachedRun).not.toBe(basePrepared);
+
+        // Verify mutated cached result matches a freshly cleared uncached simulation
+        const probe = simulateSpectrometer(REFERENCE_SOURCES[1], { ...mutatedConfig, orders: [1] });
+        const withCache = identifyUnknownSpectrum(probe.samples, mutatedConfig, REFERENCE_SOURCES, 0.62);
+        clearReferenceTemplateCache();
+        const uncached = identifyUnknownSpectrum(probe.samples, mutatedConfig, REFERENCE_SOURCES, 0.62);
+        expect(withCache).toEqual(uncached);
+
+        // Re-populate basePrepared for subsequent checks
+        prepareReferenceTemplates(STANDARD_CONFIG, REFERENCE_SOURCES);
+      }
+
+      // Mutating referenceDb contents must also bypass stale cache
+      const modifiedDb = REFERENCE_SOURCES.map((src) =>
+        src.id === "incandescent" ? { ...src, temperatureK: 3400 } : src
+      );
+      spy.mockClear();
+      prepareReferenceTemplates(STANDARD_CONFIG, modifiedDb);
+      expect(spy).toHaveBeenCalledTimes(modifiedDb.length);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
