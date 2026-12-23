@@ -4324,18 +4324,35 @@ const range=(count, f)=>Array.from({length:count},(_,i)=>f(i));
 const deg=r=>r*180/Math.PI;
 const rad=d=>d*Math.PI/180;
 const fmt=(n,d=2)=>Number.isFinite(n)?n.toFixed(d):'—';
+const bound=(v,min,max)=>Math.max(min,Math.min(max,v));
 function position(lambda, p, m=1){
+ if(!Number.isFinite(lambda)||lambda<=0||!Number.isFinite(p?.g)||p.g<=0||!Number.isFinite(p?.L)||p.L<=0||!Number.isFinite(m))return null;
  const s=m*lambda*p.g/1e6;
  if(!Number.isFinite(s)||Math.abs(s)>=1)return null;
  const theta=Math.asin(s);
  return {theta,x:p.L*Math.tan(theta)};
 }
-function wavelength(x,p){return 1e6*Math.sin(Math.atan(x/p.L))/p.g}
-function windowX(p){return position(p.center,p).x-p.D/2}
-function dispersion(lambda,p){return p.L*p.g/1e6/(1-(lambda*p.g/1e6)**2)**1.5}
+function wavelength(x,p){
+ if(!Number.isFinite(x)||!Number.isFinite(p?.g)||p.g<=0||!Number.isFinite(p?.L)||p.L<=0)return null;
+ return 1e6*Math.sin(Math.atan(x/p.L))/p.g;
+}
+function windowX(p){
+ if(!Number.isFinite(p?.D)||p.D<=0)return null;
+ const hit=position(p.center,p);
+ return hit?hit.x-p.D/2:null;
+}
+function dispersion(lambda,p){
+ if(!Number.isFinite(lambda)||lambda<=0||!Number.isFinite(p?.g)||p.g<=0||!Number.isFinite(p?.L)||p.L<=0)return null;
+ const s=lambda*p.g/1e6;
+ if(!Number.isFinite(s)||Math.abs(s)>=1)return null;
+ const d=p.L*p.g/1e6/(1-s*s)**1.5;
+ return Number.isFinite(d)&&d>0?d:null;
+}
 function widths(lambda,p){
+ const disp=dispersion(lambda,p);
+ if(!Number.isFinite(disp)||disp<=0||!Number.isFinite(p?.width)||p.width<=0||!Number.isFinite(p?.D)||p.D<=0||!Number.isFinite(p?.K)||p.K<=0||!Number.isFinite(p?.slit)||p.slit<0)return null;
  const n=Math.max(1,Math.floor(p.g*p.width));
- const diff=lambda/n, slit=p.slit/dispersion(lambda,p), pixel=2*p.D/p.K/dispersion(lambda,p);
+ const diff=lambda/n, slit=p.slit/disp, pixel=2*p.D/p.K/disp;
  return {n,diff,slit,pixel,eff:Math.hypot(diff,slit,pixel)};
 }
 function slitI(x,p){
@@ -4347,13 +4364,18 @@ function slitI(x,p){
 function planck(lambda){return (780/lambda)**5*Math.expm1(1.4387769e7/(780*2900))/Math.expm1(1.4387769e7/(lambda*2900))}
 const continuum=range(401,i=>[380+i,.13*planck(380+i)]);
 function profile(p, lines){
- const lo=windowX(p), dx=p.D/p.K;
+ const lo=windowX(p);
+ if(lo===null||!Number.isFinite(p?.K)||p.K<=0||!Number.isFinite(p?.D)||p.D<=0)return [];
+ const dx=p.D/p.K;
  const out=range(p.K,i=>{const x=lo+(i+.5)*dx;return {x,l:x>0?wavelength(x,p):null,y:0}});
  for(const [lambda,weight] of lines){
   const hit=position(lambda,p);
   if(!hit||!(weight>0))continue;
+  const w=widths(lambda,p), disp=dispersion(lambda,p);
+  if(!w||!disp)continue;
   const center=hit.x;
-  const sigma=widths(lambda,p).eff*dispersion(lambda,p)/2.35482;
+  const sigma=w.eff*disp/2.35482;
+  if(!Number.isFinite(sigma)||sigma<=0)continue;
   const from=Math.max(0,Math.floor((center-5*sigma-lo)/dx));
   const to=Math.min(out.length-1,Math.ceil((center+5*sigma-lo)/dx));
   for(let i=from;i<=to;i++)out[i].y+=p.power*weight*(p.slit/base.slit)/sigma*Math.exp(-.5*((out[i].x-center)/sigma)**2);
@@ -4364,11 +4386,15 @@ function peaks(data,min){
  return data.filter((v,i)=>i>0&&i<data.length-1&&v.y>=min&&v.y>data[i-1].y&&v.y>=data[i+1].y);
 }
 function resolve(pair,p,split=false){
+ const lo=windowX(p);
+ const hits=pair.map(l=>position(l,p));
+ if(lo===null||hits.some(h=>!h)||!Number.isFinite(p?.K)||p.K<=0)return null;
  const data=split?components(pair,p):profile(p,pair.map(x=>[x,1]));
+ if(!data.length)return null;
  const max=Math.max(...data.map(v=>v.y));
  const pp=peaks(data,max*.2);
- const xs=pair.map(l=>position(l,p).x);
- const inside=xs.every(x=>x>=windowX(p)&&x<=windowX(p)+p.D);
+ const xs=hits.map(h=>h.x);
+ const inside=xs.every(x=>x>=lo&&x<=lo+p.D);
  const dip=pp.length>=2?1-Math.min(...data.filter(v=>v.x>=pp[0].x&&v.x<=pp[1].x).map(v=>v.y))/Math.min(pp[0].y,pp[1].y):0;
  const pixels=(xs[1]-xs[0])/(p.D/p.K);
  return {data,pixels,dip,inside,peakCount:pp.length,ok:inside&&pixels>=2&&dip>=.15};
@@ -4732,7 +4758,6 @@ function bench(lines,double=false){
 }
 
 const T=OpticalEngine;
-const bound=(v,min,max)=>Math.max(min,Math.min(max,v));
 const waveChannels=[['蓝',450,'#4b92ff'],['绿',532,'#64f0a0'],['红',635,'#ff6973']];
 const vector=(...xyz)=>new T.Vector3(...xyz);
 const scenes=new Map();
