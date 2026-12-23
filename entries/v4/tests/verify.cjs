@@ -224,5 +224,75 @@ require('../js/plot.js');
   check('非法光栅周期被拦截', invalidWaveguide);
 }
 
+/* 14. 0 级衍射、探测器背面光线与非正输入防护。 */
+{
+  const p = base({ linesPerMm: 600, centerNm: 580, distanceMm: 200 });
+  const expectedY0 = -p.distanceMm * Math.tan(p.thetaC);
+  const y0 = P.yForLambda(p, 589, 0);
+  const disp0 = P.dispersion(p, 589, 0);
+  const inst0 = P.instrument(p, 589, 0);
+  check('m=0 不被强转为 m=1（lambdaAtY/yForLambda/dispersion/instrument）',
+    Number.isNaN(P.lambdaAtY(p, 0, 0)) &&
+    Number.isNaN(P.lambdaAtY(p, 0, NaN)) &&
+    y0 != null && Math.abs(y0 - expectedY0) < 1e-9 &&
+    disp0 === 0 &&
+    inst0.Rgrating === 0 &&
+    inst0.dispersion === 0 &&
+    Number.isNaN(inst0.dLamDiff) &&
+    Number.isNaN(inst0.dLamSlit) &&
+    Number.isNaN(inst0.dLam) &&
+    Number.isNaN(inst0.fwhmMm),
+    'y0=' + (y0 == null ? 'null' : y0.toFixed(3)) + ' mm');
+
+  check('省略或传入 null 级次仍默认按 m=1 计算',
+    P.lambdaAtY(p, 0) === P.lambdaAtY(p, 0, 1) &&
+    P.lambdaAtY(p, 0, null) === P.lambdaAtY(p, 0, 1) &&
+    P.yForLambda(p, 589) === P.yForLambda(p, 589, 1) &&
+    P.yForLambda(p, 589, null) === P.yForLambda(p, 589, 1) &&
+    P.dispersion(p, 589) === P.dispersion(p, 589, 1) &&
+    P.instrument(p, 589).dLam === P.instrument(p, 589, 1).dLam);
+
+  const rearP = base({ linesPerMm: 1200, centerNm: 780, distanceMm: 200 });
+  check('探测器背面光线被拒（g=1200, centerNm=780, lam=450, m=-1）',
+    P.yForLambda(rearP, 450, -1) === null &&
+    Number.isNaN(P.dispersion(rearP, 450, -1)) &&
+    Number.isNaN(P.instrument(rearP, 450, -1).fwhmMm));
+
+  const grazeP = base({ linesPerMm: 1000 });
+  const grazeGs = P.gratingScreen({ wavelengthNm: 1000, linesPerMm: 1000, distanceMm: 200, screenWidthMm: 500, samples: 4000 });
+  check('掠射角与非正波长均返回无效值',
+    P.yForLambda(grazeP, 1000, 1) === null &&
+    Number.isNaN(P.dispersion(grazeP, 1000, 1)) &&
+    !grazeGs.rows.find(r => r.m === 1).valid &&
+    P.yForLambda(p, 0, 1) === null &&
+    P.yForLambda(p, -500, 1) === null &&
+    Number.isNaN(P.dispersion(p, 0, 1)) &&
+    Number.isNaN(P.dispersion(p, -500, 0)));
+
+  const gs0 = P.gratingScreen({ wavelengthNm: 589, linesPerMm: 600, distanceMm: 200, screenWidthMm: 500, samples: 4000 });
+  const row0 = gs0.rows.find(r => r.m === 0);
+  check('gratingScreen 0 级相对误差有限且为 0%',
+    row0 && row0.valid && row0.inside && Number.isFinite(row0.errorPct) && row0.errorPct === 0,
+    'errorPct=' + (row0 ? row0.errorPct : 'missing'));
+
+  function throwsRange(fn) {
+    try { fn(); return false; } catch (e) { return e instanceof RangeError; }
+  }
+  const defParams = P.buildParams({ linesPerMm: undefined });
+  const nullParams = P.buildParams({ linesPerMm: null });
+  const defGs = P.gratingScreen({ wavelengthNm: undefined, linesPerMm: null });
+  check('非正刻线密度或波长抛出 RangeError，省略参数保留默认值',
+    throwsRange(() => P.buildParams({ linesPerMm: 0 })) &&
+    throwsRange(() => P.buildParams({ linesPerMm: -600 })) &&
+    throwsRange(() => P.gratingScreen({ wavelengthNm: 0 })) &&
+    throwsRange(() => P.gratingScreen({ wavelengthNm: -589 })) &&
+    throwsRange(() => P.gratingScreen({ linesPerMm: 0 })) &&
+    throwsRange(() => P.gratingScreen({ linesPerMm: -600 })) &&
+    defParams.linesPerMm === 600 &&
+    nullParams.linesPerMm === 600 &&
+    defGs.wavelengthNm === 589 &&
+    defGs.linesPerMm === 600);
+}
+
 console.log('\n' + (failures === 0 ? `ALL ${log.length} TESTS PASSED` : failures + ' TEST(S) FAILED'));
 process.exitCode = failures === 0 ? 0 : 1;
