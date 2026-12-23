@@ -80,12 +80,11 @@ def convergence(p,raw):
     normal=ph.detector(q,[[w,1]],0)
     symmetry=max(abs(a-b) for a,b in zip(normal['intensity'],reversed(mirrored['intensity'])))
     # Independent midpoint angular quadrature of the slit, using a fine kernel CDF.
-    kernel_integral,_=ad.kernel(40,.0025)
+    fine_cdf=ad.kernel_cdf(40,.0025)
     sb=q['order']*w*q['density']*1e-6; L=q['distance']*10; n=q['pixels']; pitch=q['detector']/n
+    edge=q['center']-q['detector']/2
     width0=ph.dispersion(w,q)*w/(abs(q['order'])*q['density']*q['illumination'])
-    def fine_cdf(t):
-        delta=.0005
-        return max(0,min(1,(kernel_integral(t+delta)-kernel_integral(t-delta))/(2*delta)))
+    support=40*width0
     quadrature=[]
     for rays in (81,321):
         out=[0.0]*n
@@ -94,8 +93,14 @@ def convergence(p,raw):
             sinbeta=sb-math.sin(alpha)
             if abs(sinbeta)>=1: continue
             cx=L*sinbeta/math.sqrt(1-sinbeta*sinbeta)
-            for i,x in enumerate(reference['x_mm']):
-                out[i]+=(fine_cdf((x+pitch/2-cx)/width0)-fine_cdf((x-pitch/2-cx)/width0))/rays
+            first=max(0,math.floor((cx-support-edge)/pitch))
+            last=min(n,math.ceil((cx+support-edge)/pitch))
+            if first>=last: continue
+            left_cdf=fine_cdf((edge+first*pitch-cx)/width0)
+            for i in range(first,last):
+                right_cdf=fine_cdf((edge+(i+1)*pitch-cx)/width0)
+                out[i]+=(right_cdf-left_cdf)/rays
+                left_cdf=right_cdf
         quadrature.append(out)
     quadrature_delta=sum(abs(a-b) for a,b in zip(*quadrature))/max(sum(quadrature[-1]),1e-15)
     local_error=sum(abs(a-b) for a,b in zip(reference['raw_intensity'],quadrature[-1]))/max(sum(quadrature[-1]),1e-15)
@@ -229,12 +234,12 @@ def recognition_study(p,raw):
     split=raw.get('split','test')
     if split not in ('development','test'):raise ValueError('无效数据分组')
     rng=random.Random(seed+(0 if split=='development' else 10000019))
-    classes=list(ph.REFERENCES);results=[]
+    classes=list(ph.REFERENCES);templates=ph.reference_templates(p);results=[]
     def classify(lines,noise,source):
         q={**p,'source':source,'noise':0}
         data=ph.detector(q,lines,0)
         data={**data,'intensity':[max(0,y+rng.gauss(0,noise)) for y in data['intensity']]}
-        return data,ph.identify(data,q)
+        return data,ph.identify(data,q,templates=templates)
     for noise in levels:
         rows=[];matrix={key:{other:0 for other in classes+['reject']} for key in classes}
         for key in classes:
