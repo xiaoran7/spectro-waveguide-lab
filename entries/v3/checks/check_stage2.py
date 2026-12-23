@@ -1,4 +1,4 @@
-import sys, json, math, io, zipfile
+import sys, json, math, io, csv, zipfile
 from pathlib import Path
 root=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(root))
@@ -41,13 +41,33 @@ assert any(a is None for a in applied['data']['wavelength_nm'])
 try:re.apply_calibration({**p,'distance':10},{'calibration':cal,'data':data})
 except ValueError:pass
 else:raise AssertionError('stale calibration accepted')
-csv='pixel,intensity\n'+'\n'.join(f'{i},{y}' for i,y in enumerate(data['intensity']))
-imported=re.imported_spectrum(p,{'csv':csv})
+csv_text='pixel,intensity\n'+'\n'.join(f'{i},{y}' for i,y in enumerate(data['intensity']))
+imported=re.imported_spectrum(p,{'csv':csv_text})
 assert len(imported['data']['intensity'])==p['pixels']
 record={'schema':'spectra.experiment.v2','type':'检查','result':applied,'images':[]}
 bundle=re.experiment_bundle({'record':record})
 with zipfile.ZipFile(io.BytesIO(bundle)) as z:
-    assert z.testzip() is None and any(n.endswith('.csv') for n in z.namelist())
+    assert z.testzip() is None and 'result_data.csv' in z.namelist()
+    rows=list(csv.reader(io.StringIO(z.read('result_data.csv').decode('utf-8-sig'))))
+    assert rows[0]==['pixel','x_mm','wavelength_nm','geometric_wavelength_nm','relative_intensity','raw_weight']
+    assert len(rows)-1==p['pixels']
+    assert any(r[2]=='' and r[3]!='' for r in rows[1:])
+    assert any(r[2]!='' and r[3]!='' for r in rows[1:])
+uncalibrated_bundle=re.experiment_bundle({'record':{'schema':'spectra.experiment.v2','type':'未标定检查','result':{'data':data},'images':[]}})
+with zipfile.ZipFile(io.BytesIO(uncalibrated_bundle)) as z:
+    rows=list(csv.reader(io.StringIO(z.read('result_data.csv').decode('utf-8-sig'))))
+    assert rows[0]==['pixel','x_mm','wavelength_nm','relative_intensity','raw_weight']
+zero_order_data=ph.simulate(ph.parameters({'order':0}),False)['data']
+zero_bundle=re.experiment_bundle({'record':{'schema':'spectra.experiment.v2','type':'零级检查','result':{'data':zero_order_data},'images':[]}})
+with zipfile.ZipFile(io.BytesIO(zero_bundle)) as z:
+    rows=list(csv.reader(io.StringIO(z.read('result_data.csv').decode('utf-8-sig'))))
+    assert rows[0]==['pixel','x_mm','wavelength_nm','relative_intensity','raw_weight']
+    assert all(r[2]=='' for r in rows[1:])
+for bad_val in (float('nan'),float('inf'),float('-inf')):
+    bad_record={'schema':'spectra.experiment.v2','type':'异常值检查','result':{'data':{'x_mm':[0.0],'wavelength_nm':[500.0],'intensity':[bad_val]}},'images':[]}
+    try:re.experiment_bundle({'record':bad_record})
+    except ValueError:pass
+    else:raise AssertionError(f'non-finite bundle accepted: {bad_val}')
 c=re.convergence(p,{})
 assert c['symmetry_max_abs']<1e-6
 assert c['rows'][2]['relative_l1_to_reference']<.02
