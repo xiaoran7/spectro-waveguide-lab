@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { AccessibleCanvas } from "../../components/AccessibleCanvas";
 import { computeGratingLinePosition, doubleSlitFringeSpacingMm } from "../../physics/grating";
 import { wavelengthToCss } from "../../physics/wavelengthColor";
 import type { AbsorptionMedium } from "../../physics/absorptionAndPhoto";
@@ -18,10 +19,18 @@ interface OpticalBenchCanvasProps {
   hoveredWavelengthNm: number | null;
   motionEnabled: boolean;
   onConfigChange: (next: SpectrometerConfig) => void;
+  onStatusChange?: (message: string) => void;
   canvasRef?: React.RefObject<HTMLCanvasElement | null>;
 }
 
 type DragTarget = "slit" | "screen" | "detector" | null;
+type ActiveBenchTarget = Exclude<DragTarget, null>;
+
+const TARGET_LABELS: Record<ActiveBenchTarget, string> = {
+  screen: "观察屏距 L",
+  slit: "入射狭缝宽度 wₛ",
+  detector: "探测器中心位置"
+};
 
 const CSS_W = 880;
 const CSS_H = 280;
@@ -54,14 +63,26 @@ export function OpticalBenchCanvas({
   hoveredWavelengthNm,
   motionEnabled,
   onConfigChange,
+  onStatusChange,
   canvasRef: externalRef
 }: OpticalBenchCanvasProps) {
   const internalRef = useRef<HTMLCanvasElement>(null);
   const canvasRef = externalRef ?? internalRef;
   const [hoverTarget, setHoverTarget] = useState<DragTarget>(null);
   const [dragTarget, setDragTarget] = useState<DragTarget>(null);
+  const [kbTarget, setKbTarget] = useState<ActiveBenchTarget>("screen");
+  const [kbFocused, setKbFocused] = useState(false);
   const dragStartRef = useRef<{ y: number; initCenterMm: number }>({ y: 0, initCenterMm: 0 });
   const phaseRef = useRef(0);
+
+  const kbTargets: ActiveBenchTarget[] =
+    mode === "double-slit"
+      ? []
+      : mode === "multi-wavelength"
+        ? ["screen", "slit", "detector"]
+        : ["screen", "slit"];
+  const effectiveKbTarget: ActiveBenchTarget | null =
+    kbTargets.length === 0 ? null : kbTargets.includes(kbTarget) ? kbTarget : kbTargets[0];
 
   const screenX = distanceToScreenX(config.screenDistanceMm);
   const maxDisplayMm = Math.max(130, config.detectorCenterMm + config.detectorWidthMm * 0.72);
@@ -149,6 +170,71 @@ export function OpticalBenchCanvas({
     }
   };
 
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLCanvasElement>) => {
+    if (!effectiveKbTarget || kbTargets.length === 0) return;
+
+    if (e.key === "[" || e.key === "]") {
+      e.preventDefault();
+      const curIdx = kbTargets.indexOf(effectiveKbTarget);
+      const nextIdx =
+        (curIdx + (e.key === "]" ? 1 : -1) + kbTargets.length) % kbTargets.length;
+      const nextTarget = kbTargets[nextIdx];
+      setKbTarget(nextTarget);
+      const valText =
+        nextTarget === "screen"
+          ? `${config.screenDistanceMm} mm`
+          : nextTarget === "slit"
+            ? `${config.slitWidthMm.toFixed(2)} mm`
+            : `${config.detectorCenterMm.toFixed(1)} mm`;
+      onStatusChange?.(
+        `2D 光路已选中${TARGET_LABELS[nextTarget]}（当前 ${valText}），使用方向键微调，Shift+方向键粗调`
+      );
+      return;
+    }
+
+    if (e.key === "Escape") {
+      setKbFocused(false);
+      e.currentTarget.blur();
+      onStatusChange?.("已退出 2D 光路画布键盘调节");
+      return;
+    }
+
+    const isInc = e.key === "ArrowRight" || e.key === "ArrowUp" || e.key === "PageUp";
+    const isDec = e.key === "ArrowLeft" || e.key === "ArrowDown" || e.key === "PageDown";
+    if (!isInc && !isDec) return;
+
+    e.preventDefault();
+    const dir = isInc ? 1 : -1;
+    const isPage = e.key === "PageUp" || e.key === "PageDown";
+    const isCoarse = e.shiftKey || isPage;
+
+    if (effectiveKbTarget === "screen") {
+      const step = isPage ? 25 : isCoarse ? 20 : 5;
+      const nextL = Math.max(100, Math.min(300, config.screenDistanceMm + dir * step));
+      if (nextL !== config.screenDistanceMm) {
+        onConfigChange({ ...config, screenDistanceMm: nextL });
+      }
+      onStatusChange?.(`屏距 L = ${nextL} mm`);
+    } else if (effectiveKbTarget === "slit") {
+      const step = isCoarse ? 0.1 : 0.02;
+      const nextSlit = Math.max(
+        0.05,
+        Math.min(1.0, Math.round((config.slitWidthMm + dir * step) * 100) / 100)
+      );
+      if (nextSlit !== config.slitWidthMm) {
+        onConfigChange({ ...config, slitWidthMm: nextSlit });
+      }
+      onStatusChange?.(`入射狭缝宽度 wₛ = ${nextSlit.toFixed(2)} mm`);
+    } else if (effectiveKbTarget === "detector") {
+      const step = isPage ? 15 : isCoarse ? 10 : 2;
+      const nextCenter = Math.max(0, Math.min(220, Math.round(config.detectorCenterMm + dir * step)));
+      if (nextCenter !== config.detectorCenterMm) {
+        onConfigChange({ ...config, detectorCenterMm: nextCenter });
+      }
+      onStatusChange?.(`探测器中心 = ${nextCenter.toFixed(1)} mm`);
+    }
+  };
+
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) {
@@ -208,8 +294,9 @@ export function OpticalBenchCanvas({
       ctx.setLineDash([]);
 
       // Distance bracket L between grating and screen
+      const highlightedTarget = dragTarget ?? hoverTarget ?? (kbFocused ? effectiveKbTarget : null);
       ctx.strokeStyle =
-        dragTarget === "screen" || hoverTarget === "screen"
+        highlightedTarget === "screen"
           ? "#38bdf8"
           : "rgba(148, 163, 184, 0.35)";
       ctx.lineWidth = 1.2;
@@ -223,7 +310,7 @@ export function OpticalBenchCanvas({
       ctx.lineTo(screenX, bracketY + 4);
       ctx.stroke();
       ctx.fillStyle =
-        dragTarget === "screen" || hoverTarget === "screen" ? "#7dd3fc" : "#94a3b8";
+        highlightedTarget === "screen" ? "#7dd3fc" : "#94a3b8";
       ctx.font = '500 11.5px Inter, "HarmonyOS Sans SC", sans-serif';
       ctx.textAlign = "center";
       ctx.fillText(`L = ${config.screenDistanceMm} mm（左右可拖）`, (GRATING_X + screenX) / 2, bracketY - 6);
@@ -311,7 +398,7 @@ export function OpticalBenchCanvas({
       }
 
       // Entrance slit jaws (draggable)
-      const slitActive = dragTarget === "slit" || hoverTarget === "slit";
+      const slitActive = highlightedTarget === "slit";
       const slitGap = Math.max(3, Math.min(18, config.slitWidthMm * 22));
       ctx.strokeStyle = slitActive ? "#38bdf8" : "#94a3b8";
       ctx.lineWidth = 4.5;
@@ -488,7 +575,7 @@ export function OpticalBenchCanvas({
       }
 
       // Movable observation screen track & active detector window
-      const screenActive = dragTarget === "screen" || hoverTarget === "screen";
+      const screenActive = highlightedTarget === "screen";
       ctx.strokeStyle = screenActive ? "#7dd3fc" : "rgba(148, 163, 184, 0.5)";
       ctx.lineWidth = 3.5;
       ctx.beginPath();
@@ -503,7 +590,7 @@ export function OpticalBenchCanvas({
       ctx.fill();
 
       if (mode === "multi-wavelength") {
-        const detActive = dragTarget === "detector" || hoverTarget === "detector";
+        const detActive = highlightedTarget === "detector";
         ctx.strokeStyle = detActive ? "#7dd3fc" : "#38bdf8";
         ctx.lineWidth = detActive ? 7 : 5.5;
         ctx.beginPath();
@@ -523,12 +610,13 @@ export function OpticalBenchCanvas({
         ctx.fillText("探测器", screenX + 34, midDetY + 4);
       }
 
-      // Active drag floating readout badge
-      if (dragTarget) {
+      // Active drag or keyboard focus floating readout badge
+      const activeBadgeTarget = dragTarget ?? (kbFocused ? effectiveKbTarget : null);
+      if (activeBadgeTarget) {
         const label =
-          dragTarget === "screen"
+          activeBadgeTarget === "screen"
             ? `屏距 L = ${config.screenDistanceMm} mm`
-            : dragTarget === "slit"
+            : activeBadgeTarget === "slit"
               ? `狭缝宽度 wₛ = ${config.slitWidthMm.toFixed(2)} mm`
               : `探测器中心 = ${config.detectorCenterMm.toFixed(1)} mm`;
         ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
@@ -580,6 +668,8 @@ export function OpticalBenchCanvas({
     motionEnabled,
     dragTarget,
     hoverTarget,
+    kbFocused,
+    effectiveKbTarget,
     screenX,
     detLow,
     detHigh,
@@ -597,9 +687,26 @@ export function OpticalBenchCanvas({
         ? "ns-resize"
         : "default";
 
+  const modeTitle =
+    mode === "double-slit"
+      ? `双缝干涉光路（λ = ${dsWavelengthNm} nm，缝距 ${dsSeparationMm.toFixed(2)} mm，屏距 ${dsDistanceMm} mm）`
+      : mode === "absorption"
+        ? `吸收光谱 2D 分光光路（介质 ${absorptionMedium.name}，g = ${config.grooveDensityPerMm} 条/mm，L = ${config.screenDistanceMm} mm）`
+        : mode === "monochromatic"
+          ? `单色光 2D 光栅衍射光路（λ = ${monoWavelengthNm} nm，g = ${config.grooveDensityPerMm} 条/mm，L = ${config.screenDistanceMm} mm）`
+          : `2D 分光光路实验台（光源 ${activeSource.name}，g = ${config.grooveDensityPerMm} 条/mm，L = ${config.screenDistanceMm} mm，狭缝 ${config.slitWidthMm.toFixed(2)} mm）`;
+
+  const descriptionText =
+    kbTargets.length > 0
+      ? `${modeTitle}。当前键盘调节目标：${effectiveKbTarget ? TARGET_LABELS[effectiveKbTarget] : "无"}。按左右方括号键 [ 或 ] 切换狭缝、屏距与探测器，按方向键或 PageUp/PageDown 调节数值，Shift+方向键粗调，按 Escape 退出。`
+      : `${modeTitle}。展示双缝干涉衍射条纹光路分布。`;
+
   return (
-    <canvas
+    <AccessibleCanvas
       ref={canvasRef}
+      interactive={kbTargets.length > 0}
+      label={modeTitle}
+      description={descriptionText}
       style={{ cursor }}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
@@ -608,6 +715,9 @@ export function OpticalBenchCanvas({
       onPointerLeave={() => {
         if (!dragTarget) setHoverTarget(null);
       }}
+      onFocus={() => setKbFocused(true)}
+      onBlur={() => setKbFocused(false)}
+      onKeyDown={handleKeyDown}
     />
   );
 }

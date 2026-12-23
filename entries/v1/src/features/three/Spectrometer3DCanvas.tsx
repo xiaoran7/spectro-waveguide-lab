@@ -9,7 +9,7 @@ import {
   X
 } from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { Frac, MathEq, Var } from "../../components/FormulaMath";
@@ -54,10 +54,19 @@ interface Spectrometer3DCanvasProps {
   motionEnabled: boolean;
   onConfigChange: (next: SpectrometerConfig) => void;
   onSourceChange: (nextSourceId: string) => void;
+  onStatusChange?: (message: string) => void;
 }
 
 type CameraPreset = "orbit" | "top" | "detector" | "grating";
 type ActivePartId = "lamp" | "slit" | "grating" | "screen";
+
+const PART_ORDER: ActivePartId[] = ["screen", "slit", "grating", "lamp"];
+const PART_LABELS: Record<ActivePartId, string> = {
+  lamp: "光谱灯光源",
+  slit: "微调入射狭缝",
+  grating: "全息衍射光栅",
+  screen: "移动观察屏"
+};
 
 const CAMERA_PRESETS: Record<
   CameraPreset,
@@ -85,13 +94,16 @@ export function Spectrometer3DCanvas({
   dsDistanceMm,
   motionEnabled,
   onConfigChange,
-  onSourceChange
+  onSourceChange,
+  onStatusChange
 }: Spectrometer3DCanvasProps) {
   const hostRef = useRef<HTMLDivElement>(null);
+  const descId = useId();
   const [camPreset, setCamPreset] = useState<CameraPreset>("orbit");
   const [showCurtain, setShowCurtain] = useState<boolean>(true);
   const [showPins, setShowPins] = useState<boolean>(true);
   const [activePart, setActivePart] = useState<ActivePartId | null>(null);
+  const [kbPart, setKbPart] = useState<ActivePartId>("screen");
   const [popoverPos, setPopoverPos] = useState<{ left: number; top: number }>({ left: 24, top: 64 });
   const [dragStatus, setDragStatus] = useState<string | null>(null);
   const [hoverCursor, setHoverCursor] = useState<"grab" | "ew-resize" | "ns-resize" | "pointer">("grab");
@@ -108,6 +120,16 @@ export function Spectrometer3DCanvas({
   configRef.current = config;
   const onConfigChangeRef = useRef(onConfigChange);
   onConfigChangeRef.current = onConfigChange;
+  const onSourceChangeRef = useRef(onSourceChange);
+  onSourceChangeRef.current = onSourceChange;
+  const onStatusChangeRef = useRef(onStatusChange);
+  onStatusChangeRef.current = onStatusChange;
+  const sourceIdRef = useRef(sourceId);
+  sourceIdRef.current = sourceId;
+  const availableSourcesRef = useRef(availableSources);
+  availableSourcesRef.current = availableSources;
+  const kbPartRef = useRef<ActivePartId>(kbPart);
+  kbPartRef.current = kbPart;
   const motionRef = useRef(motionEnabled);
   motionRef.current = motionEnabled;
   const showPinsRef = useRef(showPins);
@@ -514,6 +536,10 @@ export function Spectrometer3DCanvas({
 
     // Direct 3D Raycasting Drag (screen rail L & micrometer slit w_s) + Click-to-configure popovers
     const domEl = studio.renderer.domElement;
+    domEl.tabIndex = 0;
+    domEl.setAttribute("role", "application");
+    domEl.setAttribute("aria-describedby", descId);
+    domEl.classList.add("accessible-canvas", "accessible-canvas-interactive");
     const raycaster = new THREE.Raycaster();
     const ndc = new THREE.Vector2();
     const benchPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -opticalY);
@@ -618,10 +644,94 @@ export function Spectrometer3DCanvas({
       }
     };
 
+    const onKeyDown = (ev: KeyboardEvent) => {
+      const part = kbPartRef.current;
+
+      if (ev.key === "[" || ev.key === "]") {
+        ev.preventDefault();
+        const curIdx = PART_ORDER.indexOf(part);
+        const nextPart =
+          PART_ORDER[(curIdx + (ev.key === "]" ? 1 : -1) + PART_ORDER.length) % PART_ORDER.length];
+        kbPartRef.current = nextPart;
+        setKbPart(nextPart);
+        const msg = `3D 实验台已选中${PART_LABELS[nextPart]}，按方向键调节参数，按 Enter 打开调节浮窗`;
+        setDragStatus(`键盘焦点：${PART_LABELS[nextPart]}`);
+        onStatusChangeRef.current?.(msg);
+        return;
+      }
+
+      if (ev.key === "Enter" || ev.key === " ") {
+        ev.preventDefault();
+        openPopoverNearPart(part);
+        onStatusChangeRef.current?.(`已打开${PART_LABELS[part]}参数浮窗`);
+        return;
+      }
+
+      if (ev.key === "Escape") {
+        setActivePart(null);
+        setDragStatus(null);
+        onStatusChangeRef.current?.("已关闭 3D 实验台浮窗");
+        return;
+      }
+
+      const isInc = ev.key === "ArrowRight" || ev.key === "ArrowUp" || ev.key === "PageUp";
+      const isDec = ev.key === "ArrowLeft" || ev.key === "ArrowDown" || ev.key === "PageDown";
+      if (!isInc && !isDec) return;
+
+      ev.preventDefault();
+      const dir = isInc ? 1 : -1;
+      const isPage = ev.key === "PageUp" || ev.key === "PageDown";
+      const isCoarse = ev.shiftKey || isPage;
+      const cfg = configRef.current;
+
+      if (part === "screen") {
+        const step = isPage ? 25 : isCoarse ? 20 : 5;
+        const nextL = Math.max(100, Math.min(300, cfg.screenDistanceMm + dir * step));
+        if (nextL !== cfg.screenDistanceMm) {
+          onConfigChangeRef.current({ ...cfg, screenDistanceMm: nextL });
+        }
+        const msg = `3D 导轨调节屏距 L = ${nextL} mm`;
+        setDragStatus(msg);
+        onStatusChangeRef.current?.(msg);
+      } else if (part === "slit") {
+        const step = isCoarse ? 0.1 : 0.02;
+        const nextSlit = Math.max(
+          0.05,
+          Math.min(1.0, Math.round((cfg.slitWidthMm + dir * step) * 100) / 100)
+        );
+        if (nextSlit !== cfg.slitWidthMm) {
+          onConfigChangeRef.current({ ...cfg, slitWidthMm: nextSlit });
+        }
+        const msg = `3D 千分尺调节狭缝 wₛ = ${nextSlit.toFixed(2)} mm`;
+        setDragStatus(msg);
+        onStatusChangeRef.current?.(msg);
+      } else if (part === "grating") {
+        const step = isPage ? 100 : isCoarse ? 50 : 10;
+        const nextG = Math.max(300, Math.min(1200, cfg.grooveDensityPerMm + dir * step));
+        if (nextG !== cfg.grooveDensityPerMm) {
+          onConfigChangeRef.current({ ...cfg, grooveDensityPerMm: nextG });
+        }
+        const msg = `3D 全息光栅刻线密度 g = ${nextG} 条/mm`;
+        setDragStatus(msg);
+        onStatusChangeRef.current?.(msg);
+      } else if (part === "lamp") {
+        const sources = availableSourcesRef.current;
+        if (sources.length > 0) {
+          const curIdx = Math.max(0, sources.findIndex((s) => s.id === sourceIdRef.current));
+          const nextSource = sources[(curIdx + dir + sources.length) % sources.length];
+          onSourceChangeRef.current(nextSource.id);
+          const msg = `已切换光谱灯光源：${nextSource.shortName}`;
+          setDragStatus(msg);
+          onStatusChangeRef.current?.(msg);
+        }
+      }
+    };
+
     domEl.addEventListener("pointerdown", onPointerDown);
     domEl.addEventListener("pointermove", onPointerMove);
     domEl.addEventListener("pointerup", onPointerUp);
     domEl.addEventListener("pointercancel", onPointerUp);
+    domEl.addEventListener("keydown", onKeyDown);
 
     const resizeObserver = new ResizeObserver(() => {
       studio.resize(container.clientWidth || 860, canvasH);
@@ -720,6 +830,7 @@ export function Spectrometer3DCanvas({
       domEl.removeEventListener("pointermove", onPointerMove);
       domEl.removeEventListener("pointerup", onPointerUp);
       domEl.removeEventListener("pointercancel", onPointerUp);
+      domEl.removeEventListener("keydown", onKeyDown);
       controls.dispose();
       breadTex.dispose();
       holoTex.dispose();
@@ -1073,6 +1184,17 @@ export function Spectrometer3DCanvas({
     showCurtain
   ]);
 
+  const canvasLabel = `3D 精密光学实验台（光源 ${activeSource.name}，g = ${config.grooveDensityPerMm} 条/mm，L = ${config.screenDistanceMm} mm，wₛ = ${config.slitWidthMm.toFixed(2)} mm）`;
+  const canvasDesc = `${canvasLabel}。当前键盘选中部件：${PART_LABELS[kbPart]}。按左右方括号 [ 或 ] 切换观察屏、狭缝、光栅与光源，按方向键或 PageUp/PageDown 调节数值，按 Enter 或 Space 打开浮窗，按 Escape 关闭。`;
+
+  useEffect(() => {
+    const domEl = sceneRef.current?.studio.renderer.domElement;
+    if (!domEl) return;
+    domEl.setAttribute("aria-label", canvasLabel);
+    domEl.setAttribute("aria-describedby", descId);
+    domEl.textContent = canvasDesc;
+  }, [canvasLabel, canvasDesc, descId]);
+
   if (webglError) {
     return <div className="callout">{webglError}</div>;
   }
@@ -1082,6 +1204,9 @@ export function Spectrometer3DCanvas({
   return (
     <div style={{ position: "relative" }}>
       <div ref={hostRef} style={{ width: "100%", height: 440, cursor: hoverCursor }} />
+      <p id={descId} className="sr-only">
+        {canvasDesc}
+      </p>
 
       {/* Top Camera Presets & Overlays */}
       <div

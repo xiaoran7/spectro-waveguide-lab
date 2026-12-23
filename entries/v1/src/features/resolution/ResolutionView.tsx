@@ -1,7 +1,9 @@
 import { Camera, DownloadSimple, Sparkle } from "@phosphor-icons/react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { AccessibleCanvas } from "../../components/AccessibleCanvas";
 import { Frac, MathEq, Sqrt, Var } from "../../components/FormulaMath";
 import { HelpTip } from "../../components/HelpTip";
+import { LiveStatusRegion } from "../../components/LiveStatusRegion";
 import { SliderControl } from "../../components/SliderControl";
 import { DOUBLET_PRESETS, ENGINEERING_PRESETS } from "../../data/spectraDb";
 import { analyzeDoubletResolution, computeBroadeningBreakdown } from "../../physics/spectrometer";
@@ -24,6 +26,7 @@ export function ResolutionView({ config, onConfigChange }: ResolutionViewProps) 
   const [order, setOrder] = useState<number>(1);
   const [draggingPhase, setDraggingPhase] = useState(false);
   const [phaseHover, setPhaseHover] = useState<{ g: number; slit: number } | null>(null);
+  const [liveStatus, setLiveStatus] = useState("");
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const phaseCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -573,6 +576,50 @@ export function ResolutionView({ config, onConfigChange }: ResolutionViewProps) 
     onConfigChange({ ...config, grooveDensityPerMm: g, slitWidthMm: slit });
   };
 
+  const handlePhaseKeyDown = (e: React.KeyboardEvent<HTMLCanvasElement>) => {
+    if (e.key === "Escape") {
+      setPhaseHover(null);
+      e.currentTarget.blur();
+      setLiveStatus("已退出二维分辨相图键盘调节");
+      return;
+    }
+
+    let nextG = Math.max(PHASE_G_MIN, Math.min(PHASE_G_MAX, config.grooveDensityPerMm));
+    let nextSlit = Math.max(PHASE_SLIT_MIN, Math.min(PHASE_SLIT_MAX, config.slitWidthMm));
+    const gStep = e.key === "PageUp" || e.key === "PageDown" ? 100 : e.shiftKey ? 50 : 10;
+    const slitStep = e.key === "PageUp" || e.key === "PageDown" ? 0.1 : e.shiftKey ? 0.05 : 0.01;
+    let handled = true;
+
+    if (e.key === "ArrowRight") {
+      nextG = Math.min(PHASE_G_MAX, nextG + gStep);
+    } else if (e.key === "ArrowLeft") {
+      nextG = Math.max(PHASE_G_MIN, nextG - gStep);
+    } else if (e.key === "ArrowDown") {
+      nextSlit = Math.min(PHASE_SLIT_MAX, Math.round((nextSlit + slitStep) * 100) / 100);
+    } else if (e.key === "ArrowUp") {
+      nextSlit = Math.max(PHASE_SLIT_MIN, Math.round((nextSlit - slitStep) * 100) / 100);
+    } else if (e.key === "PageUp") {
+      nextG = Math.min(PHASE_G_MAX, nextG + gStep);
+    } else if (e.key === "PageDown") {
+      nextG = Math.max(PHASE_G_MIN, nextG - gStep);
+    } else if (e.key === "Home") {
+      nextG = PHASE_G_MIN;
+    } else if (e.key === "End") {
+      nextG = PHASE_G_MAX;
+    } else {
+      handled = false;
+    }
+
+    if (!handled) return;
+    e.preventDefault();
+    const nextCfg = { ...config, grooveDensityPerMm: nextG, slitWidthMm: nextSlit };
+    onConfigChange(nextCfg);
+    const nextAnalysis = analyzeDoubletResolution(preset.lambda1Nm, preset.lambda2Nm, nextCfg, order);
+    setLiveStatus(
+      `相图工作点：g = ${nextG} 条/mm，狭缝 wₛ = ${nextSlit.toFixed(2)} mm，分辨状态：${nextAnalysis.statusLabel}，有效 FWHM ${nextAnalysis.effectiveFwhmNm.toFixed(3)} nm`
+    );
+  };
+
   const handleApplySodiumOptimal = () => {
     const sodiumPreset = ENGINEERING_PRESETS.find((p) => p.id === "high-res-sodium");
     if (sodiumPreset) {
@@ -736,7 +783,11 @@ export function ResolutionView({ config, onConfigChange }: ResolutionViewProps) 
               </span>
             </div>
             <div className="viewport-frame">
-              <canvas ref={canvasRef} />
+              <AccessibleCanvas
+                ref={canvasRef}
+                label={`双谱线放大轮廓图（${preset.lambda1Nm} 与 ${preset.lambda2Nm} nm，状态：${analysis.statusLabel}）`}
+                description={`双谱线 ${preset.name}，间隔 Δλ = ${analysis.deltaLambdaNm.toFixed(1)} nm，有效 FWHM = ${analysis.effectiveFwhmNm.toFixed(3)} nm（衍射 ${broadening.diffractionFwhmNm.toFixed(3)}、狭缝 ${broadening.slitFwhmNm.toFixed(3)}、像素 ${broadening.pixelFwhmNm.toFixed(3)} nm），判定结果：${analysis.statusLabel}。`}
+              />
             </div>
           </section>
 
@@ -746,7 +797,7 @@ export function ResolutionView({ config, onConfigChange }: ResolutionViewProps) 
                 <h2 className="panel-title">二维分辨相图（g × wₛ）</h2>
                 <HelpTip
                   title="点击或拖拽工作点"
-                  body="绿区代表可清晰分辨，黄区临界，红区混叠；拖动图中白色圆点可实时跨越物理分辨边界。"
+                  body="绿区代表可清晰分辨，黄区临界，红区混叠；拖动图中白色圆点或使用方向键可实时跨越物理分辨边界。"
                 />
               </div>
               <div className="row-inline">
@@ -765,8 +816,11 @@ export function ResolutionView({ config, onConfigChange }: ResolutionViewProps) 
               </div>
             </div>
             <div className="viewport-frame">
-              <canvas
+              <AccessibleCanvas
                 ref={phaseCanvasRef}
+                interactive
+                label={`二维分辨相图（当前工作点 g = ${config.grooveDensityPerMm} 条/mm，wₛ = ${config.slitWidthMm.toFixed(2)} mm，${analysis.statusLabel}）`}
+                description={`横轴光栅刻线密度 g（${PHASE_G_MIN} 至 ${PHASE_G_MAX} 条/mm），纵轴入射狭缝 wₛ（${PHASE_SLIT_MIN.toFixed(2)} 至 ${PHASE_SLIT_MAX.toFixed(2)} mm），当前状态：${analysis.statusLabel}。按左右方向键调节 g，按上下方向键调节 wₛ，Shift+方向键粗调，Home/End 跳至最小或最大刻线密度，Escape 退出。`}
                 style={{ cursor: draggingPhase ? "grabbing" : "crosshair" }}
                 onPointerDown={(e) => {
                   e.preventDefault();
@@ -788,7 +842,9 @@ export function ResolutionView({ config, onConfigChange }: ResolutionViewProps) 
                   }
                 }}
                 onPointerCancel={() => setDraggingPhase(false)}
+                onKeyDown={handlePhaseKeyDown}
               />
+              <LiveStatusRegion message={liveStatus} throttleMs={280} />
             </div>
           </section>
 

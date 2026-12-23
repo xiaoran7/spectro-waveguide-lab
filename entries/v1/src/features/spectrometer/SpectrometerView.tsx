@@ -8,8 +8,10 @@ import {
   Trash
 } from "@phosphor-icons/react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { AccessibleCanvas } from "../../components/AccessibleCanvas";
 import { Frac, MathEq, Sqrt, Var } from "../../components/FormulaMath";
 import { HelpTip } from "../../components/HelpTip";
+import { LiveStatusRegion } from "../../components/LiveStatusRegion";
 import { SliderControl } from "../../components/SliderControl";
 import { StudioSelect, StudioSwitch } from "../../components/StudioPrimitives";
 import { ALL_SOURCES } from "../../data/spectraDb";
@@ -71,6 +73,7 @@ export function SpectrometerView({
   const [dsEnvelope, setDsEnvelope] = useState(true);
 
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const [liveStatus, setLiveStatus] = useState<string>("");
   const spectrumCanvasRef = useRef<HTMLCanvasElement>(null);
 
   const activeSource: SpectrumSource = useMemo(() => {
@@ -701,6 +704,68 @@ export function SpectrometerView({
     hoverIdx
   ]);
 
+  const formatProbeStatus = (idx: number): string => {
+    if (mode === "multi-wavelength") {
+      const s = simResult.samples[idx];
+      if (!s) return "";
+      const wlText = s.invertedWavelengthNm ? `${s.invertedWavelengthNm.toFixed(2)} nm` : "未映射";
+      return `像素 #${s.pixelIndex}，位置 ${s.positionMm.toFixed(2)} mm，反演波长 ${wlText}，相对光强 ${s.intensity.toFixed(3)}`;
+    }
+    if (mode === "absorption") {
+      const s = absorptionSamples[idx];
+      if (!s) return "";
+      return `波长 ${s.wavelengthNm.toFixed(1)} nm，透射率 ${(s.transmittance * 100).toFixed(1)}%`;
+    }
+    if (mode === "monochromatic") {
+      const s = monoCoherentProfile[idx];
+      if (!s) return "";
+      return `衍射角 ${s.angleDeg.toFixed(2)}°，归一化光强 ${s.intensity.toFixed(3)}`;
+    }
+    const s = doubleSlitSamples[idx];
+    if (!s) return "";
+    return `屏位置 ${s.positionMm.toFixed(2)} mm，相对光强 ${s.intensity.toFixed(3)}`;
+  };
+
+  const handleChartKeyDown = (e: React.KeyboardEvent<HTMLCanvasElement>) => {
+    const probeLen =
+      mode === "multi-wavelength"
+        ? simResult.samples.length
+        : mode === "absorption"
+          ? absorptionSamples.length
+          : mode === "monochromatic"
+            ? monoCoherentProfile.length
+            : doubleSlitSamples.length;
+    if (probeLen === 0) return;
+
+    if (e.key === "Escape") {
+      setHoverIdx(null);
+      setLiveStatus("已清除光谱波长探针");
+      return;
+    }
+
+    let nextIdx: number | null = null;
+    const coarse = e.shiftKey ? 10 : 1;
+    if (e.key === "ArrowRight" || e.key === "ArrowUp") {
+      nextIdx = hoverIdx === null ? Math.floor(probeLen / 2) : Math.min(probeLen - 1, hoverIdx + coarse);
+    } else if (e.key === "ArrowLeft" || e.key === "ArrowDown") {
+      nextIdx = hoverIdx === null ? Math.floor(probeLen / 2) : Math.max(0, hoverIdx - coarse);
+    } else if (e.key === "PageUp") {
+      nextIdx = hoverIdx === null ? Math.floor(probeLen / 2) : Math.min(probeLen - 1, hoverIdx + 25);
+    } else if (e.key === "PageDown") {
+      nextIdx = hoverIdx === null ? Math.floor(probeLen / 2) : Math.max(0, hoverIdx - 25);
+    } else if (e.key === "Home") {
+      nextIdx = 0;
+    } else if (e.key === "End") {
+      nextIdx = probeLen - 1;
+    }
+
+    if (nextIdx === null) return;
+    e.preventDefault();
+    setHoverIdx(nextIdx);
+    const msg = formatProbeStatus(nextIdx);
+    if (msg) setLiveStatus(msg);
+  };
+
   const handleChartPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const probeLen =
       mode === "multi-wavelength"
@@ -1085,6 +1150,7 @@ export function SpectrometerView({
                     setUseCustomMix(false);
                     setSourceId(id);
                   }}
+                  onStatusChange={setLiveStatus}
                 />
               ) : (
                 <OpticalBenchCanvas
@@ -1099,6 +1165,7 @@ export function SpectrometerView({
                   hoveredWavelengthNm={hoveredWavelengthNm}
                   motionEnabled={motionEnabled}
                   onConfigChange={onConfigChange}
+                  onStatusChange={setLiveStatus}
                 />
               )}
             </div>
@@ -1117,16 +1184,35 @@ export function SpectrometerView({
               </h2>
               <span className="panel-hint">
                 {mode === "multi-wavelength" || mode === "absorption"
-                  ? "移动指针可双向高亮光路射线"
+                  ? "移动指针或按左右方向键探测波长"
                   : ""}
               </span>
             </div>
             <div className="viewport-frame">
-              <canvas
+              <AccessibleCanvas
                 ref={spectrumCanvasRef}
+                interactive
+                label={
+                  mode === "double-slit"
+                    ? `双缝干涉条纹与光强分布曲线（λ = ${dsWavelengthNm} nm）`
+                    : mode === "absorption"
+                      ? `吸收光谱带与透射率曲线（介质 ${absorptionMedium.name}）`
+                      : mode === "monochromatic"
+                        ? `有限缝数衍射角分布曲线（λ = ${monoWavelengthNm} nm，N = ${coherentSlitN} 缝）`
+                        : `暗室光谱带与光强波长曲线（光源 ${activeSource.name}，覆盖 ${simResult.wavelengthCoverageNm ? `${simResult.wavelengthCoverageNm[0].toFixed(0)} 至 ${simResult.wavelengthCoverageNm[1].toFixed(0)} nm` : "未对准"}）`
+                }
+                description={
+                  mode === "multi-wavelength"
+                    ? `当前光源 ${activeSource.name}，g = ${config.grooveDensityPerMm} 条/mm，L = ${config.screenDistanceMm} mm，理论分辨本领 ${Math.round(simResult.broadeningAt550Nm.theoreticalResolvingPower)}。使用左右方向键步进波长探针，Shift+方向键快进，Home/End 跳至首尾像素，Escape 清除探针。`
+                    : mode === "absorption"
+                      ? `当前吸收介质 ${absorptionMedium.name}，使用左右方向键查询各波长透射率，Home/End 跳至首尾，Escape 清除探针。`
+                      : `当前模式光谱曲线，使用左右方向键探测采样点数值，Home/End 跳至首尾，Escape 清除探针。`
+                }
                 onPointerMove={handleChartPointerMove}
                 onPointerLeave={() => setHoverIdx(null)}
+                onKeyDown={handleChartKeyDown}
               />
+              <LiveStatusRegion message={liveStatus} throttleMs={280} />
               {mode === "multi-wavelength" ? (
                 <div className="viewport-footer">
                   <span>{activeSource.sourceRef}</span>

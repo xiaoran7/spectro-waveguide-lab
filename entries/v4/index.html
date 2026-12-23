@@ -103,16 +103,16 @@
       <section class="viz-card bench-card">
         <div class="panel-head"><div><h2>光栅分光 <span class="heading-tag">实时光路</span></h2><p class="card-subtitle">从一束入射光，展开光源的光谱指纹</p></div><div class="head-tools"><button type="button" class="png-btn" id="motionBtn" aria-pressed="true">光点动效：开</button><button type="button" class="png-btn" data-png="benchCanvas" data-png-name="光路示意">导出 PNG</button></div></div>
         <div class="scene-presets" role="group" aria-label="快速演示光源"><button type="button" data-demo-source="mercury" aria-pressed="true">汞灯谱线</button><button type="button" data-demo-source="white_led" aria-pressed="false">白光 LED</button><button type="button" data-demo-source="sodium" aria-pressed="false">钠双线</button><span class="scene-model-note">正入射 · 一级衍射</span></div>
-        <div class="canvas-wrap optical-screen"><canvas id="benchCanvas" class="bench-canvas" aria-label="实时光栅分光光路，光点仅示意传播方向"></canvas></div>
+        <div class="canvas-wrap optical-screen"><canvas id="benchCanvas" class="bench-canvas" role="img" aria-label="实时光栅分光光路，光点仅示意传播方向">实时光栅分光光路示意图。</canvas></div>
         <div class="viz-foot"><span class="live-dot"></span><span id="benchMeta"></span><span class="muted">光点仅示意传播方向</span></div>
       </section>
       <section class="viz-card spectrum-card">
         <div class="panel-head"><div><h2>探测器光谱</h2><p class="card-subtitle">颜色表示波长，亮度表示归一化强度</p></div><button type="button" class="png-btn" data-png="detectorCanvas" data-png-name="探测器光谱图像">导出 PNG</button></div>
-        <div class="canvas-wrap detector-screen" title="扫描光效仅为界面辅助"><canvas id="detectorCanvas" class="detector-canvas" aria-label="探测器模拟光谱"></canvas></div>
+        <div class="canvas-wrap detector-screen" title="扫描光效仅为界面辅助"><canvas id="detectorCanvas" class="detector-canvas" role="img" aria-label="探测器模拟光谱">探测器彩色光谱条，颜色表示波长、亮度表示归一化强度。</canvas></div>
       </section>
       <section class="viz-card curve-card">
         <div class="panel-head"><div><h2>光强与波长</h2><p class="card-subtitle" id="chartMeta">归一化强度</p></div><button type="button" class="png-btn" data-png="chartCanvas" data-png-name="光强波长曲线">导出 PNG</button></div>
-        <div class="canvas-wrap"><canvas id="chartCanvas" class="chart-canvas" aria-label="光强与波长曲线，移动或点击查询波长"></canvas></div>
+        <div class="canvas-wrap"><canvas id="chartCanvas" class="chart-canvas" role="img" aria-label="光强与波长曲线，移动或点击查询波长">光强随波长变化曲线。</canvas></div>
         <div class="viz-foot">移动读取数值 · 单击钉住 · 双击清除</div>
       </section>
       <details class="viz-card compare-section" id="compareDetails">
@@ -120,7 +120,7 @@
         <div class="compare-body">
           <div class="compare-actions"><button type="button" class="btn small" id="saveA">存为方案 A</button><button type="button" class="btn small" id="saveB">存为方案 B</button><button type="button" class="btn small" id="loadA" disabled>载入 A</button><button type="button" class="btn small" id="loadB" disabled>载入 B</button><button type="button" class="btn small" id="clearCompare" disabled>清空</button><button type="button" class="png-btn" id="comparePng" data-png="compareCanvas" data-png-name="方案AB对比" disabled>导出 PNG</button></div>
           <div class="legend"><span><i class="cyan"></i>方案 A</span><span><i class="amber"></i>方案 B</span></div>
-          <canvas id="compareCanvas" class="compare-canvas"></canvas><div class="table-wrap" id="compareTable"></div>
+          <canvas id="compareCanvas" class="compare-canvas" role="img" aria-label="方案 A 与方案 B 光谱对比曲线">方案 A 与方案 B 归一化光谱对比曲线。</canvas><div class="table-wrap" id="compareTable"></div>
         </div>
       </details>
     </section>

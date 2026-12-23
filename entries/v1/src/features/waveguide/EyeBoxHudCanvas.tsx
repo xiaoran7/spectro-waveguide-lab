@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { AccessibleCanvas } from "../../components/AccessibleCanvas";
 import type { EyeBoxHudMetrics, WaveguideLightPreset } from "../../physics/waveguide";
 
 interface EyeBoxHudCanvasProps {
@@ -248,5 +249,14 @@ export function EyeBoxHudCanvas({
     ctx.fillText(`综合视效评分 ${metrics.visualQualityScore} / 100`, cssW - 24, cssH - 22);
   }, [canvasRef, metrics, refractiveIndex, multiLayerMode, lightPreset]);
 
-  return <canvas ref={canvasRef} />;
+  const lightLabel =
+    lightPreset === "broadband-led"
+      ? "宽带白光 LED"
+      : lightPreset === "micro-oled"
+        ? "Micro-OLED"
+        : "窄带 RGB 激光";
+  const label = `人眼视角 AR 视网膜成像模拟（视效评分 ${metrics.visualQualityScore} / 100，公共视场角 ${metrics.commonFovDeg.toFixed(1)}°）`;
+  const description = `${label}。基底折射率 n₂ = ${refractiveIndex.toFixed(2)}，${multiLayerMode ? "三层 R/G/B 分色" : "单层统一周期"}，光源 ${lightLabel}。`;
+
+  return <AccessibleCanvas ref={canvasRef} label={label} description={description} />;
 }
