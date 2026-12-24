@@ -242,6 +242,7 @@ canvas.recog-canvas { height: 300px; }
 .badge.no { color: var(--red); border-color: var(--red); }
 .badge.warn { color: var(--dim); }
 .table-wrap { max-width: 100%; overflow-x: auto; }
+.table-wrap:focus-visible { outline: 3px solid var(--cyan); outline-offset: 2px; border-radius: var(--radius-sm); }
 .data-table { border-collapse: collapse; width: 100%; margin-top: 16px; font-size: 13px; }
 .data-table caption { text-align: left; color: var(--dim); margin-bottom: 8px; }
 .data-table th { background: var(--panel-2); color: var(--dim); text-align: left; font-size: 12px; font-weight: 600; white-space: nowrap; padding: 12px; border-bottom: 1px solid var(--line-2); }

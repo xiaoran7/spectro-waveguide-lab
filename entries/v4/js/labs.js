@@ -55,6 +55,54 @@
         '<div class="stat-value' + cls + '">' + it[1] + '</div></div>';
     }).join('');
   }
+  const TABLE_WRAP_LABELS = {
+    compareTable: '方案 A / B 对比指标表',
+    grTable: '光栅各级衍射光斑数据表',
+    wgTable: 'AR 衍射光波导三色耦合数据表',
+    resTable: '双谱线分辨参数组合对比表',
+    recEvidence: '识别谱峰匹配证据表',
+    blTable: '隐藏光源盲测结果表',
+    valTable: '模型验证理论与仿真对照表',
+    engTask1: '任务一 · 可见光光谱仪设计方案对比表',
+    engTask2: '任务二 · 相邻谱线分辨设计对比表'
+  };
+
+  function nearestHeadingText(el) {
+    const stop = typeof document !== 'undefined' ? document.body : null;
+    for (let cur = el; cur && cur !== stop; cur = cur.parentElement) {
+      for (let prev = cur.previousElementSibling; prev; prev = prev.previousElementSibling) {
+        if (/^H[23]$/.test(prev.tagName)) {
+          const text = (prev.textContent || '').trim();
+          if (text) return text;
+        }
+        if (prev.querySelectorAll) {
+          const nested = prev.querySelectorAll('h2, h3');
+          if (nested.length) {
+            const text = (nested[nested.length - 1].textContent || '').trim();
+            if (text) return text;
+          }
+        }
+      }
+    }
+    return '';
+  }
+
+  function enhanceScrollableTables(root) {
+    const scope = root || (typeof document !== 'undefined' ? document : null);
+    if (!scope) return;
+    const nodes = scope.matches && scope.matches('.table-wrap')
+      ? [scope]
+      : (scope.querySelectorAll ? Array.prototype.slice.call(scope.querySelectorAll('.table-wrap')) : []);
+    nodes.forEach(function (el) {
+      if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '0');
+      if (!el.hasAttribute('role')) el.setAttribute('role', 'region');
+      if (!(el.getAttribute('aria-label') || '').trim()) {
+        const label = (el.id && TABLE_WRAP_LABELS[el.id]) || nearestHeadingText(el) || '可滚动数据表';
+        el.setAttribute('aria-label', label);
+      }
+    });
+  }
+
   function tableHTML(headers, rows) {
     const head = '<thead><tr>' + headers.map(function (h) {
       const label = typeof h === 'string' ? h : h.label;
@@ -349,6 +397,7 @@
     $('wgFov').textContent = result.fov > 0 ? `三色共同视场 ${deg(result.fov)}（${deg(result.lo)} 至 ${deg(result.hi)}）` : '当前镜片没有三色共同视场';
     $('wgCritical').textContent = `全反射临界角 ${deg(result.critical)}`;
     $('wgTable').innerHTML = tableHTML(['波长', '介质内角度', '导通入射角范围', '环境光出射角'], result.rows.map(r => [r.nm + ' nm', deg(r.theta), r.lo < r.hi ? `${deg(r.lo)} 至 ${deg(r.hi)}` : '无', deg(r.exit)]));
+    enhanceScrollableTables($('wgTable'));
     const exits = result.rows.map(r => r.exit).filter(x => x != null);
     $('wgRainbow').textContent = exits.length > 1 ? `当前有 ${exits.length} 种颜色出射，最外两束相差 ${deg(Math.max(...exits) - Math.min(...exits))}。` : `当前有 ${exits.length} 种颜色出射，不能形成多色角分离。`;
   }
@@ -534,6 +583,7 @@
       ['级次 m', '合法性', '理论角 θ / °', '理论位置 x / mm', '实测位置 x / mm', '实测角 / °', '相对误差', '状态'],
       rows
     );
+    enhanceScrollableTables(refs.grTable);
     refs.grMeta.textContent = 'λ=' + lam + ' nm · ' + lpm + ' 条/mm · L=' + L + ' mm';
 
     const lams = [430, 546, 650];
@@ -669,6 +719,7 @@
       ['参数组合', '刻线密度', '狭缝 / mm', '探测器宽 / mm', 'FWHM / nm', '采样 / nm', '双线覆盖', '判定', '谷深比'],
       rows
     );
+    enhanceScrollableTables(refs.resTable);
   }
 
   function resCombos(l1, l2, currentP) {
@@ -897,6 +948,7 @@
       ['实测峰 / nm', '参考线 / nm', '偏差 / nm', '相对强度'],
       rows
     );
+    enhanceScrollableTables(refs.recEvidence);
   }
 
   function runBlindTest() {
@@ -967,6 +1019,7 @@
       ['#', '真实光源', '识别结果', '匹配度', '判定'],
       rows
     );
+    enhanceScrollableTables(refs.blTable);
   }
 
   /* ---------------- 模型验证 ---------------- */
@@ -996,6 +1049,7 @@
       ['分组', '对比项', '理论值', '仿真值', '单位', '相对误差', '判定'],
       rows
     );
+    enhanceScrollableTables(refs.valTable);
     const c = v.conditions;
     refs.valConditions.textContent = '基准工况：' + c.linesPerMm + ' 条/mm，照明宽度 ' +
       c.illumWidthMm + ' mm，狭缝 ' + c.slitWidthMm.toFixed(2) + ' mm，L = ' +
@@ -1097,6 +1151,8 @@
       ['组合', '刻线密度', '狭缝 / mm', '探测器宽 / mm', '覆盖范围 / nm', '相对光通量', 'FWHM / nm', '判定', '谷深比'],
       rows2
     );
+    enhanceScrollableTables(refs.engTask1);
+    enhanceScrollableTables(refs.engTask2);
   }
 
   function engTask2Data() {
@@ -1185,6 +1241,7 @@
     bindAll();
     buildDB();
     buildEng();
+    enhanceScrollableTables(document);
     if (S.physicalDemo) S.physicalDemo.init(appApi);
   };
   L.activate = function (id) {
@@ -1220,6 +1277,7 @@
     else if (activeId === 'recognition') { recogState.dbDrawn = false; drawDB(); drawRecChart(); }
   };
 
+  L.enhanceScrollableTables = enhanceScrollableTables;
   L.formatValidationCSV = formatValidationCSV;
   S.labs = L;
 })(typeof window !== 'undefined' ? window : globalThis);
