@@ -8,11 +8,18 @@
   const MONO = '"Cascadia Mono", Consolas, monospace';
   const SANS = '"Microsoft YaHei UI", "Segoe UI", sans-serif';
 
-  function prepare(canvas) {
-    const dpr = Math.min(global.devicePixelRatio || 1, 2.5);
-    const cssW = Math.max(1, canvas.clientWidth || canvas.parentElement.clientWidth || 600);
-    const cssH = Math.max(1, canvas.clientHeight || 200);
-    const w = Math.round(cssW), h = Math.round(cssH);
+  function prepare(canvas, size) {
+    const dpr = (size && Number.isFinite(size.dpr) && size.dpr > 0)
+      ? size.dpr
+      : Math.min(global.devicePixelRatio || 1, 2.5);
+    const parentW = canvas.parentElement ? canvas.parentElement.clientWidth : 0;
+    const cssW = (size && Number.isFinite(size.w) && size.w > 0)
+      ? size.w
+      : Math.max(1, canvas.clientWidth || parentW || 600);
+    const cssH = (size && Number.isFinite(size.h) && size.h > 0)
+      ? size.h
+      : Math.max(1, canvas.clientHeight || 200);
+    const w = Math.max(1, Math.round(cssW)), h = Math.max(1, Math.round(cssH));
     const pw = Math.round(w * dpr), ph = Math.round(h * dpr);
     if (canvas.width !== pw || canvas.height !== ph) {
       canvas.width = pw;
@@ -48,9 +55,41 @@
     return Number(v).toFixed(dec);
   }
 
+  function drawCursor(ctx, geom, cursor) {
+    if (!ctx || !geom || !cursor || !Number.isFinite(cursor.x)) return;
+    const X = geom.px(cursor.x);
+    if (X < geom.left || X > geom.right) return;
+    const pw = Math.max(10, geom.right - geom.left);
+    const ph = Math.max(10, geom.bottom - geom.top);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(geom.left, geom.top, pw, ph);
+    ctx.clip();
+    ctx.save();
+    ctx.strokeStyle = 'rgba(95,200,220,0.6)';
+    ctx.setLineDash([3, 4]);
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(X, geom.top);
+    ctx.lineTo(X, geom.bottom);
+    ctx.stroke();
+    ctx.restore();
+    if (Number.isFinite(cursor.y)) {
+      const Y = geom.py(cursor.y);
+      ctx.beginPath();
+      ctx.fillStyle = '#269db8';
+      ctx.strokeStyle = '#0e1116';
+      ctx.lineWidth = 1.5;
+      ctx.arc(X, Y, 3.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   function lineChart(canvas, opts) {
     opts = opts || {};
-    const prep = prepare(canvas);
+    const prep = prepare(canvas, opts.size);
     const ctx = prep.ctx, W = prep.w, H = prep.h;
     const series = opts.series || [];
     const markers = opts.markers || [];
@@ -222,38 +261,19 @@
       }
     }
 
-    if (opts.cursor && Number.isFinite(opts.cursor.x)) {
-      const X = px(opts.cursor.x);
-      if (X >= left && X <= right) {
-        ctx.save();
-        ctx.strokeStyle = 'rgba(95,200,220,0.6)';
-        ctx.setLineDash([3, 4]);
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(X, top);
-        ctx.lineTo(X, bottom);
-        ctx.stroke();
-        ctx.restore();
-        if (Number.isFinite(opts.cursor.y)) {
-          const Y = py(opts.cursor.y);
-          ctx.beginPath();
-          ctx.fillStyle = '#269db8';
-          ctx.strokeStyle = '#0e1116';
-          ctx.lineWidth = 1.5;
-          ctx.arc(X, Y, 3.6, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-        }
-      }
-    }
-
     ctx.restore();
 
-    return {
+    const geom = {
       w: W, h: H, left: left, right: right, top: top, bottom: bottom,
       xMin: xMin, xMax: xMax, yMin: yMin, yMax: yMax,
       px: px, py: py, fromPx: fromPx
     };
+
+    if (opts.cursor) {
+      drawCursor(ctx, geom, opts.cursor);
+    }
+
+    return geom;
   }
 
   function sparkline(canvas, xs, ys, opts) {
@@ -300,5 +320,5 @@
     return i;
   }
 
-  S.plot = { strongestPixel, prepare: prepare, lineChart: lineChart, sparkline: sparkline, niceTicks: niceTicks };
+  S.plot = { strongestPixel, prepare: prepare, lineChart: lineChart, drawCursor: drawCursor, sparkline: sparkline, niceTicks: niceTicks };
 })(typeof window !== 'undefined' ? window : globalThis);
