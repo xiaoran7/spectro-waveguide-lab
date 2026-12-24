@@ -1367,6 +1367,38 @@ select {
   gap: 16px;
 }
 
+.cal-point-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+  gap: 10px;
+  align-items: end;
+}
+
+.cal-px-control {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.cal-px-control .num-input {
+  min-width: 0;
+  flex: 1 1 0;
+}
+
+.cal-step-btn {
+  min-width: var(--a11y-target-min);
+  min-height: var(--a11y-target-min);
+  height: 38px;
+  padding: 0 9px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cal-step-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .row-inline {
   display: flex;
   flex-wrap: wrap;
@@ -1618,6 +1650,10 @@ select {
   }
 
   .two-col {
+    grid-template-columns: 1fr;
+  }
+
+  .cal-point-row {
     grid-template-columns: 1fr;
   }
 
