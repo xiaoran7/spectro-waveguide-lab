@@ -4673,11 +4673,49 @@ THE SOFTWARE.
     return (document.body.dataset.view || 'bench') === 'bench';
   }
 
+  function isGuideOpen() {
+    const modal = $('guideModal');
+    return !!modal && !modal.classList.contains('hidden');
+  }
+
+  function isElementVisible(el) {
+    if (!el || !el.isConnected) return false;
+    if (el.hidden || el.closest('[hidden], .hidden, [inert]')) return false;
+    const style = window.getComputedStyle(el);
+    if (style.display === 'none' || style.visibility === 'hidden') return false;
+    return el.getClientRects().length > 0;
+  }
+
+  function getGuideFocusable(modal) {
+    return Array.from(modal.querySelectorAll(
+      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+    )).filter(isElementVisible);
+  }
+
+  function setGuideBackgroundInert(inert) {
+    const skipLink = document.querySelector('.skip-link');
+    const mainNav = $('mainNav');
+    const navBackdrop = $('navBackdrop');
+    const appShell = document.querySelector('.app-shell');
+    if (skipLink) skipLink.inert = inert;
+    if (mainNav) mainNav.inert = inert;
+    if (navBackdrop) navBackdrop.inert = inert;
+    if (appShell) appShell.inert = inert;
+  }
+
   function setNavOpen(open) {
     const drawer = window.matchMedia('(max-width: 1000px)').matches;
     document.body.dataset.navOpen = String(open && drawer);
     $('navToggle').setAttribute('aria-expanded', String(open && drawer));
     $('navToggle').setAttribute('aria-label', open && drawer ? '关闭实验导航' : '展开实验导航');
+    if (isGuideOpen()) {
+      setGuideBackgroundInert(true);
+      return;
+    }
+    const skipLink = document.querySelector('.skip-link');
+    const navBackdrop = $('navBackdrop');
+    if (skipLink) skipLink.inert = false;
+    if (navBackdrop) navBackdrop.inert = false;
     $('mainNav').inert = drawer && !open;
     document.querySelector('.app-shell').inert = drawer && open;
   }
@@ -4717,7 +4755,7 @@ THE SOFTWARE.
       else b.removeAttribute('aria-current');
     });
     window.scrollTo(0, 0);
-    if (wasMobileNav) $('workspaceTitle').focus({ preventScroll: true });
+    if (wasMobileNav && !isGuideOpen()) $('workspaceTitle').focus({ preventScroll: true });
     $('backToBench').hidden = id === 'bench';
     if (id === 'bench') {
       if (S.labs) S.labs.activate('bench');
@@ -5252,10 +5290,30 @@ THE SOFTWARE.
     $('guideModal').addEventListener('click', function (e) {
       if (e.target === this) closeGuide();
     });
+    $('guideModal').addEventListener('keydown', function (e) {
+      if (e.key !== 'Tab' || e.altKey || e.ctrlKey || e.metaKey || !isGuideOpen()) return;
+      const focusables = getGuideFocusable(this);
+      if (!focusables.length) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      const active = document.activeElement;
+      if (e.shiftKey) {
+        if (active === first || !this.contains(active)) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else if (active === last || !this.contains(active)) {
+        e.preventDefault();
+        first.focus();
+      }
+    });
     document.addEventListener('keydown', function (e) {
       if (e.key !== 'Escape') return;
+      if (isGuideOpen()) {
+        closeGuide();
+        return;
+      }
       if (document.body.dataset.presentation === 'true') setPresentation(false);
-      if (!$('guideModal').classList.contains('hidden')) closeGuide();
       if (document.body.dataset.navOpen === 'true') { setNavOpen(false); $('navToggle').focus(); }
     });
 
@@ -5536,6 +5594,7 @@ THE SOFTWARE.
   /* ---------------- 演示向导 ---------------- */
 
   let guideIndex = 0;
+  let guideReturnFocus = null;
   let GUIDE_STEPS = [];
 
   function buildGuide() {
@@ -5600,20 +5659,45 @@ THE SOFTWARE.
     }).join('');
     $('guideStepTitle').textContent = (guideIndex + 1) + '. ' + step.title;
     $('guideStepText').textContent = step.text;
-    $('guidePrev').disabled = guideIndex === 0;
+    const prevBtn = $('guidePrev');
+    const disablePrev = guideIndex === 0;
+    if (disablePrev && document.activeElement === prevBtn) {
+      $('guideNext').focus();
+    }
+    prevBtn.disabled = disablePrev;
     $('guideNext').textContent = guideIndex === GUIDE_STEPS.length - 1 ? '完成' : '下一步';
     $('guideFoot').textContent = '第 ' + (guideIndex + 1) + ' / ' + GUIDE_STEPS.length +
       ' 步 · 点"执行这一步"会自动切换页面并设好参数';
   }
 
   function openGuide() {
+    const modal = $('guideModal');
+    if (!isGuideOpen()) {
+      const active = document.activeElement;
+      guideReturnFocus = (active && active instanceof HTMLElement && active !== document.body && !modal.contains(active))
+        ? active
+        : $('guideBtn');
+    }
     guideIndex = 0;
     renderGuide();
-    $('guideModal').classList.remove('hidden');
+    modal.classList.remove('hidden');
+    setGuideBackgroundInert(true);
+    $('guideClose').focus();
   }
 
   function closeGuide() {
-    $('guideModal').classList.add('hidden');
+    const modal = $('guideModal');
+    if (modal.classList.contains('hidden')) return;
+    modal.classList.add('hidden');
+    setNavOpen(document.body.dataset.navOpen === 'true');
+    const target = guideReturnFocus;
+    guideReturnFocus = null;
+    if (target && isElementVisible(target) && !target.disabled) {
+      target.focus();
+    } else {
+      const fallback = $('workspaceTitle');
+      if (fallback) fallback.focus({ preventScroll: true });
+    }
   }
 
   /* ---------------- 初始化 ---------------- */
