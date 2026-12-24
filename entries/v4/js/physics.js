@@ -21,6 +21,7 @@
 
   function clamp(v, lo, hi) { return Math.min(hi, Math.max(lo, v)); }
   function num(v, d) {
+    if (v == null) return d;
     const x = Number(v);
     return Number.isFinite(x) ? x : d;
   }
@@ -45,6 +46,12 @@
 
   function buildParams(input) {
     const o = input || {};
+    if (o.linesPerMm != null) {
+      const rawLpm = Number(o.linesPerMm);
+      if (!Number.isFinite(rawLpm) || rawLpm <= 0) {
+        throw new RangeError('刻线密度 linesPerMm 必须为正数');
+      }
+    }
     const linesPerMm = clamp(num(o.linesPerMm, 600), 100, 1500);
     const illumWidthMm = clamp(num(o.illumWidthMm, 20), 1, 60);
     const slitWidthMm = clamp(num(o.slitWidthMm, 0.10), 0.005, 3);
@@ -74,7 +81,8 @@
   }
 
   function lambdaAtY(p, yMm, order) {
-    order = order || 1;
+    order = order == null ? 1 : Number(order);
+    if (!Number.isFinite(order) || order === 0) return NaN;
     const th = p.thetaC + Math.atan(yMm / p.distanceMm);
     if (th <= 0 || th >= Math.PI / 2) return NaN;
     const s = Math.sin(th);
@@ -84,33 +92,40 @@
   }
 
   function yForLambda(p, lamNm, order) {
-    order = order || 1;
-    const u = order * lamNm * 1e-6 / p.dMm;
+    order = order == null ? 1 : Number(order);
+    const lam = Number(lamNm);
+    if (!Number.isFinite(order) || !(Number.isFinite(lam) && lam > 0)) return null;
+    const u = order * lam * 1e-6 / p.dMm;
     if (!(Math.abs(u) < 1)) return null;
     const th = Math.asin(u);
+    if (!(Math.cos(th - p.thetaC) > 1e-6)) return null;
     return p.distanceMm * Math.tan(th - p.thetaC);
   }
 
   function dispersion(p, lamNm, order) {
-    order = order || 1;
-    const u = order * lamNm * 1e-6 / p.dMm;
+    order = order == null ? 1 : Number(order);
+    const lam = Number(lamNm);
+    if (!Number.isFinite(order) || !(Number.isFinite(lam) && lam > 0)) return NaN;
+    const u = order * lam * 1e-6 / p.dMm;
     if (!(Math.abs(u) < 1)) return NaN;
     const th = Math.asin(u);
     const cosD = Math.cos(th - p.thetaC);
-    if (Math.abs(cosD) < 1e-6) return NaN;
+    if (!(cosD > 1e-6)) return NaN;
+    if (order === 0) return 0;
     const dyDtheta = p.distanceMm / (cosD * cosD);
     const dthetaDlambda = Math.abs(order) * 1e-6 / (p.dMm * Math.max(1e-6, Math.cos(th)));
     return Math.abs(dyDtheta * dthetaDlambda); // mm / nm
   }
 
   function instrument(p, lamNm, order) {
-    order = order || 1;
-    const disp = dispersion(p, lamNm, order);
+    order = order == null ? 1 : Number(order);
+    const lam = Number(lamNm);
+    const disp = dispersion(p, lam, order);
     const Neff = Math.max(1, p.illumWidthMm * p.linesPerMm);
-    const Rgrating = Math.abs(order) * Neff;
-    const dLamDiff = lamNm / Rgrating;
-    const dLamSlit = disp > 0 ? p.slitWidthMm / disp : NaN;
-    const dLam = Math.sqrt(dLamSlit * dLamSlit + dLamDiff * dLamDiff);
+    const Rgrating = Number.isFinite(order) ? Math.abs(order) * Neff : NaN;
+    const dLamDiff = Rgrating > 0 && Number.isFinite(lam) && lam > 0 ? lam / Rgrating : NaN;
+    const dLamSlit = Rgrating > 0 && disp > 0 ? p.slitWidthMm / disp : NaN;
+    const dLam = Rgrating > 0 ? Math.sqrt(dLamSlit * dLamSlit + dLamDiff * dLamDiff) : NaN;
     return {
       Neff: Neff,
       Rgrating: Rgrating,
@@ -118,7 +133,7 @@
       dLamDiff: dLamDiff,
       dLamSlit: dLamSlit,
       dLam: dLam,
-      fwhmMm: dLam * disp
+      fwhmMm: Rgrating > 0 ? dLam * disp : NaN
     };
   }
 
@@ -517,6 +532,18 @@
 
   function gratingScreen(o) {
     o = o || {};
+    if (o.wavelengthNm != null) {
+      const rawLam = Number(o.wavelengthNm);
+      if (!Number.isFinite(rawLam) || rawLam <= 0) {
+        throw new RangeError('波长 wavelengthNm 必须为正数');
+      }
+    }
+    if (o.linesPerMm != null) {
+      const rawLpm = Number(o.linesPerMm);
+      if (!Number.isFinite(rawLpm) || rawLpm <= 0) {
+        throw new RangeError('刻线密度 linesPerMm 必须为正数');
+      }
+    }
     const lamNm = num(o.wavelengthNm, 589);
     const linesPerMm = clamp(num(o.linesPerMm, 600), 50, 2000);
     const LMm = num(o.distanceMm, 200);
@@ -560,7 +587,11 @@
       if (pk) {
         row.xMeasured = pk.x;
         row.thetaMeasuredDeg = Math.atan(pk.x / LMm) * 180 / Math.PI;
-        row.errorPct = Math.abs(row.thetaMeasuredDeg - row.thetaDeg) / Math.abs(row.thetaDeg) * 100;
+        if (Math.abs(row.thetaDeg) < 1e-12) {
+          row.errorPct = Math.abs(row.thetaMeasuredDeg) < 1e-6 ? 0 : NaN;
+        } else {
+          row.errorPct = Math.abs(row.thetaMeasuredDeg - row.thetaDeg) / Math.abs(row.thetaDeg) * 100;
+        }
       }
     }
     return { x: Array.from(xs), I: Array.from(ys), peaks: peaks, rows: rows, dMm: dMm, wavelengthNm: lamNm, linesPerMm: linesPerMm, distanceMm: LMm };
