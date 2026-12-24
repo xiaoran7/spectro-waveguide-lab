@@ -19,26 +19,54 @@ const PLANCK_H = 6.62607015e-34;
 const SPEED_OF_LIGHT = 2.99792458e8;
 const BOLTZMANN_K = 1.380649e-23;
 const FWHM_TO_SIGMA = 1 / (2 * Math.sqrt(2 * Math.LN2)); // ~0.42466
+const MAX_PLANCK_PEAK_CACHE_ENTRIES = 64;
 
-/** Normalized Planck blackbody spectral radiance across 380–780 nm. */
-export function planckRelativeIntensity(wavelengthNm: number, temperatureK: number): number {
-  const raw = (wlNm: number) => {
-    const wlM = wlNm * 1e-9;
-    const exponent = (PLANCK_H * SPEED_OF_LIGHT) / (wlM * BOLTZMANN_K * temperatureK);
-    if (exponent > 700) {
-      return 0;
+const planckPeakCache = new Map<number, number>();
+
+function planckRawRadiance(wavelengthNm: number, temperatureK: number): number {
+  const wlM = wavelengthNm * 1e-9;
+  const exponent = (PLANCK_H * SPEED_OF_LIGHT) / (wlM * BOLTZMANN_K * temperatureK);
+  if (exponent > 700) {
+    return 0;
+  }
+  return 1 / (wlM ** 5 * (Math.exp(exponent) - 1));
+}
+
+function getPlanckVisiblePeak(temperatureK: number): number {
+  const canCache = Number.isFinite(temperatureK) && temperatureK > 0;
+  if (canCache) {
+    const cached = planckPeakCache.get(temperatureK);
+    if (cached !== undefined) {
+      planckPeakCache.delete(temperatureK);
+      planckPeakCache.set(temperatureK, cached);
+      return cached;
     }
-    return 1 / (wlM ** 5 * (Math.exp(exponent) - 1));
-  };
+  }
 
   let peak = 0;
   for (let wl = 380; wl <= 780; wl += 5) {
-    const v = raw(wl);
+    const v = planckRawRadiance(wl, temperatureK);
     if (v > peak) {
       peak = v;
     }
   }
-  return peak > 0 ? raw(wavelengthNm) / peak : 0;
+
+  if (canCache) {
+    if (planckPeakCache.size >= MAX_PLANCK_PEAK_CACHE_ENTRIES) {
+      const oldestKey = planckPeakCache.keys().next().value;
+      if (oldestKey !== undefined) {
+        planckPeakCache.delete(oldestKey);
+      }
+    }
+    planckPeakCache.set(temperatureK, peak);
+  }
+  return peak;
+}
+
+/** Normalized Planck blackbody spectral radiance across 380–780 nm. */
+export function planckRelativeIntensity(wavelengthNm: number, temperatureK: number): number {
+  const peak = getPlanckVisiblePeak(temperatureK);
+  return peak > 0 ? planckRawRadiance(wavelengthNm, temperatureK) / peak : 0;
 }
 
 /** Evaluates continuous (blackbody + Gaussian bands) spectral density at wavelengthNm. */
