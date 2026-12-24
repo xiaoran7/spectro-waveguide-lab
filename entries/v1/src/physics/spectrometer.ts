@@ -19,26 +19,54 @@ const PLANCK_H = 6.62607015e-34;
 const SPEED_OF_LIGHT = 2.99792458e8;
 const BOLTZMANN_K = 1.380649e-23;
 const FWHM_TO_SIGMA = 1 / (2 * Math.sqrt(2 * Math.LN2)); // ~0.42466
+const MAX_PLANCK_PEAK_CACHE_ENTRIES = 64;
 
-/** Normalized Planck blackbody spectral radiance across 380–780 nm. */
-export function planckRelativeIntensity(wavelengthNm: number, temperatureK: number): number {
-  const raw = (wlNm: number) => {
-    const wlM = wlNm * 1e-9;
-    const exponent = (PLANCK_H * SPEED_OF_LIGHT) / (wlM * BOLTZMANN_K * temperatureK);
-    if (exponent > 700) {
-      return 0;
+const planckPeakCache = new Map<number, number>();
+
+function planckRawRadiance(wavelengthNm: number, temperatureK: number): number {
+  const wlM = wavelengthNm * 1e-9;
+  const exponent = (PLANCK_H * SPEED_OF_LIGHT) / (wlM * BOLTZMANN_K * temperatureK);
+  if (exponent > 700) {
+    return 0;
+  }
+  return 1 / (wlM ** 5 * (Math.exp(exponent) - 1));
+}
+
+function getPlanckVisiblePeak(temperatureK: number): number {
+  const canCache = Number.isFinite(temperatureK) && temperatureK > 0;
+  if (canCache) {
+    const cached = planckPeakCache.get(temperatureK);
+    if (cached !== undefined) {
+      planckPeakCache.delete(temperatureK);
+      planckPeakCache.set(temperatureK, cached);
+      return cached;
     }
-    return 1 / (wlM ** 5 * (Math.exp(exponent) - 1));
-  };
+  }
 
   let peak = 0;
   for (let wl = 380; wl <= 780; wl += 5) {
-    const v = raw(wl);
+    const v = planckRawRadiance(wl, temperatureK);
     if (v > peak) {
       peak = v;
     }
   }
-  return peak > 0 ? raw(wavelengthNm) / peak : 0;
+
+  if (canCache) {
+    if (planckPeakCache.size >= MAX_PLANCK_PEAK_CACHE_ENTRIES) {
+      const oldestKey = planckPeakCache.keys().next().value;
+      if (oldestKey !== undefined) {
+        planckPeakCache.delete(oldestKey);
+      }
+    }
+    planckPeakCache.set(temperatureK, peak);
+  }
+  return peak;
+}
+
+/** Normalized Planck blackbody spectral radiance across 380–780 nm. */
+export function planckRelativeIntensity(wavelengthNm: number, temperatureK: number): number {
+  const peak = getPlanckVisiblePeak(temperatureK);
+  return peak > 0 ? planckRawRadiance(wavelengthNm, temperatureK) / peak : 0;
 }
 
 /** Evaluates continuous (blackbody + Gaussian bands) spectral density at wavelengthNm. */
@@ -146,6 +174,28 @@ export interface SimulateOptions {
   calibrationShiftMm?: number;
   /** Deterministic PRNG function returning [0, 1). */
   rng?: () => number;
+  /** Optional explicit non-zero integer diffraction order used to invert detector positions to wavelength. */
+  inversionOrder?: number;
+}
+
+function resolveInversionOrder(orders: number[], explicitOrder?: number): number {
+  if (explicitOrder !== undefined && Number.isInteger(explicitOrder) && explicitOrder !== 0) {
+    return explicitOrder;
+  }
+
+  const nonZeroOrders = Array.from(
+    new Set(orders.filter((order) => Number.isInteger(order) && order !== 0))
+  );
+  if (nonZeroOrders.length === 0) {
+    return 1;
+  }
+  if (nonZeroOrders.length === 1) {
+    return nonZeroOrders[0];
+  }
+  if (nonZeroOrders.includes(1)) {
+    return 1;
+  }
+  return nonZeroOrders.find((order) => order > 0) ?? nonZeroOrders[0];
 }
 
 function gaussianRandom(rng: () => number): number {
@@ -296,6 +346,7 @@ export function simulateSpectrometer(
 
   const samples: DetectorSample[] = new Array(pixels);
   const normDivisor = maxRawIntensity > 1e-12 ? maxRawIntensity : 1;
+  const inversionOrder = resolveInversionOrder(config.orders, options.inversionOrder);
 
   for (let i = 0; i < pixels; i++) {
     let normalized = intensities[i] / normDivisor;
@@ -310,7 +361,7 @@ export function simulateSpectrometer(
       positionMm: posMm,
       invertedWavelengthNm: invertPositionToWavelengthNm(
         posMm,
-        1,
+        inversionOrder,
         config.grooveDensityPerMm,
         config.screenDistanceMm
       ),
@@ -406,16 +457,18 @@ export function analyzeDoubletResolution(
     orders: [absOrder]
   };
 
-  const sim = simulateSpectrometer(doubletSource, localConfig);
+  const sim = simulateSpectrometer(doubletSource, localConfig, { inversionOrder: absOrder });
 
   // Compute exact individual broadened component profiles under the identical localConfig
   const sim1 = simulateSpectrometer(
     { ...doubletSource, id: "doublet-c1", lines: [{ wavelengthNm: low, intensity: 1.0 }] },
-    localConfig
+    localConfig,
+    { inversionOrder: absOrder }
   );
   const sim2 = simulateSpectrometer(
     { ...doubletSource, id: "doublet-c2", lines: [{ wavelengthNm: high, intensity: 1.0 }] },
-    localConfig
+    localConfig,
+    { inversionOrder: absOrder }
   );
   const normBase = sim.maxRawIntensity > 1e-12 ? sim.maxRawIntensity : 1;
   const scale1 = sim1.maxRawIntensity / normBase;

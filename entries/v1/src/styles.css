@@ -16,20 +16,21 @@
 
   --text-primary: light-dark(#09090b, #fafafa);
   --text-secondary: light-dark(#52525b, #a1a1aa);
-  --text-muted: light-dark(#71717a, #71717a);
+  --text-muted: light-dark(#63636e, #a1a1aa);
 
   /* High-contrast monochrome primary action — lets real optical spectra own the color */
   --ink-solid: light-dark(#18181b, #fafafa);
   --ink-solid-hover: light-dark(#27272a, #e4e4e7);
   --ink-on-solid: light-dark(#fafafa, #09090b);
-  --focus-ring: light-dark(rgba(24, 24, 27, 0.18), rgba(250, 250, 250, 0.22));
+  --focus-ring: light-dark(#18181b, #fafafa);
+  --focus-ring-halo: light-dark(#ffffff, #09090b);
 
   /* Restrained semantic indicators */
-  --ok: light-dark(#059669, #34d399);
+  --ok: light-dark(#047857, #34d399);
   --ok-soft: light-dark(rgba(5, 150, 105, 0.09), rgba(52, 211, 153, 0.14));
-  --warn: light-dark(#d97706, #fbbf24);
+  --warn: light-dark(#92400e, #fbbf24);
   --warn-soft: light-dark(rgba(217, 119, 6, 0.1), rgba(251, 191, 36, 0.14));
-  --danger: light-dark(#e11d48, #fb7185);
+  --danger: light-dark(#be123c, #fb7185);
   --danger-soft: light-dark(rgba(225, 29, 72, 0.09), rgba(251, 113, 133, 0.14));
 
   --shadow-sm: light-dark(
@@ -89,6 +90,61 @@ input,
 select {
   font: inherit;
   color: inherit;
+}
+
+/* Shared accessible keyboard focus indicator (WCAG 2.2 SC 1.4.11 & SC 2.4.7, C40) */
+:where(
+  a[href],
+  button,
+  input,
+  select,
+  textarea,
+  summary,
+  [tabindex]:not([tabindex="-1"]),
+  .studio-nav-btn,
+  .rx-slider-thumb,
+  .rx-switch-root,
+  .rx-select-trigger,
+  .help-btn,
+  .btn,
+  .num-input,
+  .seg-btn,
+  .choice-tile,
+  .option-card,
+  .scene-pin,
+  .scene-close-btn
+):focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--focus-ring-halo);
+}
+
+@media (forced-colors: active) {
+  :where(
+    a[href],
+    button,
+    input,
+    select,
+    textarea,
+    summary,
+    [tabindex]:not([tabindex="-1"]),
+    .studio-nav-btn,
+    .rx-slider-thumb,
+    .rx-switch-root,
+    .rx-select-trigger,
+    .help-btn,
+    .btn,
+    .num-input,
+    .seg-btn,
+    .choice-tile,
+    .option-card,
+    .scene-pin,
+    .scene-close-btn
+  ):focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+    box-shadow: none;
+  }
 }
 
 /* ==========================================================================
@@ -165,7 +221,7 @@ select {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  padding: 3px;
+  padding: 5px;
   border-radius: 12px;
   background: var(--bg-subtle);
   border: 1px solid var(--border-hairline);
@@ -216,11 +272,6 @@ select {
 
 .studio-nav-btn:hover {
   color: var(--text-primary);
-}
-
-.studio-nav-btn:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 2px var(--focus-ring);
 }
 
 .studio-nav-btn.active {
@@ -448,6 +499,8 @@ select {
   background: var(--viewport-bg);
   border: 1px solid var(--viewport-border);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.04);
+  --focus-ring: #fafafa;
+  --focus-ring-halo: #09090b;
 }
 
 .viewport-frame canvas {
@@ -457,6 +510,17 @@ select {
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
+}
+
+.spectrum-canvas-stack {
+  position: relative;
+}
+
+.viewport-frame canvas.spectrum-overlay-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
 }
 
 .viewport-footer {
@@ -575,14 +639,6 @@ select {
   transform: scale(1.16);
 }
 
-.rx-slider-thumb:focus-visible {
-  outline: none;
-}
-
-.rx-slider-thumb:focus-visible::before {
-  box-shadow: 0 0 0 4px var(--focus-ring), 0 1px 4px rgba(0, 0, 0, 0.25);
-}
-
 /* 2. Radix Switch */
 .switch-row {
   display: flex;
@@ -629,14 +685,6 @@ select {
 .rx-switch-root[data-state="checked"]::before {
   background: var(--ink-solid);
   border-color: var(--ink-solid);
-}
-
-.rx-switch-root:focus-visible {
-  outline: none;
-}
-
-.rx-switch-root:focus-visible::before {
-  box-shadow: 0 0 0 3px var(--focus-ring);
 }
 
 .rx-switch-thumb {
@@ -689,9 +737,7 @@ select {
 }
 
 .rx-select-trigger:focus-visible {
-  outline: none;
   border-color: var(--ink-solid);
-  box-shadow: 0 0 0 3px var(--focus-ring);
 }
 
 .rx-select-content {
@@ -757,7 +803,6 @@ select {
 
 .help-btn:hover,
 .help-btn:focus-visible {
-  outline: none;
   color: var(--text-primary);
   background: var(--bg-subtle);
   box-shadow: inset 0 0 0 1px var(--border-strong);
@@ -765,7 +810,7 @@ select {
 }
 
 .help-btn:focus-visible {
-  box-shadow: inset 0 0 0 1px var(--border-strong), 0 0 0 2px var(--focus-ring);
+  box-shadow: inset 0 0 0 1px var(--border-strong), 0 0 0 2px var(--focus-ring-halo);
 }
 
 .help-btn-viewport {
@@ -782,7 +827,7 @@ select {
 }
 
 .help-btn-viewport:focus-visible {
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.45), 0 0 0 2px rgba(255, 255, 255, 0.35);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.45), 0 0 0 2px var(--focus-ring-halo);
 }
 
 .rx-popover-content {
@@ -1091,11 +1136,6 @@ select {
   transform: scale(0.98);
 }
 
-.btn:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 3px var(--focus-ring);
-}
-
 .btn-primary {
   background: var(--ink-solid);
   border-color: var(--ink-solid);
@@ -1231,9 +1271,7 @@ select {
 }
 
 .num-input:focus-visible {
-  outline: none;
   border-color: var(--ink-solid);
-  box-shadow: 0 0 0 3px var(--focus-ring);
 }
 
 /* Subtle status badges — clean monochrome or restrained dot + tint */
