@@ -32,8 +32,10 @@ export function PhotoCalibratorPanel({ idConfig }: PhotoCalibratorPanelProps) {
   const [rowLuminance, setRowLuminance] = useState<number[]>([]);
 
   const [calAx, setCalAx] = useState<number>(121);
+  const [calAxInput, setCalAxInput] = useState<string>("121");
   const [calAWl, setCalAWl] = useState<number>(435.83);
   const [calBx, setCalBx] = useState<number>(280);
+  const [calBxInput, setCalBxInput] = useState<string>("280");
   const [calBWl, setCalBWl] = useState<number>(546.07);
   const [dragMarker, setDragMarker] = useState<"A" | "B" | null>(null);
 
@@ -47,8 +49,10 @@ export function PhotoCalibratorPanel({ idConfig }: PhotoCalibratorPanelProps) {
     const sim = generateSimulatedPhotoStrip(src, 600, 120, 2026);
     setPhotoWidth(sim.width);
     setCalAx(sim.trueCalA.pixelX);
+    setCalAxInput(String(sim.trueCalA.pixelX));
     setCalAWl(Number(sim.trueCalA.wavelengthNm.toFixed(2)));
     setCalBx(sim.trueCalB.pixelX);
+    setCalBxInput(String(sim.trueCalB.pixelX));
     setCalBWl(Number(sim.trueCalB.wavelengthNm.toFixed(2)));
 
     const lum = new Array<number>(sim.width).fill(0);
@@ -106,7 +110,9 @@ export function PhotoCalibratorPanel({ idConfig }: PhotoCalibratorPanelProps) {
         setPhotoWidth(targetW);
         setRowLuminance(lum);
         setCalAx(140);
+        setCalAxInput("140");
         setCalBx(380);
+        setCalBxInput("380");
         setUploadedUrl(url);
 
         const viewCanvas = photoCanvasRef.current;
@@ -212,10 +218,42 @@ export function PhotoCalibratorPanel({ idConfig }: PhotoCalibratorPanelProps) {
     });
   }, [calibrationOutput]);
 
+  useEffect(() => {
+    setCalAxInput(String(calAx));
+  }, [calAx]);
+
+  useEffect(() => {
+    setCalBxInput(String(calBx));
+  }, [calBx]);
+
   const minCalPx = Math.round(photoWidth * 0.02);
   const maxCalPx = Math.round(photoWidth * 0.98);
   const clampCalPx = (value: number) =>
     Math.max(minCalPx, Math.min(maxCalPx, Math.round(value)));
+
+  const commitMarkerPxInput = (marker: "A" | "B", rawValue: string) => {
+    const trimmed = rawValue.trim();
+    const currentCommitted = marker === "A" ? calAx : calBx;
+    if (trimmed === "") {
+      if (marker === "A") setCalAxInput(String(currentCommitted));
+      else setCalBxInput(String(currentCommitted));
+      return;
+    }
+    const parsed = Number(trimmed);
+    if (!Number.isFinite(parsed)) {
+      if (marker === "A") setCalAxInput(String(currentCommitted));
+      else setCalBxInput(String(currentCommitted));
+      return;
+    }
+    const next = clampCalPx(parsed);
+    if (marker === "A") {
+      setCalAx(next);
+      setCalAxInput(String(next));
+    } else {
+      setCalBx(next);
+      setCalBxInput(String(next));
+    }
+  };
 
   const updateMarkerPx = (marker: "A" | "B", updater: (prev: number) => number) => {
     if (marker === "A") {
@@ -501,11 +539,17 @@ export function PhotoCalibratorPanel({ idConfig }: PhotoCalibratorPanelProps) {
                 min={minCalPx}
                 max={maxCalPx}
                 step={1}
-                value={calAx}
-                onChange={(e) => {
-                  if (e.target.value === "") return;
-                  const parsed = Number(e.target.value);
-                  if (Number.isFinite(parsed)) setCalAx(clampCalPx(parsed));
+                value={calAxInput}
+                onChange={(e) => setCalAxInput(e.target.value)}
+                onBlur={(e) => commitMarkerPxInput("A", e.currentTarget.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    commitMarkerPxInput("A", e.currentTarget.value);
+                  } else if (e.key === "Escape") {
+                    e.preventDefault();
+                    setCalAxInput(String(calAx));
+                  }
                 }}
               />
               <button
@@ -558,11 +602,17 @@ export function PhotoCalibratorPanel({ idConfig }: PhotoCalibratorPanelProps) {
                 min={minCalPx}
                 max={maxCalPx}
                 step={1}
-                value={calBx}
-                onChange={(e) => {
-                  if (e.target.value === "") return;
-                  const parsed = Number(e.target.value);
-                  if (Number.isFinite(parsed)) setCalBx(clampCalPx(parsed));
+                value={calBxInput}
+                onChange={(e) => setCalBxInput(e.target.value)}
+                onBlur={(e) => commitMarkerPxInput("B", e.currentTarget.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    commitMarkerPxInput("B", e.currentTarget.value);
+                  } else if (e.key === "Escape") {
+                    e.preventDefault();
+                    setCalBxInput(String(calBx));
+                  }
                 }}
               />
               <button

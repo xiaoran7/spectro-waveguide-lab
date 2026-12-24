@@ -165,4 +165,127 @@ describe("PhotoCalibratorPanel keyboard and single-pointer accessibility", () =>
     expect(Number(markerB.getAttribute("aria-valuenow"))).toBe(initialB + 1);
     expect(Number(inputB.value)).toBe(initialB + 1);
   });
+
+  it("buffers direct typing in pixel inputs without premature clamping and commits on Enter or blur", () => {
+    act(() => {
+      root = createRoot(container);
+      root.render(<PhotoCalibratorPanel idConfig={DEFAULT_SPECTROMETER_CONFIG} />);
+    });
+
+    const markerA = container.querySelector<HTMLDivElement>('[role="slider"][aria-label="标定游标 A"]')!;
+    const markerB = container.querySelector<HTMLDivElement>('[role="slider"][aria-label="标定游标 B"]')!;
+    const inputA = container.querySelector<HTMLInputElement>("#cal-a-px")!;
+    const inputB = container.querySelector<HTMLInputElement>("#cal-b-px")!;
+
+    const setInputValue = (input: HTMLInputElement, nextValue: string) => {
+      const valueSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+      valueSetter?.call(input, nextValue);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+
+    const blurInput = (input: HTMLInputElement) => {
+      input.focus();
+      input.blur();
+    };
+
+    const initialA = Number(markerA.getAttribute("aria-valuenow"));
+    const initialB = Number(markerB.getAttribute("aria-valuenow"));
+
+    // Typing "1" then "6" for valid coordinate 16 (minCalPx = 12) must not clamp "1" to "12"
+    act(() => {
+      setInputValue(inputA, "1");
+    });
+    expect(inputA.value).toBe("1");
+    expect(Number(markerA.getAttribute("aria-valuenow"))).toBe(initialA);
+
+    act(() => {
+      setInputValue(inputA, "16");
+    });
+    expect(inputA.value).toBe("16");
+    expect(Number(markerA.getAttribute("aria-valuenow"))).toBe(initialA);
+
+    // Commit via Enter
+    act(() => {
+      inputA.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    expect(inputA.value).toBe("16");
+    expect(Number(markerA.getAttribute("aria-valuenow"))).toBe(16);
+
+    // Keyboard stepping on slider keeps pixel input synchronized
+    act(() => {
+      markerA.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    });
+    expect(Number(markerA.getAttribute("aria-valuenow"))).toBe(17);
+    expect(inputA.value).toBe("17");
+
+    // Empty input is allowed during editing and reverts to committed value on blur
+    act(() => {
+      setInputValue(inputA, "");
+    });
+    expect(inputA.value).toBe("");
+    act(() => {
+      blurInput(inputA);
+    });
+    expect(inputA.value).toBe("17");
+    expect(Number(markerA.getAttribute("aria-valuenow"))).toBe(17);
+
+    // Out-of-range low value on input A clamps to minCalPx (12) on blur
+    act(() => {
+      setInputValue(inputA, "5");
+    });
+    expect(inputA.value).toBe("5");
+    act(() => {
+      blurInput(inputA);
+    });
+    expect(inputA.value).toBe("12");
+    expect(Number(markerA.getAttribute("aria-valuenow"))).toBe(12);
+
+    // Even when already at minCalPx (12), typing "5" and blurring resets input display to "12"
+    act(() => {
+      setInputValue(inputA, "5");
+    });
+    expect(inputA.value).toBe("5");
+    act(() => {
+      blurInput(inputA);
+    });
+    expect(inputA.value).toBe("12");
+
+    // Same buffered behavior for input B: typing "1" then "6" -> 16 on blur, and > max clamps to 588
+    act(() => {
+      setInputValue(inputB, "1");
+    });
+    expect(inputB.value).toBe("1");
+    expect(Number(markerB.getAttribute("aria-valuenow"))).toBe(initialB);
+
+    act(() => {
+      setInputValue(inputB, "16");
+    });
+    expect(inputB.value).toBe("16");
+    act(() => {
+      blurInput(inputB);
+    });
+    expect(inputB.value).toBe("16");
+    expect(Number(markerB.getAttribute("aria-valuenow"))).toBe(16);
+
+    // Escape reverts draft without changing committed coordinate
+    act(() => {
+      setInputValue(inputB, "999");
+    });
+    expect(inputB.value).toBe("999");
+    act(() => {
+      inputB.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(inputB.value).toBe("16");
+    expect(Number(markerB.getAttribute("aria-valuenow"))).toBe(16);
+
+    // Out-of-range high value commits to maxCalPx (588) on Enter
+    act(() => {
+      setInputValue(inputB, "999");
+    });
+    act(() => {
+      inputB.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    expect(inputB.value).toBe("588");
+    expect(Number(markerB.getAttribute("aria-valuenow"))).toBe(588);
+  });
 });
