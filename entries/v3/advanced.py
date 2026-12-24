@@ -44,7 +44,7 @@ def integrated_cdf(t):
     return _ICDF[i]+_STEP*(_CDF[i]*r+(_CDF[i+1]-_CDF[i])*r*r/2)
 
 @lru_cache(maxsize=12)
-def kernel(half,step):
+def _kernel_tables(half,step):
     n=math.ceil(2*half/step); step=2*half/n
     vals=[]
     for i in range(n+1):
@@ -54,12 +54,27 @@ def kernel(half,step):
     for i in range(n): c.append(c[-1]+(vals[i]+vals[i+1])*step/2)
     area=c[-1]; c=[v/area for v in c]; integral=[0.0]
     for i in range(n): integral.append(integral[-1]+(c[i]+c[i+1])*step/2)
+    return n,step,tuple(c),tuple(integral),area
+
+@lru_cache(maxsize=12)
+def kernel(half,step):
+    n,step,c,integral,area=_kernel_tables(half,step)
     def evaluate(t):
         if t<=-half: return 0.0
         if t>=half: return integral[-1]+t-half
         a=(t+half)/step; i=min(n-1,int(a)); r=a-i
         return integral[i]+step*(c[i]*r+(c[i+1]-c[i])*r*r/2)
     return evaluate,area
+
+@lru_cache(maxsize=12)
+def kernel_cdf(half,step):
+    n,step,c,_,_=_kernel_tables(half,step)
+    def evaluate(t):
+        if t<=-half: return 0.0
+        if t>=half: return 1.0
+        a=(t+half)/step; i=min(n-1,int(a)); r=a-i
+        return c[i]*(1-r)+c[i+1]*r
+    return evaluate
 
 def optical_detector(p,lines,noise):
     half=p.get('_kernel_half',20); grid=p.get('_kernel_step',.005)

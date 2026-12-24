@@ -125,15 +125,19 @@ def peaks(data,p):
         if all(abs(peak['wavelength_nm']-v['wavelength_nm'])>tolerance for v in kept): kept.append(peak)
     return sorted(kept[:40],key=lambda a:a['wavelength_nm'])
 
-def identify(data,p):
+def reference_templates(p):
+    return {key:detector({**p,'source':key,'noise':0},ref['lines'],0)['intensity'] for key,ref in REFERENCES.items()}
+
+def identify(data,p,templates=None):
     visible=[i for i,w in enumerate(data['wavelength_nm']) if w is not None and 380<=w<=780]
     observed=[data['intensity'][i] for i in visible]
     if not visible or max(observed,default=0)<0.08: return dict(label='无法识别：无有效可见光信号',scores=[],peaks=[])
+    obs_sq=sum(a*a for a in observed)
     scores=[]
     for key,ref in REFERENCES.items():
-        model=detector({**p,'source':key},ref['lines'])['intensity']
-        model=[model[i] for i in visible]
-        denom=math.sqrt(sum(a*a for a in model)*sum(a*a for a in observed))
+        full=templates[key] if templates is not None and key in templates else detector({**p,'source':key,'noise':0},ref['lines'],0)['intensity']
+        model=[full[i] for i in visible]
+        denom=math.sqrt(sum(a*a for a in model)*obs_sq)
         score=sum(a*b for a,b in zip(model,observed))/denom if denom else 0
         scores.append(dict(id=key,name=ref['name'],score=score))
     scores.sort(key=lambda a:-a['score'])
