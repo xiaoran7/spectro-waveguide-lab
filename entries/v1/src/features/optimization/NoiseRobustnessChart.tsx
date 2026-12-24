@@ -1,5 +1,6 @@
 import { Camera, Sparkle } from "@phosphor-icons/react";
 import { useEffect, useMemo, useRef } from "react";
+import { AccessibleCanvas } from "../../components/AccessibleCanvas";
 import { EXTRA_SOURCES, REFERENCE_SOURCES } from "../../data/spectraDb";
 import { runNoiseRobustnessSweep } from "../../physics/identifier";
 import { exportReportCanvasPng } from "../../physics/validation";
@@ -192,7 +193,11 @@ export function NoiseRobustnessChart({ config }: NoiseRobustnessChartProps) {
         </button>
       </div>
       <div className="viewport-frame">
-        <canvas ref={canvasRef} />
+        <AccessibleCanvas
+          ref={canvasRef}
+          label={`未知光源识别噪声鲁棒性对比折线图（12% 强噪声下原始准确率 ${(highNoise.rawAccuracy * 100).toFixed(1)}%，Savitzky-Golay 降噪后 ${(highNoise.denoisedAccuracy * 100).toFixed(1)}%）`}
+          description={`对比 5 档噪声下原始含噪识别与 5 点 Savitzky-Golay 降噪识别的准确率（每档 16 次独立盲测，g = ${config.grooveDensityPerMm} 条/mm）。12% 强噪声下原始准确率 ${(highNoise.rawAccuracy * 100).toFixed(1)}%，降噪后提升至 ${(highNoise.denoisedAccuracy * 100).toFixed(1)}%。`}
+        />
       </div>
       <div className="callout">
         <strong>12% 强噪声实测：</strong>

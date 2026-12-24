@@ -1,4 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { AccessibleCanvas } from "../../components/AccessibleCanvas";
+import { LiveStatusRegion } from "../../components/LiveStatusRegion";
 import type { AbsorptionMedium, AbsorptionSample } from "../../physics/absorptionAndPhoto";
 import type {
   DoubleSlitSample,
@@ -31,6 +33,9 @@ export interface SpectrumChartPanelProps {
   monoWavelengthNm: number;
   dsWavelengthNm: number;
   dsEnvelope: boolean;
+  coherentSlitN?: number;
+  grooveDensityPerMm?: number;
+  screenDistanceMm?: number;
   staticCanvasRef?: React.RefObject<HTMLCanvasElement | null>;
   onHoverWavelengthChange?: (wavelengthNm: number | null) => void;
 }
@@ -68,10 +73,14 @@ export const SpectrumChartPanel = memo(function SpectrumChartPanel({
   monoWavelengthNm,
   dsWavelengthNm,
   dsEnvelope,
+  coherentSlitN,
+  grooveDensityPerMm,
+  screenDistanceMm,
   staticCanvasRef,
   onHoverWavelengthChange
 }: SpectrumChartPanelProps) {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const [probeStatus, setProbeStatus] = useState<string>("");
   const internalBaseRef = useRef<HTMLCanvasElement>(null);
   const baseCanvasRef = staticCanvasRef ?? internalBaseRef;
   const overlayCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -578,6 +587,68 @@ export const SpectrumChartPanel = memo(function SpectrumChartPanel({
     dsWavelengthNm
   ]);
 
+  const formatProbeStatus = (idx: number): string => {
+    if (mode === "multi-wavelength") {
+      const s = simResult.samples[idx];
+      if (!s) return "";
+      const wlText = s.invertedWavelengthNm ? `${s.invertedWavelengthNm.toFixed(2)} nm` : "未映射";
+      return `像素 #${s.pixelIndex}，位置 ${s.positionMm.toFixed(2)} mm，反演波长 ${wlText}，相对光强 ${s.intensity.toFixed(3)}`;
+    }
+    if (mode === "absorption") {
+      const s = absorptionSamples[idx];
+      if (!s) return "";
+      return `波长 ${s.wavelengthNm.toFixed(1)} nm，透射率 ${(s.transmittance * 100).toFixed(1)}%`;
+    }
+    if (mode === "monochromatic") {
+      const s = monoCoherentProfile[idx];
+      if (!s) return "";
+      return `衍射角 ${s.angleDeg.toFixed(2)}°，归一化光强 ${s.intensity.toFixed(3)}`;
+    }
+    const s = doubleSlitSamples[idx];
+    if (!s) return "";
+    return `屏位置 ${s.positionMm.toFixed(2)} mm，相对光强 ${s.intensity.toFixed(3)}`;
+  };
+
+  const handleChartKeyDown = (e: React.KeyboardEvent<HTMLCanvasElement>) => {
+    const probeLen =
+      mode === "multi-wavelength"
+        ? simResult.samples.length
+        : mode === "absorption"
+          ? absorptionSamples.length
+          : mode === "monochromatic"
+            ? monoCoherentProfile.length
+            : doubleSlitSamples.length;
+    if (probeLen === 0) return;
+
+    if (e.key === "Escape") {
+      setHoverIdx(null);
+      setProbeStatus("已清除光谱波长探针");
+      return;
+    }
+
+    let nextIdx: number | null = null;
+    const coarse = e.shiftKey ? 10 : 1;
+    if (e.key === "ArrowRight" || e.key === "ArrowUp") {
+      nextIdx = hoverIdx === null ? Math.floor(probeLen / 2) : Math.min(probeLen - 1, hoverIdx + coarse);
+    } else if (e.key === "ArrowLeft" || e.key === "ArrowDown") {
+      nextIdx = hoverIdx === null ? Math.floor(probeLen / 2) : Math.max(0, hoverIdx - coarse);
+    } else if (e.key === "PageUp") {
+      nextIdx = hoverIdx === null ? Math.floor(probeLen / 2) : Math.min(probeLen - 1, hoverIdx + 25);
+    } else if (e.key === "PageDown") {
+      nextIdx = hoverIdx === null ? Math.floor(probeLen / 2) : Math.max(0, hoverIdx - 25);
+    } else if (e.key === "Home") {
+      nextIdx = 0;
+    } else if (e.key === "End") {
+      nextIdx = probeLen - 1;
+    }
+
+    if (nextIdx === null) return;
+    e.preventDefault();
+    setHoverIdx(nextIdx);
+    const msg = formatProbeStatus(nextIdx);
+    if (msg) setProbeStatus(msg);
+  };
+
   const handleChartPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const probeLen =
       mode === "multi-wavelength"
@@ -607,18 +678,39 @@ export const SpectrumChartPanel = memo(function SpectrumChartPanel({
   const hoveredAbs =
     hoverIdx !== null && mode === "absorption" ? absorptionSamples[hoverIdx] : null;
 
+  const chartLabel =
+    mode === "double-slit"
+      ? `双缝干涉条纹与光强分布曲线（λ = ${dsWavelengthNm} nm）`
+      : mode === "absorption"
+        ? `吸收光谱带与透射率曲线（介质 ${absorptionMedium.name}）`
+        : mode === "monochromatic"
+          ? `有限缝数衍射角分布曲线（λ = ${monoWavelengthNm} nm${coherentSlitN !== undefined ? `，N = ${coherentSlitN} 缝` : ""}）`
+          : `暗室光谱带与光强波长曲线（光源 ${activeSource.name}，覆盖 ${simResult.wavelengthCoverageNm ? `${simResult.wavelengthCoverageNm[0].toFixed(0)} 至 ${simResult.wavelengthCoverageNm[1].toFixed(0)} nm` : "未对准"}）`;
+
+  const chartDescription =
+    mode === "multi-wavelength"
+      ? `当前光源 ${activeSource.name}${grooveDensityPerMm !== undefined ? `，g = ${grooveDensityPerMm} 条/mm` : ""}${screenDistanceMm !== undefined ? `，L = ${screenDistanceMm} mm` : ""}，理论分辨本领 ${Math.round(simResult.broadeningAt550Nm.theoreticalResolvingPower)}。使用左右方向键步进波长探针，Shift+方向键快进，PageUp/PageDown 大步进，Home/End 跳至首尾像素，Escape 清除探针。`
+      : mode === "absorption"
+        ? `当前吸收介质 ${absorptionMedium.name}，使用左右方向键查询各波长透射率，Shift+方向键快进，Home/End 跳至首尾，Escape 清除探针。`
+        : `当前模式光谱曲线，使用左右方向键探测采样点数值，Shift+方向键快进，Home/End 跳至首尾，Escape 清除探针。`;
+
   return (
     <div className="viewport-frame">
       <div className="spectrum-canvas-stack">
-        <canvas ref={baseCanvasRef} data-testid="spectrum-base-canvas" />
-        <canvas
+        <canvas ref={baseCanvasRef} data-testid="spectrum-base-canvas" aria-hidden="true" />
+        <AccessibleCanvas
           ref={overlayCanvasRef}
+          interactive
           className="spectrum-overlay-canvas"
           data-testid="spectrum-hover-canvas"
+          label={chartLabel}
+          description={chartDescription}
           onPointerMove={handleChartPointerMove}
           onPointerLeave={() => setHoverIdx(null)}
+          onKeyDown={handleChartKeyDown}
         />
       </div>
+      <LiveStatusRegion message={probeStatus} throttleMs={280} />
       {mode === "multi-wavelength" ? (
         <div className="viewport-footer">
           <span>{activeSource.sourceRef}</span>

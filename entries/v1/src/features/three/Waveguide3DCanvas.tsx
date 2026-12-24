@@ -8,7 +8,7 @@ import {
   X
 } from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { Frac, MathEq, Var } from "../../components/FormulaMath";
@@ -42,10 +42,18 @@ interface Waveguide3DCanvasProps {
   lightPreset: WaveguideLightPreset;
   onWgConfigChange: (next: WaveguideConfig | ((prev: WaveguideConfig) => WaveguideConfig)) => void;
   onLightPresetChange: (next: WaveguideLightPreset) => void;
+  onStatusChange?: (message: string) => void;
 }
 
 type WgCamPreset = "glasses" | "section" | "incoupler" | "eye";
 type WgPartId = "projector" | "lens" | "hud";
+
+const WG_PART_ORDER: WgPartId[] = ["projector", "lens", "hud"];
+const WG_PART_LABELS: Record<WgPartId, string> = {
+  projector: "Micro-LED 微光机",
+  lens: "衍射光波导镜片",
+  hud: "悬浮虚像 HUD"
+};
 
 const WG_CAMERAS: Record<
   WgCamPreset,
@@ -204,14 +212,17 @@ export function Waveguide3DCanvas({
   hudMetrics,
   lightPreset,
   onWgConfigChange,
-  onLightPresetChange
+  onLightPresetChange,
+  onStatusChange
 }: Waveguide3DCanvasProps) {
   const hostRef = useRef<HTMLDivElement>(null);
+  const descId = useId();
   const [camPreset, setCamPreset] = useState<WgCamPreset>("glasses");
   const [explodedView, setExplodedView] = useState<boolean>(false);
   const [showVirtualHud, setShowVirtualHud] = useState<boolean>(true);
   const [showPins, setShowPins] = useState<boolean>(true);
   const [activePart, setActivePart] = useState<WgPartId | null>(null);
+  const [kbPart, setKbPart] = useState<WgPartId>("projector");
   const [popoverPos, setPopoverPos] = useState<{ left: number; top: number }>({ left: 24, top: 64 });
   const [dragAngleMsg, setDragAngleMsg] = useState<string | null>(null);
   const [hoverCursor, setHoverCursor] = useState<"grab" | "ew-resize" | "pointer">("grab");
@@ -227,6 +238,10 @@ export function Waveguide3DCanvas({
   wgConfigRef.current = wgConfig;
   const onWgChangeRef = useRef(onWgConfigChange);
   onWgChangeRef.current = onWgConfigChange;
+  const onStatusChangeRef = useRef(onStatusChange);
+  onStatusChangeRef.current = onStatusChange;
+  const kbPartRef = useRef<WgPartId>(kbPart);
+  kbPartRef.current = kbPart;
   const motionRef = useRef(motionEnabled);
   motionRef.current = motionEnabled;
   const showPinsRef = useRef(showPins);
@@ -516,6 +531,10 @@ export function Waveguide3DCanvas({
 
     // Direct 3D Raycasting on Micro-LED Projector (drag horizontal to tilt theta_i) & Lens/HUD click
     const domEl = studio.renderer.domElement;
+    domEl.tabIndex = 0;
+    domEl.setAttribute("role", "application");
+    domEl.setAttribute("aria-describedby", descId);
+    domEl.classList.add("accessible-canvas", "accessible-canvas-interactive");
     const raycaster = new THREE.Raycaster();
     const ndc = new THREE.Vector2();
     let dragPart: WgPartId | null = null;
@@ -585,10 +604,76 @@ export function Waveguide3DCanvas({
       }
     };
 
+    const onKeyDown = (ev: KeyboardEvent) => {
+      const part = kbPartRef.current;
+
+      if (ev.key === "[" || ev.key === "]") {
+        ev.preventDefault();
+        const curIdx = WG_PART_ORDER.indexOf(part);
+        const nextPart =
+          WG_PART_ORDER[(curIdx + (ev.key === "]" ? 1 : -1) + WG_PART_ORDER.length) % WG_PART_ORDER.length];
+        kbPartRef.current = nextPart;
+        setKbPart(nextPart);
+        const msg = `3D AR 眼镜已选中${WG_PART_LABELS[nextPart]}，按方向键调节参数，按 Enter 打开调节浮窗`;
+        setDragAngleMsg(`键盘焦点：${WG_PART_LABELS[nextPart]}`);
+        onStatusChangeRef.current?.(msg);
+        return;
+      }
+
+      if (ev.key === "Enter" || ev.key === " ") {
+        ev.preventDefault();
+        openPopoverNearPart(part);
+        onStatusChangeRef.current?.(`已打开${WG_PART_LABELS[part]}参数浮窗`);
+        return;
+      }
+
+      if (ev.key === "Escape") {
+        setActivePart(null);
+        setDragAngleMsg(null);
+        onStatusChangeRef.current?.("已关闭 3D AR 波导浮窗");
+        return;
+      }
+
+      const isInc = ev.key === "ArrowRight" || ev.key === "ArrowUp" || ev.key === "PageUp";
+      const isDec = ev.key === "ArrowLeft" || ev.key === "ArrowDown" || ev.key === "PageDown";
+      if (!isInc && !isDec) return;
+
+      ev.preventDefault();
+      const dir = isInc ? 1 : -1;
+      const isCoarse = ev.shiftKey || ev.key === "PageUp" || ev.key === "PageDown";
+
+      if (part === "projector") {
+        const step = isCoarse ? 5 : 1;
+        const nextDeg = Math.max(-35, Math.min(35, wgConfigRef.current.incidentAngleDeg + dir * step));
+        if (nextDeg !== wgConfigRef.current.incidentAngleDeg) {
+          onWgChangeRef.current((prev) => ({ ...prev, incidentAngleDeg: nextDeg }));
+        }
+        const msg = `3D 微光机入射角 θᵢ = ${nextDeg > 0 ? `+${nextDeg}` : nextDeg}°`;
+        setDragAngleMsg(msg);
+        onStatusChangeRef.current?.(msg);
+      } else if (part === "lens") {
+        const step = isCoarse ? 20 : 5;
+        const nextPeriod = Math.max(350, Math.min(520, wgConfigRef.current.gratingPeriodNm + dir * step));
+        if (nextPeriod !== wgConfigRef.current.gratingPeriodNm) {
+          onWgChangeRef.current((prev) => ({ ...prev, gratingPeriodNm: nextPeriod }));
+        }
+        const msg = `3D 波导光栅周期 d = ${nextPeriod} nm`;
+        setDragAngleMsg(msg);
+        onStatusChangeRef.current?.(msg);
+      } else if (part === "hud") {
+        const nextShow = !showHudRef.current;
+        setShowVirtualHud(nextShow);
+        const msg = nextShow ? "已开启 3D 悬浮虚像 HUD" : "已隐藏 3D 悬浮虚像 HUD";
+        setDragAngleMsg(msg);
+        onStatusChangeRef.current?.(msg);
+      }
+    };
+
     domEl.addEventListener("pointerdown", onPointerDown);
     domEl.addEventListener("pointermove", onPointerMove);
     domEl.addEventListener("pointerup", onPointerUp);
     domEl.addEventListener("pointercancel", onPointerUp);
+    domEl.addEventListener("keydown", onKeyDown);
 
     const resizeObserver = new ResizeObserver(() => {
       studio.resize(container.clientWidth || 860, canvasH);
@@ -706,6 +791,7 @@ export function Waveguide3DCanvas({
       domEl.removeEventListener("pointermove", onPointerMove);
       domEl.removeEventListener("pointerup", onPointerUp);
       domEl.removeEventListener("pointercancel", onPointerUp);
+      domEl.removeEventListener("keydown", onKeyDown);
       controls.dispose();
       irisTex.dispose();
       srgTex.dispose();
@@ -913,6 +999,17 @@ export function Waveguide3DCanvas({
     st.needsRender = true;
   }, [wgConfig, channels, enableDispersion, explodedView]);
 
+  const canvasLabel = `3D AR 衍射光波导眼镜（入射角 θᵢ = ${wgConfig.incidentAngleDeg}°，折射率 n₂ = ${wgConfig.substrateRefractiveIndex.toFixed(2)}，周期 d = ${wgConfig.gratingPeriodNm} nm，公共视场角 ${hudMetrics.commonFovDeg.toFixed(1)}°）`;
+  const canvasDesc = `${canvasLabel}。当前键盘选中部件：${WG_PART_LABELS[kbPart]}。按左右方括号 [ 或 ] 切换微光机、波导镜片与 HUD，按方向键调节入射角或周期，按 Enter 或 Space 打开参数浮窗，按 Escape 关闭。`;
+
+  useEffect(() => {
+    const domEl = stateRef.current?.studio.renderer.domElement;
+    if (!domEl) return;
+    domEl.setAttribute("aria-label", canvasLabel);
+    domEl.setAttribute("aria-describedby", descId);
+    domEl.textContent = canvasDesc;
+  }, [canvasLabel, canvasDesc, descId]);
+
   if (webglError) {
     return <div className="callout">{webglError}</div>;
   }
@@ -922,6 +1019,9 @@ export function Waveguide3DCanvas({
   return (
     <div style={{ position: "relative" }}>
       <div ref={hostRef} style={{ width: "100%", height: 440, cursor: hoverCursor }} />
+      <p id={descId} className="sr-only">
+        {canvasDesc}
+      </p>
 
       {/* Top Camera & View Controls */}
       <div

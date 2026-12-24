@@ -1,7 +1,9 @@
 import { DownloadSimple, UploadSimple } from "@phosphor-icons/react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { AccessibleCanvas } from "../../components/AccessibleCanvas";
 import { Frac, MathEq, Var } from "../../components/FormulaMath";
 import { HelpTip } from "../../components/HelpTip";
+import { LiveStatusRegion } from "../../components/LiveStatusRegion";
 import { REFERENCE_SOURCES } from "../../data/spectraDb";
 import {
   calibratedStripToDetectorSamples,
@@ -299,7 +301,12 @@ export function PhotoCalibratorPanel({ idConfig }: PhotoCalibratorPanelProps) {
           onPointerUp={() => setDragMarker(null)}
           onPointerLeave={() => setDragMarker(null)}
         >
-          <canvas ref={photoCanvasRef} style={{ height: 132, objectFit: "fill" }} />
+          <AccessibleCanvas
+            ref={photoCanvasRef}
+            label={`光谱照片标定条带（游标 A 位于 x = ${calAx} px / ${calAWl} nm，游标 B 位于 x = ${calBx} px / ${calBWl} nm）`}
+            description={`标定光源：${uploadedUrl ? "用户上传实拍照片" : (DEMO_PHOTO_SOURCES.find((d) => d.id === demoSourceId)?.label ?? demoSourceId)}，当前标定色散率 ${calibrationOutput ? `${calibrationOutput.nmPerPixel.toFixed(3)} nm/px` : "待标定"}。`}
+            style={{ height: 132, objectFit: "fill" }}
+          />
 
           <div
             role="slider"
@@ -443,7 +450,15 @@ export function PhotoCalibratorPanel({ idConfig }: PhotoCalibratorPanelProps) {
             </span>
           </div>
           <div className="viewport-frame">
-            <canvas ref={curveCanvasRef} />
+            <AccessibleCanvas
+              ref={curveCanvasRef}
+              label={`实拍光谱提取光强曲线（自动识别：${calibrationOutput.prediction.predictedName}，置信度 ${(calibrationOutput.prediction.confidence * 100).toFixed(1)}%）`}
+              description={`提取主峰：${calibrationOutput.prediction.detectedPeaks.map((p) => `${p.wavelengthNm.toFixed(1)} nm`).join("、") || "无孤立尖峰"}。判定依据：${calibrationOutput.prediction.reason}。`}
+            />
+            <LiveStatusRegion
+              message={`照片标定识别结果：${calibrationOutput.prediction.predictedName}，置信度 ${(calibrationOutput.prediction.confidence * 100).toFixed(1)}%，色散率 ${calibrationOutput.nmPerPixel.toFixed(3)} nm/px`}
+              throttleMs={320}
+            />
             <div className="viewport-footer">
               <span>
                 主峰：

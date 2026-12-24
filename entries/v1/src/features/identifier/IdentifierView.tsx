@@ -7,8 +7,10 @@ import {
   Shuffle
 } from "@phosphor-icons/react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { AccessibleCanvas } from "../../components/AccessibleCanvas";
 import { Frac, MathEq, Var } from "../../components/FormulaMath";
 import { HelpTip } from "../../components/HelpTip";
+import { LiveStatusRegion } from "../../components/LiveStatusRegion";
 import { SliderControl } from "../../components/SliderControl";
 import { StudioSwitch } from "../../components/StudioPrimitives";
 import { DEFAULT_SPECTROMETER_CONFIG } from "../../data/opticalCatalog";
@@ -56,6 +58,7 @@ export function IdentifierView({ config }: IdentifierViewProps) {
   const [singleRound, setSingleRound] = useState(1);
   const [revealed, setRevealed] = useState(false);
   const [selectedTrialIdx, setSelectedTrialIdx] = useState<number | null>(null);
+  const [liveStatus, setLiveStatus] = useState("");
 
   const chartCanvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -344,8 +347,10 @@ export function IdentifierView({ config }: IdentifierViewProps) {
   }, [subTab, singleBlindCase, revealed]);
 
   const handleDrawNext = () => {
+    const nextRound = singleRound + 1;
     setRevealed(false);
-    setSingleRound((r) => r + 1);
+    setSingleRound(nextRound);
+    setLiveStatus(`已抽取第 ${nextRound} 组未知光源盲盒样本，真实标签已隐藏`);
   };
 
   const handleExportBlindCsv = () => {
@@ -482,12 +487,25 @@ export function IdentifierView({ config }: IdentifierViewProps) {
                 <button
                   type="button"
                   className="btn btn-sm"
-                  onClick={() => setRevealed((r) => !r)}
+                  aria-expanded={revealed}
+                  onClick={() => {
+                    const nextRevealed = !revealed;
+                    setRevealed(nextRevealed);
+                    if (nextRevealed) {
+                      setLiveStatus(
+                        `已揭晓样本 #${singleRound} 真实隐藏光源：${singleBlindCase.hiddenSource.name}，算法预测 ${singleBlindCase.prediction.predictedName}（置信度 ${(singleBlindCase.prediction.confidence * 100).toFixed(1)}%），${singleCorrect ? "识别正确" : "识别失误"}`
+                      );
+                    } else {
+                      setLiveStatus(`已隐藏样本 #${singleRound} 真实标签`);
+                    }
+                  }}
                 >
                   {revealed ? <EyeSlash size={16} weight="duotone" /> : <Eye size={16} weight="duotone" />}
                   <span>{revealed ? "隐藏标签" : "揭晓真实标签"}</span>
                 </button>
               </div>
+
+              <LiveStatusRegion message={liveStatus} throttleMs={250} />
 
               {revealed ? (
                 <div className="callout" style={{ marginBottom: 12 }}>
@@ -502,7 +520,11 @@ export function IdentifierView({ config }: IdentifierViewProps) {
               ) : null}
 
               <div className="viewport-frame" style={{ marginBottom: 14 }}>
-                <canvas ref={chartCanvasRef} />
+                <AccessibleCanvas
+                  ref={chartCanvasRef}
+                  label={`单次盲测反演光谱图（样本 #${singleRound}，预测 ${singleBlindCase.prediction.predictedName}，置信度 ${(singleBlindCase.prediction.confidence * 100).toFixed(1)}%）`}
+                  description={`样本 #${singleRound} 检出主峰 ${singleBlindCase.prediction.detectedPeaks.length > 0 ? singleBlindCase.prediction.detectedPeaks.map((p) => `${p.wavelengthNm.toFixed(1)} nm`).join("、") : "连续宽谱"}。算法结论：${singleBlindCase.prediction.predictedName}，${singleBlindCase.prediction.reason}。${revealed ? `真实隐藏光源为 ${singleBlindCase.hiddenSource.name}，${singleCorrect ? "识别正确" : "识别失误"}。` : "真实标签尚未揭晓。"}`}
+                />
                 <div className="viewport-footer">
                   <span>
                     主峰（{singleBlindCase.prediction.detectedPeaks.length}）：

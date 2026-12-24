@@ -1,5 +1,6 @@
 import { Camera } from "@phosphor-icons/react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { AccessibleCanvas } from "../../components/AccessibleCanvas";
 import { exportReportCanvasPng } from "../../physics/validation";
 import type { EngineeringComparisonRow } from "../../physics/types";
 
@@ -204,7 +205,11 @@ export function EngineeringRadarChart({ rows }: EngineeringRadarChartProps) {
       }}
     >
       <div className="viewport-frame">
-        <canvas ref={canvasRef} />
+        <AccessibleCanvas
+          ref={canvasRef}
+          label={`光谱仪多方案工程性能四维权衡雷达图（当前高亮：${focusedItem?.name ?? "默认方案"}）`}
+          description={`四维对比维度：可见波段覆盖、分辨能力、相对光通量与结构紧凑度。当前高亮方案 ${focusedItem?.name ?? "默认方案"}，覆盖得分 ${focusedItem ? Math.round(focusedItem.scores[0]) : 0}，分辨得分 ${focusedItem ? Math.round(focusedItem.scores[1]) : 0}，通量得分 ${focusedItem ? Math.round(focusedItem.scores[2]) : 0}，紧凑度得分 ${focusedItem ? Math.round(focusedItem.scores[3]) : 0}。`}
+        />
       </div>
 
       <div className="stack-sm">

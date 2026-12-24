@@ -10,6 +10,7 @@ import {
 import { useCallback, useMemo, useRef, useState } from "react";
 import { Frac, MathEq, Sqrt, Var } from "../../components/FormulaMath";
 import { HelpTip } from "../../components/HelpTip";
+import { LiveStatusRegion } from "../../components/LiveStatusRegion";
 import { SliderControl } from "../../components/SliderControl";
 import { StudioSelect, StudioSwitch } from "../../components/StudioPrimitives";
 import { ALL_SOURCES } from "../../data/spectraDb";
@@ -72,6 +73,7 @@ export function SpectrometerView({
   const [dsEnvelope, setDsEnvelope] = useState(true);
 
   const [hoveredWavelengthNm, setHoveredWavelengthNm] = useState<number | null>(null);
+  const [liveStatus, setLiveStatus] = useState<string>("");
   const spectrumCanvasRef = useRef<HTMLCanvasElement>(null);
 
   const available3DSources = useMemo(
@@ -542,6 +544,7 @@ export function SpectrometerView({
                   motionEnabled={motionEnabled}
                   onConfigChange={onConfigChange}
                   onSourceChange={handle3DSourceChange}
+                  onStatusChange={setLiveStatus}
                 />
               ) : (
                 <OpticalBenchCanvas
@@ -556,6 +559,7 @@ export function SpectrometerView({
                   hoveredWavelengthNm={hoveredWavelengthNm}
                   motionEnabled={motionEnabled}
                   onConfigChange={onConfigChange}
+                  onStatusChange={setLiveStatus}
                 />
               )}
             </div>
@@ -574,10 +578,11 @@ export function SpectrometerView({
               </h2>
               <span className="panel-hint">
                 {mode === "multi-wavelength" || mode === "absorption"
-                  ? "移动指针可双向高亮光路射线"
+                  ? "移动指针或按左右方向键探测波长"
                   : ""}
               </span>
             </div>
+            <LiveStatusRegion message={liveStatus} throttleMs={280} />
             <SpectrumChartPanel
               mode={mode}
               activeSource={activeSource}
@@ -590,6 +595,9 @@ export function SpectrometerView({
               monoWavelengthNm={monoWavelengthNm}
               dsWavelengthNm={dsWavelengthNm}
               dsEnvelope={dsEnvelope}
+              coherentSlitN={coherentSlitN}
+              grooveDensityPerMm={config.grooveDensityPerMm}
+              screenDistanceMm={config.screenDistanceMm}
               staticCanvasRef={spectrumCanvasRef}
               onHoverWavelengthChange={viewDim === "2d" ? setHoveredWavelengthNm : undefined}
             />
