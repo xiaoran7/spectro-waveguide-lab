@@ -6,10 +6,10 @@
 <title>棱谱 · 虚拟光谱实验室</title>
 <style>:root{--ink:#16243b;--muted:#586a81;--blue:#215bd9;--line:#dce3ec;--paper:#fff;--subtle:#f3f6fa;--mono:"Cascadia Mono",Consolas,monospace;--shadow:0 2px 4px #1b355806,0 6px 18px #1b355804;color-scheme:light}
 *{box-sizing:border-box}body{margin:0;background:#f2f5f9;color:var(--ink);font:14px/1.6 "Segoe UI","Microsoft YaHei UI","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}h1,h2,h3,p{margin:0}h1{font-size:21px;letter-spacing:.08em}h2{font-size:25px;line-height:1.36;letter-spacing:.02em}h3{font-size:16px;line-height:1.45}p{margin:.5em 0;color:var(--muted);font-size:13px}a{color:var(--blue)}[hidden]{display:none!important}
-svg{flex:none;vertical-align:middle}button,select,input[type=number],textarea{font:inherit;font-size:13px;color:inherit;background:white;border:1px solid #cfd9e5;border-radius:8px;min-height:36px;padding:6px 12px;max-width:100%}button,select,summary{cursor:pointer}button{display:inline-flex;align-items:center;justify-content:center;gap:6px;font-weight:500;transition:background .14s,border-color .14s}button:hover,button[aria-pressed=true]{border-color:#a8c1fc;color:#164fbf;background:#edf4ff}button:active{transform:translateY(1px)}:focus-visible{outline:3px solid #6295ff;outline-offset:2px}select{padding-right:8px}textarea{width:100%;resize:vertical}input{accent-color:var(--blue)}.primary,#recommendation,#noiseRun,#reveal{background:var(--blue);color:#fff;border-color:transparent}.primary:hover,#recommendation:hover,#noiseRun:hover,#reveal:hover{background:#174ac2}
+svg{flex:none;vertical-align:middle}button,select,input[type=number],textarea{font:inherit;font-size:13px;color:inherit;background:white;border:1px solid #cfd9e5;border-radius:8px;min-height:36px;padding:6px 12px;max-width:100%}button,select,summary{cursor:pointer}button{display:inline-flex;align-items:center;justify-content:center;gap:6px;font-weight:500;transition:background .14s,border-color .14s}button:hover,button[aria-pressed=true]{border-color:#a8c1fc;color:#164fbf;background:#edf4ff}button:active{transform:translateY(1px)}:focus-visible{outline:3px solid var(--blue);outline-offset:2px}select{padding-right:8px}textarea{width:100%;resize:vertical}input{accent-color:var(--blue)}.primary,#recommendation,#noiseRun,#reveal{background:var(--blue);color:#fff;border-color:transparent}.primary:hover,#recommendation:hover,#noiseRun:hover,#reveal:hover{background:#174ac2}
 header{background:#fff;border-bottom:1px solid var(--line)}.top,main{max-width:1580px;margin:auto;padding-inline:clamp(18px,3.1vw,52px)}.top,.brand,nav,.tools,.inline,.source-picker,.bench-head,.stage-footer,#intro,.stats{display:flex;align-items:center;gap:9px}.top{min-height:66px;justify-content:space-between;gap:20px}.brand{gap:10px;white-space:nowrap}.brand small{font-size:12px;color:var(--muted);border-left:1px solid var(--line);padding-left:12px}.brand svg{width:37px;height:37px}nav{align-self:stretch;gap:clamp(4px,1vw,16px)}nav button,nav button[aria-pressed=true],#guide{position:relative;white-space:nowrap;border:none;border-radius:0;background:transparent;padding:0 8px;align-self:stretch;color:#495a70;font-size:14px;gap:8px}nav button:hover,#guide:hover{background:#f7f9fd;color:var(--blue)}nav button[aria-pressed=true]{color:var(--blue);font-weight:650}nav button[aria-pressed=true]:after{content:"";position:absolute;bottom:0;height:3px;border-radius:3px;background:currentColor;left:4px;right:4px}#guide{font-size:13px}
 main{padding-top:21px;padding-bottom:48px}.layout{display:grid;grid-template-columns:minmax(0,1fr) clamp(284px,22vw,334px);grid-template-areas:"intro intro" "work params";gap:18px 20px;align-items:start}.workspace{grid-area:work;min-width:0}#intro{grid-area:intro;justify-content:space-between;gap:14px;flex-wrap:wrap}.module-copy{flex:1 1 345px}.module-copy p{margin:4px 0 0}.tools,.inline,.source-picker,.stage-footer,.bench-head,.stats{flex-wrap:wrap}.inline input{max-width:102px}.tools{max-width:100%}.source-picker{font-size:13px;color:var(--muted)}.source-picker select{min-width:158px;color:var(--ink)}#actions select{min-height:39px}#actions:has(textarea){flex:1 1 410px}
-.card,.params{min-width:0;background:white;border:1px solid var(--line);border-radius:15px;box-shadow:var(--shadow)}.card{padding:20px}.workspace{display:grid;gap:18px;grid-template-columns:minmax(0,1fr)}.params{grid-area:params;position:sticky;top:12px;max-height:calc(100dvh - 24px);overflow:auto;scrollbar-width:thin}.params summary{display:flex;align-items:center;gap:9px;list-style:none;padding:16px 20px;font-weight:650;font-size:16px}.params summary:after{content:'';margin-left:auto;width:7px;height:7px;border:solid #6d7f95;border-width:0 1.6px 1.6px 0;transform:rotate(45deg)}.params[open] summary:after{transform:rotate(225deg)}.params summary svg,.bench-head h3 svg,#chartTitle svg{color:var(--blue);margin-right:4px}.controls{padding:0 20px 10px}.group{border-top:1px solid var(--line);padding:13px 0 3px;font-size:12px;color:#647995;font-weight:600;letter-spacing:.08em;display:flex;align-items:center;gap:7px}.group svg{color:#7488a1}.control{padding:5px 0 7px}.control label{display:flex;align-items:center;justify-content:space-between;gap:5px;font-size:13px;font-weight:500}.control output{font:600 13px/1.7 var(--mono);color:#1a50bc;background:#edf3ff;border-radius:5px;padding:1px 8px;white-space:nowrap}.control input{display:block;width:100%;height:19px;appearance:none;cursor:pointer;background:transparent;margin:3px 0 0}.control input::-webkit-slider-runnable-track{height:4px;border-radius:4px;background:linear-gradient(to right,#336ee8 var(--range-fill),#e3e9f2 var(--range-fill))}.control input::-webkit-slider-thumb{appearance:none;width:14px;height:14px;margin-top:-5px;border-radius:50%;border:2px solid #316ae3;background:white;box-shadow:0 1px 4px #12357140}.control input:hover::-webkit-slider-thumb{box-shadow:0 0 0 5px #2264ff1c}.control input::-moz-range-track{height:4px;background:#e3e9f2}.control input::-moz-range-progress{background:#336ee8}.control input::-moz-range-thumb{border:2px solid #316ae3;background:white}.reset{width:100%;margin:9px 0 6px;color:var(--muted)}
+.card,.params{min-width:0;background:white;border:1px solid var(--line);border-radius:15px;box-shadow:var(--shadow)}.card{padding:20px}.workspace{display:grid;gap:18px;grid-template-columns:minmax(0,1fr)}.params{grid-area:params;position:sticky;top:12px;max-height:calc(100dvh - 24px);overflow:auto;scrollbar-width:thin}.params summary{display:flex;align-items:center;gap:9px;list-style:none;padding:16px 20px;font-weight:650;font-size:16px}.params summary:after{content:'';margin-left:auto;width:7px;height:7px;border:solid #6d7f95;border-width:0 1.6px 1.6px 0;transform:rotate(45deg)}.params[open] summary:after{transform:rotate(225deg)}.params summary svg,.bench-head h3 svg,#chartTitle svg{color:var(--blue);margin-right:4px}.controls{padding:0 20px 10px}.group{border-top:1px solid var(--line);padding:13px 0 3px;font-size:12px;color:#50637c;font-weight:600;letter-spacing:.08em;display:flex;align-items:center;gap:7px}.group svg{color:#7488a1}.control{padding:5px 0 7px}.control label{display:flex;align-items:center;justify-content:space-between;gap:5px;font-size:13px;font-weight:500}.control output{font:600 13px/1.7 var(--mono);color:#1a50bc;background:#edf3ff;border-radius:5px;padding:1px 8px;white-space:nowrap}.control input{display:block;width:100%;height:19px;appearance:none;cursor:pointer;background:transparent;margin:3px 0 0}.control input::-webkit-slider-runnable-track{height:4px;border-radius:4px;background:linear-gradient(to right,#336ee8 var(--range-fill),#e3e9f2 var(--range-fill))}.control input::-webkit-slider-thumb{appearance:none;width:14px;height:14px;margin-top:-5px;border-radius:50%;border:2px solid #316ae3;background:white;box-shadow:0 1px 4px #12357140}.control input:hover::-webkit-slider-thumb{box-shadow:0 0 0 5px #2264ff1c}.control input::-moz-range-track{height:4px;background:#e3e9f2}.control input::-moz-range-progress{background:#336ee8}.control input::-moz-range-thumb{border:2px solid #316ae3;background:white}.reset{width:100%;margin:9px 0 6px;color:var(--muted)}
 .stage{padding:0;overflow:hidden;display:flex;flex-direction:column}.bench-head{justify-content:space-between;padding:12px 18px}.bench-head h3,#chartTitle{display:flex;align-items:center;gap:6px}.bench-head .tools{gap:2px;background:#edf1f6;padding:3px;border-radius:9px}.bench-head .tools button{min-height:28px;padding:3px 12px;font-size:12px;background:none;color:var(--muted);border:0;border-radius:7px}.bench-head button[aria-pressed=true]{color:#194fbe;background:white;box-shadow:0 1px 4px #172f5220;font-weight:650}.stage-window{position:relative;overflow:hidden;background:#09111f;color:#fff}.camera-tools,.viewtools{position:absolute;z-index:1;top:14px;display:flex;gap:4px}.camera-tools{left:15px}.viewtools{right:15px}.stage-window button{color:#c5d4e6;background:#0c182bbb;backdrop-filter:blur(10px);border:1px solid #b9d5ff30;font-size:12px;min-height:30px;padding:4px 10px;border-radius:7px}.stage-window button:hover,.stage-window button[aria-pressed=true]{background:#304766;color:#fff;border-color:#a8c5ec77}.viewtools button{width:32px;padding:0}canvas{display:block;width:100%;height:248px;border-radius:9px;background:#101b2c}.stage-window canvas{border-radius:0}#bench3d,#wave3d{height:clamp(330px,31.5vw,495px);touch-action:none;cursor:grab}#bench3d:active,#wave3d:active{cursor:grabbing}.short{height:255px}.stage-window:fullscreen{display:grid;place-items:center}.stage-window:fullscreen canvas{height:100dvh!important}.scene-tag{position:absolute;transform:translate(-50%,-100%);pointer-events:none;font-size:11px;white-space:nowrap;line-height:1.6;background:#0d1a30e6;border:1px solid #9fc4ef52;border-radius:5px;padding:2px 7px;color:#e2edff}.scene-tag:after{content:'';position:absolute;left:50%;top:100%;height:9px;width:1px;background:#b2d2ff88}.stage-window:has(canvas[hidden]+canvas:not([hidden])) .scene-tag,.stage-window.clean .scene-tag{display:none}
 .strip{height:26px;background:#060d17;border-top:1px solid #314358;border-radius:0}.stage-metrics,.wave-live{order:2;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:16px 0}.stage-metric,.wave-chip{padding:0 18px;min-width:0;border-right:1px solid var(--line)}.stage-metric:last-child,.wave-chip:last-child{border:none}.stage-metric span,.stat{font-size:12px;color:var(--muted)}.stage-metric b,.stat b{display:block;font:600 clamp(14px,1.24vw,19px)/1.48 var(--mono);color:var(--ink);overflow-wrap:anywhere;margin-top:3px}.wave-live{grid-template-columns:repeat(3,minmax(0,1fr))}.wave-chip strong{display:flex;align-items:center;gap:7px;font:600 14px/1.5 var(--mono)}.wave-chip strong:before{content:'';width:9px;height:9px;border-radius:50%;background:var(--beam)}.wave-chip span{color:var(--muted);font-size:13px}.stage-footer{order:3;justify-content:space-between;padding:10px 18px;background:#f8fafc;color:var(--muted);border-top:1px solid #e9eef5;font-size:12px}.stage-footer p{font-size:12px;margin:0;flex:1 1 255px}
 
@@ -4324,18 +4324,35 @@ const range=(count, f)=>Array.from({length:count},(_,i)=>f(i));
 const deg=r=>r*180/Math.PI;
 const rad=d=>d*Math.PI/180;
 const fmt=(n,d=2)=>Number.isFinite(n)?n.toFixed(d):'—';
+const bound=(v,min,max)=>Math.max(min,Math.min(max,v));
 function position(lambda, p, m=1){
+ if(!Number.isFinite(lambda)||lambda<=0||!Number.isFinite(p?.g)||p.g<=0||!Number.isFinite(p?.L)||p.L<=0||!Number.isFinite(m))return null;
  const s=m*lambda*p.g/1e6;
  if(!Number.isFinite(s)||Math.abs(s)>=1)return null;
  const theta=Math.asin(s);
  return {theta,x:p.L*Math.tan(theta)};
 }
-function wavelength(x,p){return 1e6*Math.sin(Math.atan(x/p.L))/p.g}
-function windowX(p){return position(p.center,p).x-p.D/2}
-function dispersion(lambda,p){return p.L*p.g/1e6/(1-(lambda*p.g/1e6)**2)**1.5}
+function wavelength(x,p){
+ if(!Number.isFinite(x)||!Number.isFinite(p?.g)||p.g<=0||!Number.isFinite(p?.L)||p.L<=0)return null;
+ return 1e6*Math.sin(Math.atan(x/p.L))/p.g;
+}
+function windowX(p){
+ if(!Number.isFinite(p?.D)||p.D<=0)return null;
+ const hit=position(p.center,p);
+ return hit?hit.x-p.D/2:null;
+}
+function dispersion(lambda,p){
+ if(!Number.isFinite(lambda)||lambda<=0||!Number.isFinite(p?.g)||p.g<=0||!Number.isFinite(p?.L)||p.L<=0)return null;
+ const s=lambda*p.g/1e6;
+ if(!Number.isFinite(s)||Math.abs(s)>=1)return null;
+ const d=p.L*p.g/1e6/(1-s*s)**1.5;
+ return Number.isFinite(d)&&d>0?d:null;
+}
 function widths(lambda,p){
+ const disp=dispersion(lambda,p);
+ if(!Number.isFinite(disp)||disp<=0||!Number.isFinite(p?.width)||p.width<=0||!Number.isFinite(p?.D)||p.D<=0||!Number.isFinite(p?.K)||p.K<=0||!Number.isFinite(p?.slit)||p.slit<0)return null;
  const n=Math.max(1,Math.floor(p.g*p.width));
- const diff=lambda/n, slit=p.slit/dispersion(lambda,p), pixel=2*p.D/p.K/dispersion(lambda,p);
+ const diff=lambda/n, slit=p.slit/disp, pixel=2*p.D/p.K/disp;
  return {n,diff,slit,pixel,eff:Math.hypot(diff,slit,pixel)};
 }
 function slitI(x,p){
@@ -4347,13 +4364,18 @@ function slitI(x,p){
 function planck(lambda){return (780/lambda)**5*Math.expm1(1.4387769e7/(780*2900))/Math.expm1(1.4387769e7/(lambda*2900))}
 const continuum=range(401,i=>[380+i,.13*planck(380+i)]);
 function profile(p, lines){
- const lo=windowX(p), dx=p.D/p.K;
+ const lo=windowX(p);
+ if(lo===null||!Number.isFinite(p?.K)||p.K<=0||!Number.isFinite(p?.D)||p.D<=0)return [];
+ const dx=p.D/p.K;
  const out=range(p.K,i=>{const x=lo+(i+.5)*dx;return {x,l:x>0?wavelength(x,p):null,y:0}});
  for(const [lambda,weight] of lines){
   const hit=position(lambda,p);
   if(!hit||!(weight>0))continue;
+  const w=widths(lambda,p), disp=dispersion(lambda,p);
+  if(!w||!disp)continue;
   const center=hit.x;
-  const sigma=widths(lambda,p).eff*dispersion(lambda,p)/2.35482;
+  const sigma=w.eff*disp/2.35482;
+  if(!Number.isFinite(sigma)||sigma<=0)continue;
   const from=Math.max(0,Math.floor((center-5*sigma-lo)/dx));
   const to=Math.min(out.length-1,Math.ceil((center+5*sigma-lo)/dx));
   for(let i=from;i<=to;i++)out[i].y+=p.power*weight*(p.slit/base.slit)/sigma*Math.exp(-.5*((out[i].x-center)/sigma)**2);
@@ -4364,11 +4386,15 @@ function peaks(data,min){
  return data.filter((v,i)=>i>0&&i<data.length-1&&v.y>=min&&v.y>data[i-1].y&&v.y>=data[i+1].y);
 }
 function resolve(pair,p,split=false){
+ const lo=windowX(p);
+ const hits=pair.map(l=>position(l,p));
+ if(lo===null||hits.some(h=>!h)||!Number.isFinite(p?.K)||p.K<=0)return null;
  const data=split?components(pair,p):profile(p,pair.map(x=>[x,1]));
+ if(!data.length)return null;
  const max=Math.max(...data.map(v=>v.y));
  const pp=peaks(data,max*.2);
- const xs=pair.map(l=>position(l,p).x);
- const inside=xs.every(x=>x>=windowX(p)&&x<=windowX(p)+p.D);
+ const xs=hits.map(h=>h.x);
+ const inside=xs.every(x=>x>=lo&&x<=lo+p.D);
  const dip=pp.length>=2?1-Math.min(...data.filter(v=>v.x>=pp[0].x&&v.x<=pp[1].x).map(v=>v.y))/Math.min(pp[0].y,pp[1].y):0;
  const pixels=(xs[1]-xs[0])/(p.D/p.K);
  return {data,pixels,dip,inside,peakCount:pp.length,ok:inside&&pixels>=2&&dip>=.15};
@@ -4732,7 +4758,6 @@ function bench(lines,double=false){
 }
 
 const T=OpticalEngine;
-const bound=(v,min,max)=>Math.max(min,Math.min(max,v));
 const waveChannels=[['蓝',450,'#4b92ff'],['绿',532,'#64f0a0'],['红',635,'#ff6973']];
 const vector=(...xyz)=>new T.Vector3(...xyz);
 const scenes=new Map();
@@ -5343,7 +5368,7 @@ function render(){
   table(['衍射极限 (nm)','狭缝贡献 (nm)','像素贡献 (nm)','等效 FWHM (nm)'],[[fmt(w.diff,3),fmt(w.slit,3),fmt(w.pixel,3),fmt(w.eff,3)]])+
   '<p>此处使用高斯等效展宽。增大屏距可改善空间采样，但理想光栅分辨本领只由级次和被照亮的刻线数决定。</p><button id="full">导出完整探测器数据</button>';
   const legend=ui('p',{id:'doubleLegend'});
-  legend.innerHTML='<span style="color:#b96110">┄ '+v[0]+' nm</span>　<span style="color:#8442bf">┄ '+v[1]+' nm</span>　<span style="color:#245fdb">━ 合成</span>　'+resolutionReason(res);
+  legend.innerHTML='<span style="color:#9a4e0b">┄ '+v[0]+' nm</span>　<span style="color:#8442bf">┄ '+v[1]+' nm</span>　<span style="color:#245fdb">━ 合成</span>　'+resolutionReason(res);
   $('chart').parentElement.before(legend);
   resolutionMap(results,v);
   btn('full',()=>csv('doublet.csv',['pair_nm','position_mm','wavelength_nm','relative_intensity','lines_per_mm','illuminated_mm','slit_mm','distance_mm','detector_mm','sample_count','detector_center_nm','first_y','second_y','power'],res.data.map(d=>[v.join('/'),d.x,d.l??'',d.y,p.g,p.width,p.slit,p.L,p.D,p.K,p.center,d.first,d.second,p.power])));
@@ -5371,7 +5396,7 @@ function render(){
    const height=Math.max(...ref.map(d=>d.y)), measured=Math.max(...view.map(d=>d.y));
    if(height>0&&measured>0){
     display=view.map((d,i)=>({...d,reference:ref[i].y/height*measured}));
-    tools.append(ui('span',{style:'color:#b96110'},'橙色虚线为参考谱，按测量峰高缩放'));
+    tools.append(ui('span',{style:'color:#9a4e0b'},'橙色虚线为参考谱，按测量峰高缩放'));
    }else tools.append(ui('span',{},'当前窗口内缺少信号，无法缩放对照。'));
   }
   $('chart').parentElement.before(tools);

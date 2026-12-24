@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   ENGINEERING_PRESETS,
   EXTRA_SOURCES,
@@ -24,17 +24,21 @@ import {
   DEFAULT_WAVEGUIDE_CONFIG
 } from "../src/data/opticalCatalog";
 import {
+  clearReferenceTemplateCache,
   computeSnrDb,
   createSeededRng,
   identifyUnknownSpectrum,
+  prepareReferenceTemplates,
   runBlindTestBatch,
   runNoiseRobustnessSweep,
   smoothSpectrumSavitzkyGolay
 } from "../src/physics/identifier";
 import { buildDefenseChallengeSet } from "../src/physics/predictChallenge";
+import * as spectrometerModule from "../src/physics/spectrometer";
 import {
   analyzeDoubletResolution,
   computeBroadeningBreakdown,
+  planckRelativeIntensity,
   simulateSpectrometer
 } from "../src/physics/spectrometer";
 import {
@@ -119,6 +123,98 @@ describe("2. Spectrometer Resolving Power & L-distance Trap Verification", () =>
     expect(rows.length).toBe(5);
     expect(rows[0].coversVisible380to780).toBe(true);
     expect(rows[2].resolvesSodiumD).toBe(true);
+  });
+
+  it("inverts higher-order doublet detector positions using the active diffraction order", () => {
+    const resOrder1 = analyzeDoubletResolution(589.0, 589.6, STANDARD_CONFIG, 1);
+    const resOrder2 = analyzeDoubletResolution(589.0, 589.6, STANDARD_CONFIG, 2);
+
+    const peakOf = (samples: typeof resOrder2.samples) =>
+      samples.reduce((best, s) => (s.intensity > best.intensity ? s : best), samples[0]);
+
+    const peak1 = peakOf(resOrder1.samples);
+    const peak2 = peakOf(resOrder2.samples);
+
+    expect(peak1.invertedWavelengthNm).not.toBeNull();
+    expect(peak2.invertedWavelengthNm).not.toBeNull();
+    expect(Math.abs(peak1.invertedWavelengthNm! - 589.3)).toBeLessThan(0.5);
+    expect(Math.abs(peak2.invertedWavelengthNm! - 589.3)).toBeLessThan(0.5);
+  });
+
+  it("inverts single negative-order configs cleanly and keeps order 1 for multi-order or empty configs", () => {
+    const targetWl = 546.07;
+    const lineSource = {
+      id: "mono-green",
+      name: "546.07 nm Line",
+      shortName: "546 nm",
+      kind: "line" as const,
+      sourceRef: "Unit test",
+      inReferenceDb: false,
+      lines: [{ wavelengthNm: targetWl, intensity: 1.0 }]
+    };
+
+    const negPos = computeGratingLinePosition(
+      targetWl,
+      -2,
+      STANDARD_CONFIG.grooveDensityPerMm,
+      STANDARD_CONFIG.screenDistanceMm
+    );
+    expect(negPos.valid).toBe(true);
+    const negSim = simulateSpectrometer(lineSource, {
+      ...STANDARD_CONFIG,
+      detectorCenterMm: negPos.screenPositionMm!,
+      detectorWidthMm: 20,
+      detectorPixels: 401,
+      orders: [-2]
+    });
+    const negPeak = negSim.samples.reduce(
+      (best, s) => (s.intensity > best.intensity ? s : best),
+      negSim.samples[0]
+    );
+    expect(negPeak.invertedWavelengthNm).not.toBeNull();
+    expect(negPeak.invertedWavelengthNm!).toBeCloseTo(targetWl, 1);
+
+    // Multi-order configs containing 1 keep order 1 as the reference inversion scale
+    const multiSim = simulateSpectrometer(lineSource, {
+      ...STANDARD_CONFIG,
+      orders: [0, 1, 2]
+    });
+    const order1Sim = simulateSpectrometer(lineSource, {
+      ...STANDARD_CONFIG,
+      orders: [1]
+    });
+    for (let i = 0; i < multiSim.samples.length; i += 64) {
+      expect(multiSim.samples[i].invertedWavelengthNm).toBeCloseTo(
+        order1Sim.samples[i].invertedWavelengthNm!,
+        9
+      );
+    }
+
+    // Zero-only or empty orders fall back to order 1 instead of returning null everywhere
+    for (const fallbackOrders of [[0], []]) {
+      const fallbackSim = simulateSpectrometer(lineSource, {
+        ...STANDARD_CONFIG,
+        orders: fallbackOrders
+      });
+      const midSample = fallbackSim.samples[Math.floor(fallbackSim.samples.length / 2)];
+      expect(midSample.invertedWavelengthNm).not.toBeNull();
+      expect(midSample.invertedWavelengthNm!).toBeCloseTo(
+        order1Sim.samples[midSample.pixelIndex].invertedWavelengthNm!,
+        9
+      );
+    }
+
+    // Explicit inversionOrder option overrides config.orders
+    const overrideSim = simulateSpectrometer(
+      lineSource,
+      { ...STANDARD_CONFIG, orders: [0, 1, 2] },
+      { inversionOrder: 2 }
+    );
+    const midIdx = Math.floor(overrideSim.samples.length / 2);
+    expect(overrideSim.samples[midIdx].invertedWavelengthNm!).toBeCloseTo(
+      order1Sim.samples[midIdx].invertedWavelengthNm! / 2,
+      9
+    );
   });
 });
 
@@ -206,6 +302,104 @@ describe("4. AR Diffractive Waveguide (SRG) Extension Physics", () => {
     );
     expect(proHud.visualQualityScore).toBeGreaterThan(poorHud.visualQualityScore + 30);
     expect(proHud.linewidthBlurDeg).toBeLessThan(poorHud.linewidthBlurDeg);
+  });
+
+  it("solves exact mirror-symmetric TIR FOV windows for negative order m = -1 vs m = +1", () => {
+    const auditWg: WaveguideConfig = {
+      ...baseWg,
+      gratingPeriodNm: 400,
+      substrateRefractiveIndex: 1.8,
+      order: 1
+    };
+    const posFov = computeRgbFovWindows(auditWg, undefined, false);
+    const negFov = computeRgbFovWindows({ ...auditWg, order: -1 }, undefined, false);
+
+    expect(negFov.commonMinDeg).not.toBeNull();
+    expect(negFov.commonMaxDeg).not.toBeNull();
+    expect(negFov.commonMinDeg!).toBeCloseTo(-posFov.commonMaxDeg!, 9);
+    expect(negFov.commonMaxDeg!).toBeCloseTo(-posFov.commonMinDeg!, 9);
+    expect(negFov.commonFovDeg).toBeCloseTo(posFov.commonFovDeg, 9);
+    expect(negFov.commonMinDeg!).toBeCloseTo(-12.269, 3);
+    expect(negFov.commonMaxDeg!).toBeCloseTo(7.181, 3);
+    expect(negFov.commonFovDeg).toBeCloseTo(19.45, 3);
+
+    for (let i = 0; i < posFov.channels.length; i++) {
+      expect(negFov.channels[i].minAngleDeg).toBeCloseTo(-posFov.channels[i].maxAngleDeg!, 9);
+      expect(negFov.channels[i].maxAngleDeg).toBeCloseTo(-posFov.channels[i].minAngleDeg!, 9);
+      expect(negFov.channels[i].fovSpanDeg).toBeCloseTo(posFov.channels[i].fovSpanDeg, 9);
+    }
+
+    const negHud = computeEyeBoxHudMetrics({ ...auditWg, order: -1 }, "rgb-laser");
+    expect(negHud.commonFovDeg).toBeGreaterThan(0);
+    expect(negHud.channelViewports.green).not.toBeNull();
+  });
+
+  it("matches exact analytical TIR FOV spans for m = +1 without artificial margin shrinkage", () => {
+    const auditWg: WaveguideConfig = {
+      ...baseWg,
+      gratingPeriodNm: 400,
+      substrateRefractiveIndex: 1.8,
+      order: 1
+    };
+    const fov = computeRgbFovWindows(auditWg, undefined, false);
+    const radToDeg = 180 / Math.PI;
+
+    for (const ch of fov.channels) {
+      const shift = ch.wavelengthNm / 400;
+      const expectedMin = Math.asin(Math.max(-1, 1 - shift)) * radToDeg;
+      const expectedMax = Math.asin(Math.min(1, 1.8 - shift)) * radToDeg;
+      expect(ch.minAngleDeg).toBeCloseTo(expectedMin, 9);
+      expect(ch.maxAngleDeg).toBeCloseTo(expectedMax, 9);
+      expect(ch.fovSpanDeg).toBeCloseTo(expectedMax - expectedMin, 9);
+    }
+
+    expect(fov.channels[0].fovSpanDeg).toBeCloseTo(49.635, 3);
+    expect(fov.channels[1].fovSpanDeg).toBeCloseTo(47.303, 3);
+    expect(fov.channels[2].fovSpanDeg).toBeCloseTo(48.249, 3);
+    expect(fov.commonFovDeg).toBeCloseTo(19.45, 3);
+  });
+
+  it("returns zero FOV and null channel bounds for m = 0", () => {
+    const zeroFov = computeRgbFovWindows({ ...baseWg, order: 0 }, undefined, false);
+    expect(zeroFov.commonFovDeg).toBe(0);
+    expect(zeroFov.commonMinDeg).toBeNull();
+    expect(zeroFov.commonMaxDeg).toBeNull();
+    for (const ch of zeroFov.channels) {
+      expect(ch.minAngleDeg).toBeNull();
+      expect(ch.maxAngleDeg).toBeNull();
+      expect(ch.fovSpanDeg).toBe(0);
+    }
+  });
+
+  it("classifies exact 450 nm grazing ray as evanescent while keeping 1 - 1e-6 trapped", () => {
+    const auditWg: WaveguideConfig = {
+      ...baseWg,
+      gratingPeriodNm: 400,
+      substrateRefractiveIndex: 1.8,
+      order: 1
+    };
+
+    const exactGrazing = computeWaveguideCoupling(
+      450,
+      { ...auditWg, incidentAngleDeg: 42.45415020440094 },
+      false
+    );
+    expect(exactGrazing.status).toBe("evanescent");
+    expect(exactGrazing.trappedByTir).toBe(false);
+    expect(exactGrazing.diffracted).toBe(false);
+    expect(exactGrazing.thetaDeg).toBeNull();
+    expect(exactGrazing.bounceCount).toBe(0);
+
+    const nearGrazingSinI = 1.8 * (1 - 1e-6) - 450 / 400;
+    const nearGrazingAngleDeg = (Math.asin(nearGrazingSinI) * 180) / Math.PI;
+    const nearGrazing = computeWaveguideCoupling(
+      450,
+      { ...auditWg, incidentAngleDeg: nearGrazingAngleDeg },
+      false
+    );
+    expect(nearGrazing.status).toBe("trapped");
+    expect(nearGrazing.trappedByTir).toBe(true);
+    expect(nearGrazing.thetaDeg).not.toBeNull();
   });
 });
 
@@ -309,5 +503,195 @@ describe("5. Absorption Spectra, Photo Calibration & Defense Predict Drills", ()
     const sweep = runNoiseRobustnessSweep(STANDARD_CONFIG, REFERENCE_SOURCES, unknownPool, 202612, 10);
     expect(sweep.length).toBe(5);
     expect(sweep[0].rawAccuracy).toBeGreaterThanOrEqual(0.8);
+  });
+});
+
+describe("6. Reference Template Caching, Planck Peak Cache & Shared Sweep Parity", () => {
+  it("matches direct uncached Planck blackbody normalization across temperatures", () => {
+    const directPlanck = (wavelengthNm: number, temperatureK: number) => {
+      const h = 6.62607015e-34;
+      const c = 2.99792458e8;
+      const k = 1.380649e-23;
+      const raw = (wlNm: number) => {
+        const wlM = wlNm * 1e-9;
+        const exp = (h * c) / (wlM * k * temperatureK);
+        return exp > 700 ? 0 : 1 / (wlM ** 5 * (Math.exp(exp) - 1));
+      };
+      let peak = 0;
+      for (let wl = 380; wl <= 780; wl += 5) {
+        const v = raw(wl);
+        if (v > peak) peak = v;
+      }
+      return peak > 0 ? raw(wavelengthNm) / peak : 0;
+    };
+
+    for (const temp of [2900, 4200, 5500, 2900]) {
+      for (const wl of [380, 450, 550, 656.28, 780]) {
+        expect(planckRelativeIntensity(wl, temp)).toBe(directPlanck(wl, temp));
+      }
+    }
+  });
+
+  it("maintains exact parity between cached and uncached identifyUnknownSpectrum and runBlindTestBatch", () => {
+    const unknownPool = EXTRA_SOURCES.filter((s) => s.id.endsWith("-unknown"));
+    const hg = REFERENCE_SOURCES.find((s) => s.id === "mercury")!;
+    const sim = simulateSpectrometer(hg, STANDARD_CONFIG, {
+      noiseStd: 0.03,
+      calibrationShiftMm: 0.04,
+      rng: createSeededRng(909)
+    });
+
+    clearReferenceTemplateCache();
+    const coldId = identifyUnknownSpectrum(sim.samples, STANDARD_CONFIG, REFERENCE_SOURCES, 0.62);
+    const warmId = identifyUnknownSpectrum(sim.samples, STANDARD_CONFIG, REFERENCE_SOURCES, 0.62);
+    expect(warmId).toEqual(coldId);
+
+    const batchOpts = {
+      trialCount: 16,
+      noiseLevel: 0.05,
+      maxCalibrationShiftMm: 0.06,
+      includeUnknownClasses: true,
+      seed: 20261210,
+      rejectionThreshold: 0.62,
+      enableDenoising: true
+    };
+    clearReferenceTemplateCache();
+    const coldBatch = runBlindTestBatch(STANDARD_CONFIG, REFERENCE_SOURCES, unknownPool, batchOpts);
+    const warmBatch = runBlindTestBatch(STANDARD_CONFIG, REFERENCE_SOURCES, unknownPool, batchOpts);
+    expect(warmBatch).toEqual(coldBatch);
+  });
+
+  it("maintains exact parity between shared-trial runNoiseRobustnessSweep and independent paired runBlindTestBatch calls", () => {
+    const unknownPool = EXTRA_SOURCES.filter((s) => s.id.endsWith("-unknown"));
+    const seed = 202612;
+    const trialsPerLevel = 16;
+    const levels = [0, 0.03, 0.06, 0.09, 0.12];
+
+    const expected = levels.map((noiseStd, idx) => {
+      const baseOpts = {
+        trialCount: trialsPerLevel,
+        noiseLevel: noiseStd,
+        maxCalibrationShiftMm: 0.06,
+        includeUnknownClasses: true,
+        seed: seed + idx * 101,
+        rejectionThreshold: 0.62
+      };
+      const raw = runBlindTestBatch(STANDARD_CONFIG, REFERENCE_SOURCES, unknownPool, {
+        ...baseOpts,
+        enableDenoising: false
+      });
+      const denoised = runBlindTestBatch(STANDARD_CONFIG, REFERENCE_SOURCES, unknownPool, {
+        ...baseOpts,
+        enableDenoising: true
+      });
+      return {
+        noiseStd,
+        rawAccuracy: raw.accuracy,
+        denoisedAccuracy: denoised.accuracy
+      };
+    });
+
+    clearReferenceTemplateCache();
+    const actual = runNoiseRobustnessSweep(
+      STANDARD_CONFIG,
+      REFERENCE_SOURCES,
+      unknownPool,
+      seed,
+      trialsPerLevel
+    );
+    expect(actual).toEqual(expected);
+  });
+
+  it("reuses cached templates across identifyUnknownSpectrum, runBlindTestBatch, and runNoiseRobustnessSweep (87 cold / 80 warm calls)", () => {
+    const unknownPool = EXTRA_SOURCES.filter((s) => s.id.endsWith("-unknown"));
+    const spy = vi.spyOn(spectrometerModule, "simulateSpectrometer");
+
+    try {
+      clearReferenceTemplateCache();
+      runNoiseRobustnessSweep(STANDARD_CONFIG, REFERENCE_SOURCES, unknownPool, 202612, 16);
+      // 7 reference templates + (5 noise levels * 16 shared trials) = 87 calls
+      expect(spy).toHaveBeenCalledTimes(87);
+
+      spy.mockClear();
+      runNoiseRobustnessSweep(STANDARD_CONFIG, REFERENCE_SOURCES, unknownPool, 202612, 16);
+      // Warm cache: 0 template calls + 80 shared trials
+      expect(spy).toHaveBeenCalledTimes(80);
+
+      spy.mockClear();
+      runBlindTestBatch(STANDARD_CONFIG, REFERENCE_SOURCES, unknownPool, {
+        trialCount: 20,
+        noiseLevel: 0.03,
+        maxCalibrationShiftMm: 0.05,
+        includeUnknownClasses: true,
+        seed: 77
+      });
+      expect(spy).toHaveBeenCalledTimes(20);
+
+      const sample = simulateSpectrometer(REFERENCE_SOURCES[0], STANDARD_CONFIG);
+      spy.mockClear();
+      identifyUnknownSpectrum(sample.samples, STANDARD_CONFIG, REFERENCE_SOURCES, 0.62);
+      expect(spy).toHaveBeenCalledTimes(0);
+
+      // Changing orders alone still reuses +1-order templates
+      identifyUnknownSpectrum(
+        sample.samples,
+        { ...STANDARD_CONFIG, orders: [0, 1, 2] },
+        REFERENCE_SOURCES,
+        0.62
+      );
+      expect(spy).toHaveBeenCalledTimes(0);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("invalidates cached templates whenever any +1-order geometry field or referenceDb content changes", () => {
+    const spy = vi.spyOn(spectrometerModule, "simulateSpectrometer");
+
+    try {
+      clearReferenceTemplateCache();
+      const basePrepared = prepareReferenceTemplates(STANDARD_CONFIG, REFERENCE_SOURCES);
+      expect(spy).toHaveBeenCalledTimes(REFERENCE_SOURCES.length);
+
+      const geometryMutations: Array<[string, Partial<SpectrometerConfig>]> = [
+        ["grooveDensityPerMm", { grooveDensityPerMm: 750 }],
+        ["illuminatedWidthMm", { illuminatedWidthMm: 10 }],
+        ["slitWidthMm", { slitWidthMm: 0.16 }],
+        ["screenDistanceMm", { screenDistanceMm: 240 }],
+        ["detectorWidthMm", { detectorWidthMm: 84 }],
+        ["detectorCenterMm", { detectorCenterMm: 80 }],
+        ["detectorPixels", { detectorPixels: 1024 }],
+        ["slitOpeningRatio", { slitOpeningRatio: 0.45 }],
+        ["includeEnvelope", { includeEnvelope: false }]
+      ];
+
+      for (const [, patch] of geometryMutations) {
+        const mutatedConfig: SpectrometerConfig = { ...STANDARD_CONFIG, ...patch };
+        spy.mockClear();
+        const cachedRun = prepareReferenceTemplates(mutatedConfig, REFERENCE_SOURCES);
+        expect(spy).toHaveBeenCalledTimes(REFERENCE_SOURCES.length);
+        expect(cachedRun).not.toBe(basePrepared);
+
+        // Verify mutated cached result matches a freshly cleared uncached simulation
+        const probe = simulateSpectrometer(REFERENCE_SOURCES[1], { ...mutatedConfig, orders: [1] });
+        const withCache = identifyUnknownSpectrum(probe.samples, mutatedConfig, REFERENCE_SOURCES, 0.62);
+        clearReferenceTemplateCache();
+        const uncached = identifyUnknownSpectrum(probe.samples, mutatedConfig, REFERENCE_SOURCES, 0.62);
+        expect(withCache).toEqual(uncached);
+
+        // Re-populate basePrepared for subsequent checks
+        prepareReferenceTemplates(STANDARD_CONFIG, REFERENCE_SOURCES);
+      }
+
+      // Mutating referenceDb contents must also bypass stale cache
+      const modifiedDb = REFERENCE_SOURCES.map((src) =>
+        src.id === "incandescent" ? { ...src, temperatureK: 3400 } : src
+      );
+      spy.mockClear();
+      prepareReferenceTemplates(STANDARD_CONFIG, modifiedDb);
+      expect(spy).toHaveBeenCalledTimes(modifiedDb.length);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

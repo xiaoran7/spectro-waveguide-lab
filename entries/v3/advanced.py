@@ -99,6 +99,8 @@ def optical_detector(p,lines,noise):
             last=min(n,math.ceil((x0+support-edge)/step))
             for i in range(first,last):
                 yy[i]+=a*max(0,response_cdf(edge+(i+1)*step)-response_cdf(edge+i*step))
+        # Do not amplify negligible off-detector tails to full brightness.
+        if sum(yy)<sum(a for _,a in lines)*1e-6: yy=[0.0]*n
     raw=yy[:]; scale=max(yy,default=0)
     if scale>0: yy=[v/scale for v in yy]
     if noise: yy=[max(0,v+random.gauss(0,noise)) for v in yy]
