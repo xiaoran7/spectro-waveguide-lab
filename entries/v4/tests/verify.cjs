@@ -325,5 +325,71 @@ require('../js/labs.js');
     defGs.linesPerMm === 600);
 }
 
+/* 16. 全屏按钮可见文本与无障碍名称一致（WCAG 2.2 SC 2.5.3 Label in Name）。 */
+{
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const vm = require('node:vm');
+  const rootDir = path.resolve(__dirname, '..');
+
+  function verifyInitialButtonMarkup(html, sourceName) {
+    const match = html.match(/<button\b[^>]*\bid="fullscreenBtn"[^>]*>[\s\S]*?<\/button>/);
+    if (!match) return { ok: false, detail: sourceName + ': missing #fullscreenBtn' };
+    const markup = match[0];
+    const spanMatch = markup.match(/<span>([^<]+)<\/span>/);
+    const visible = spanMatch ? spanMatch[1].trim() : '';
+    const ariaMatch = markup.match(/\baria-label="([^"]*)"/);
+    const accName = ariaMatch ? ariaMatch[1].trim() : visible;
+    const ok = visible === '进入全屏' && accName.startsWith(visible);
+    return { ok, detail: sourceName + ': visible=' + visible + ', name=' + accName };
+  }
+
+  function verifySyncFullscreenBehavior(sourceText, sourceName) {
+    const match = sourceText.match(/function syncFullscreen\s*\(\)\s*\{[\s\S]*?\n\s*\}/);
+    if (!match) return { ok: false, detail: sourceName + ': missing syncFullscreen()' };
+    const results = [];
+    for (const active of [false, true]) {
+      const attrs = new Map();
+      const span = { textContent: '' };
+      const status = { textContent: 'prev' };
+      const fullscreenButton = {
+        setAttribute(k, v) { attrs.set(k, String(v)); },
+        removeAttribute(k) { attrs.delete(k); },
+        getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+        querySelector(sel) { return sel === 'span' ? span : null; }
+      };
+      const sandbox = {
+        document: { fullscreenElement: active ? {} : null },
+        fullscreenButton,
+        $(id) { return id === 'fullscreenStatus' ? status : { textContent: '' }; },
+        scheduleRender() {}
+      };
+      vm.runInNewContext(match[0] + '\nsyncFullscreen();', sandbox);
+      const expectedVisible = active ? '退出全屏' : '进入全屏';
+      const visible = span.textContent.trim();
+      const ariaLabel = fullscreenButton.getAttribute('aria-label');
+      const accName = (ariaLabel == null ? visible : ariaLabel).trim();
+      const pressed = fullscreenButton.getAttribute('aria-pressed');
+      const ok = visible === expectedVisible && accName.startsWith(visible) && pressed === String(active);
+      results.push({ ok, state: active ? 'active' : 'exited', visible, accName });
+    }
+    const allOk = results.every(r => r.ok);
+    const detail = sourceName + ': ' + results.map(r => r.state + '(' + r.visible + ' / ' + r.accName + ')').join(', ');
+    return { ok: allOk, detail };
+  }
+
+  const indexHtml = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
+  const appJs = fs.readFileSync(path.join(rootDir, 'js/app.js'), 'utf8');
+  const singleHtml = fs.readFileSync(path.join(rootDir, '光栅光谱分析虚拟实验室-单文件.html'), 'utf8');
+
+  const initIndex = verifyInitialButtonMarkup(indexHtml, 'index.html');
+  const initSingle = verifyInitialButtonMarkup(singleHtml, '单文件.html');
+  check('全屏按钮初始标记满足 Label in Name', initIndex.ok && initSingle.ok, initIndex.detail + '; ' + initSingle.detail);
+
+  const appCheck = verifySyncFullscreenBehavior(appJs, 'js/app.js');
+  const singleCheck = verifySyncFullscreenBehavior(singleHtml, '单文件.html');
+  check('全屏按钮动态状态在 app.js 与单文件包中均满足 Label in Name', appCheck.ok && singleCheck.ok, appCheck.detail + '; ' + singleCheck.detail);
+}
+
 console.log('\n' + (failures === 0 ? `ALL ${log.length} TESTS PASSED` : failures + ' TEST(S) FAILED'));
 process.exitCode = failures === 0 ? 0 : 1;

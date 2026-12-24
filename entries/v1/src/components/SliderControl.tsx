@@ -40,8 +40,8 @@ export function SliderControl({
   return (
     <div className="slider-field">
       <div className="slider-header">
-        <span id={labelId} className="slider-label">
-          <span>{label}</span>
+        <span className="slider-label">
+          <span id={labelId}>{label}</span>
           {helpTitle && helpBody ? (
             <HelpTip
               title={helpTitle}
@@ -56,7 +56,6 @@ export function SliderControl({
       </div>
       <Slider.Root
         className="rx-slider-root"
-        aria-labelledby={labelId}
         min={min}
         max={max}
         step={step}
@@ -70,7 +69,11 @@ export function SliderControl({
         <Slider.Track className="rx-slider-track">
           <Slider.Range className="rx-slider-range" />
         </Slider.Track>
-        <Slider.Thumb className="rx-slider-thumb" />
+        <Slider.Thumb
+          className="rx-slider-thumb"
+          aria-labelledby={labelId}
+          aria-valuetext={displayValue}
+        />
       </Slider.Root>
     </div>
   );
