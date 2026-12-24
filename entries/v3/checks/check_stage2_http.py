@@ -1,4 +1,4 @@
-import sys,json,threading,urllib.request,urllib.error,io,zipfile
+import sys,json,threading,urllib.request,urllib.error,io,csv,zipfile
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from server import ThreadingHTTPServer,Handler
@@ -23,10 +23,33 @@ try:
     record={'schema':'spectra.experiment.v2','type':'HTTP检查','result':applied}
     req=urllib.request.Request(base+'/api/bundle',data=json.dumps({'record':record}).encode(),headers={'Content-Type':'application/json'})
     with urllib.request.urlopen(req) as r:
-        with zipfile.ZipFile(io.BytesIO(r.read())) as z:assert z.testzip() is None
+        with zipfile.ZipFile(io.BytesIO(r.read())) as z:
+            assert z.testzip() is None and 'result_data.csv' in z.namelist()
+            rows=list(csv.reader(io.StringIO(z.read('result_data.csv').decode('utf-8-sig'))))
+            assert rows[0]==['pixel','x_mm','wavelength_nm','geometric_wavelength_nm','relative_intensity','raw_weight']
+    for token in ('NaN','Infinity','-Infinity'):
+        bad_payload=('{"record":{"schema":"spectra.experiment.v2","type":"bad","result":{"data":{"x_mm":[0],"intensity":['+token+']}}}}').encode()
+        req=urllib.request.Request(base+'/api/bundle',data=bad_payload,headers={'Content-Type':'application/json'})
+        try:urllib.request.urlopen(req)
+        except urllib.error.HTTPError as e:assert e.code==400
+        else:raise AssertionError('bundle should reject '+token)
+    for par,expected_terms,forbidden_terms in [
+        ({'model':'gaussian'},('Gaussian line response',),('sinc^2','Planck')),
+        ({'model':'finite'},('finite-aperture','sinc^2','slit'),('Gaussian',)),
+        ({'source':'continuous'},('continuous','Planck','pixel-boundary'),('Gaussian',)),
+        ({'source':'continuous','order':0},('finite-aperture','zero-order','slit'),('Gaussian','Planck')),
+    ]:
+        req=urllib.request.Request(base+'/api/export',data=json.dumps({'parameters':par}).encode(),headers={'Content-Type':'application/json'})
+        with urllib.request.urlopen(req) as r:
+            rows=list(csv.reader(io.StringIO(r.read().decode('utf-8-sig'))))
+            assert rows[1][0]=='# model'
+            model_header=rows[1][1]
+            for term in expected_terms:assert term in model_header,(par,model_header)
+            for term in forbidden_terms:assert term not in model_header,(par,model_header)
+            if par.get('order')==0:assert all(row[2]=='' for row in rows[3:])
     for name,opts,par in [('calibration_fit',{'training':[],'holdout':[]},{}),('apply_calibration',{'calibration':cal,'data':data},{'distance':10}),('recognition_study',{}, {'order':0})]:
         try:post(name,opts,par)
         except urllib.error.HTTPError as e:assert e.code==400
         else:raise AssertionError(name+' should reject')
-    print('HTTP checks passed:',','.join(checks+['calibration_fit','apply_calibration','imported_spectrum','bundle','invalid inputs rejected']))
+    print('HTTP checks passed:',','.join(checks+['calibration_fit','apply_calibration','imported_spectrum','bundle','export_model_headers','invalid inputs rejected']))
 finally:server.shutdown();server.server_close()

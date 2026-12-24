@@ -16,6 +16,18 @@ ROOT=Path(__file__).parent
 SESSIONS={}
 LOCK=threading.Lock()
 
+def _reject_non_finite(constant):
+    raise ValueError(f'不允许非有限数值：{constant}')
+
+def export_model_label(p):
+    if p.get('source')=='continuous' and p.get('order'):
+        return 'normal incidence; continuous Planck pixel-boundary integration; relative intensity'
+    if p.get('model')=='finite' or p.get('source')=='continuous':
+        if not p.get('order'):
+            return 'normal incidence; finite-aperture zero-order slit response; pixel-integrated; relative intensity'
+        return 'normal incidence; finite-aperture sinc^2 and slit convolution; pixel-integrated; relative intensity'
+    return 'normal incidence; Gaussian line response; pixel-integrated; relative intensity'
+
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self,*args,**kwargs):
         super().__init__(*args,directory=str(ROOT/'web'),**kwargs)
@@ -40,7 +52,7 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json(dict(error='仅允许同源访问'),403)
             length=int(self.headers.get('Content-Length','0'))
             if not 0<length<=12000000: raise ValueError('请求大小无效（最大12MB）')
-            body=json.loads(self.rfile.read(length))
+            body=json.loads(self.rfile.read(length),parse_constant=_reject_non_finite)
             if not isinstance(body,dict): raise ValueError('请求须为JSON对象')
             path=urlsplit(self.path).path
             if path=='/api/bundle':
@@ -78,11 +90,11 @@ class Handler(SimpleHTTPRequestHandler):
             elif path=='/api/export':
                 result=simulate(p,False)
                 out=io.StringIO(newline=''); writer=csv.writer(out)
-                writer.writerow(['# parameters',json.dumps(p,ensure_ascii=False)])
-                writer.writerow(['# model','normal incidence; Gaussian line response; pixel-integrated; relative intensity'])
+                writer.writerow(['# parameters',json.dumps(p,ensure_ascii=False,allow_nan=False)])
+                writer.writerow(['# model',export_model_label(p)])
                 writer.writerow(['pixel','x_mm','wavelength_nm','relative_intensity'])
                 for i,(x,w,y) in enumerate(zip(result['data']['x_mm'],result['data']['wavelength_nm'],result['data']['intensity'])):
-                    writer.writerow([i,x,w,y])
+                    writer.writerow([i,x,'' if w is None else w,y])
                 raw=('\ufeff'+out.getvalue()).encode('utf-8')
                 self.send_response(200); self.send_header('Content-Type','text/csv; charset=utf-8')
                 self.send_header('Content-Disposition','attachment; filename="spectrum.csv"')
