@@ -69,7 +69,7 @@ body[data-view="physical"] .instrument-camera .btn:hover { background: #35516a; 
 body[data-view="physical"] .instrument-gesture { bottom: 9px; font-size: 11px; color: #d0dfeb; }
 body[data-view="physical"] .physical-spectrum { padding: 10px 20px 9px; margin: 0; border: 0; border-top: 1px solid #496174; border-radius: 0; background: #0e1b29; box-shadow: none; }
 .spectrum-dock-head { display: flex; justify-content: space-between; align-items: center; gap: 14px; font-size: 12px; color: #d5e4ed; }
-body[data-view="physical"] .spectrum-dock-head .text-btn { padding: 0; color: #b5dae8; font-size: 12px; }
+body[data-view="physical"] .spectrum-dock-head .text-btn { display: inline-flex; align-items: center; min-width: var(--a11y-target-min); min-height: var(--a11y-target-min); padding: 0; margin-block: -2px; color: #b5dae8; font-size: 12px; }
 body[data-view="physical"] .physical-spectrum canvas { height: 42px; margin-top: 7px; border-radius: 2px; }
 .spectrum-dock-head > span { margin-right: auto; font-size: 13px; font-weight: 600; }
 .spectrum-dock-head button:disabled { opacity: .45; cursor: not-allowed; }
@@ -82,7 +82,10 @@ body[data-view="physical"] .physical-spectrum canvas { height: 42px; margin-top:
 #spectrumProbe { color: #edf6ff; }
 .without-labels .instrument-label { display: none !important; }
 .instrument-label::after { height: var(--leader, 14px); }
-body[data-view="physical"] .physical-toolbar :is(.ray-toggle,.label-toggle) { color: var(--studio-text); gap: 6px; cursor: pointer; padding: 5px 4px; }
+body[data-view="physical"] .physical-toolbar :is(.ray-toggle,.label-toggle) { min-width: var(--a11y-target-min); min-height: var(--a11y-target-min); color: var(--studio-text); gap: 3px; cursor: pointer; padding: 0 4px; }
+body[data-view="physical"] .physical-toolbar input[type="checkbox"]::before { border-color: var(--studio-dim); background: var(--studio-panel); }
+body[data-view="physical"] .physical-toolbar input[type="checkbox"]:checked::before { background: var(--studio-accent); border-color: var(--studio-accent); }
+body[data-view="physical"] .physical-toolbar input[type="checkbox"]:checked::after { border-color: var(--studio-panel); }
 body[data-view="physical"] #physicalPower::before { content: ''; width: 7px; height: 7px; border: 2px solid currentColor; border-radius: 50%; }
 body[data-view="physical"] #physicalPower[aria-pressed="true"]::before { color: #2a9f78; background: #2a9f78; box-shadow: 0 0 0 3px #2a9f781a; }
 body[data-view="physical"] #physicalExplode[aria-pressed="true"], body[data-view="physical"] #physicalLid[aria-pressed="false"] { color: var(--studio-accent); border-color: currentColor; }
@@ -118,7 +121,7 @@ body[data-view="physical"] .physical-explain input[type="range"] { margin: 12px 
 body[data-view="physical"] .instrument-equation .physical-reading { padding: 0; border: 0; margin: 10px 0 16px; font-size: 12px; line-height: 1.7; color: var(--studio-dim); }
 body[data-view="physical"] .instrument-reset { width: 100%; min-height: 34px; background: transparent; border-color: var(--studio-line); color: var(--studio-text); box-shadow: none; font-size: 12px; }
 .inspector-footer { padding: 14px 22px; display: flex; align-items: center; justify-content: space-between; gap: 10px; border-top: 1px solid var(--studio-line); font-size: 10px; color: var(--studio-dim); }
-.inspector-footer .text-btn { font-size: 12px; color: var(--studio-accent); padding: 0; }
+.inspector-footer .text-btn { display: inline-flex; align-items: center; min-width: var(--a11y-target-min); min-height: var(--a11y-target-min); font-size: 12px; color: var(--studio-accent); padding: 0; margin-block: -2px; }
 body[data-view="physical"] .physical-step-tabs { display: grid; grid-template-columns: 1fr; gap: 7px; margin: 0 0 28px; }
 body[data-view="physical"] .physical-step-tabs .btn { justify-content: flex-start; padding: 10px 13px; background: transparent; color: var(--studio-text); border-color: var(--studio-line); box-shadow: none; }
 body[data-view="physical"] .physical-step-tabs .btn[aria-pressed="true"] { color: var(--studio-accent); border-color: var(--studio-accent); background: var(--studio-wash); }
@@ -193,7 +196,7 @@ body[data-view="physical"][data-presentation="true"] .physical-notes .physical-e
   body[data-view="physical"] .physical-toolbar label:first-child { flex: 1 1 calc(100% - 72px); order: -2; min-width: 0; }
   body[data-view="physical"] .physical-toolbar .inspector-toggle { order: -1; }
   body[data-view="physical"] .physical-toolbar select { width: 98px; }
-  body[data-view="physical"] .physical-toolbar :is(.ray-toggle,.label-toggle) { padding: 4px 0; gap: 3px; font-size: 11px; }
+  body[data-view="physical"] .physical-toolbar :is(.ray-toggle,.label-toggle) { padding: 0; gap: 2px; font-size: 11px; }
   body[data-view="physical"] .instrument-scene-heading { flex-direction: row; align-items: center; }
   body[data-view="physical"] .physical-toolbar .btn:not(.inspector-toggle) { flex-grow: 1; }
   body[data-view="physical"] .physical-toolbar .ray-toggle { margin-left: 0; }
