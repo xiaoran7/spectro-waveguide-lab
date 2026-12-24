@@ -10,6 +10,91 @@
 
   const S = global.SPEC = global.SPEC || {};
 
+  const MAX_PARAM_CACHE = 8;
+  const MAX_VEC_CACHE = 8;
+  const templateCache = new Map();
+  const continuumIds = new WeakMap();
+  let nextContinuumId = 1;
+
+  function paramCacheKey(p) {
+    return [
+      p.linesPerMm,
+      p.illumWidthMm,
+      p.slitWidthMm,
+      p.distanceMm,
+      p.detectorWidthMm,
+      p.samples,
+      p.centerNm,
+      p.includeSecondOrder ? 1 : 0
+    ].join('|');
+  }
+
+  function sourceCacheKey(src) {
+    if (!src) return '';
+    let contId = 0;
+    if (typeof src.continuum === 'function') {
+      contId = continuumIds.get(src.continuum);
+      if (!contId) {
+        contId = nextContinuumId++;
+        continuumIds.set(src.continuum, contId);
+      }
+    }
+    const lines = Array.isArray(src.lines) ? src.lines : [];
+    let lineSig = '';
+    for (let i = 0; i < lines.length; i++) {
+      if (i > 0) lineSig += ',';
+      lineSig += lines[i].nm + ':' + lines[i].I;
+    }
+    return (src.id || '') + '|' + contId + '|' + lineSig;
+  }
+
+  function getCachedTemplateEntry(p, src) {
+    const pKey = paramCacheKey(p);
+    let srcMap = templateCache.get(pKey);
+    if (!srcMap) {
+      if (templateCache.size >= MAX_PARAM_CACHE) {
+        const oldestKey = templateCache.keys().next().value;
+        templateCache.delete(oldestKey);
+      }
+      srcMap = new Map();
+      templateCache.set(pKey, srcMap);
+    }
+    const sKey = sourceCacheKey(src);
+    let entry = srcMap.get(sKey);
+    if (!entry) {
+      const p0 = Object.assign({}, p, { noise: 0 });
+      const tpl = S.physics.computeDetector(p0, src, { seed: 11 });
+      entry = { tpl: tpl, vecs: new Map() };
+      srcMap.set(sKey, entry);
+    }
+    return entry;
+  }
+
+  function getCachedRefVec(entry, domain, step) {
+    const vKey = domain.lo + '|' + domain.hi + '|' + step;
+    let vec = entry.vecs.get(vKey);
+    if (!vec) {
+      if (entry.vecs.size >= MAX_VEC_CACHE) {
+        const oldestKey = entry.vecs.keys().next().value;
+        entry.vecs.delete(oldestKey);
+      }
+      vec = gridVector(entry.tpl, domain, step);
+      entry.vecs.set(vKey, vec);
+    }
+    return vec;
+  }
+
+  function getReferenceTemplate(p, src) {
+    const tpl = getCachedTemplateEntry(p, src).tpl;
+    return Object.assign({}, tpl, {
+      yMm: tpl.yMm.slice(),
+      lambdaNm: tpl.lambdaNm.slice(),
+      intensity: tpl.intensity.slice(),
+      peaks: tpl.peaks.slice(),
+      markers: tpl.markers.slice()
+    });
+  }
+
   function validRange(xs) {
     let start = 0;
     const n = xs.length;
@@ -142,12 +227,11 @@
       return { scores: [], best: null, reject: true, reason: '探测器无有效波长范围', domain: null, evidence: [] };
     }
     const measuredVec = gridVector(det, domain, 1);
-    const p0 = Object.assign({}, p, { noise: 0 });
     const scores = [];
     for (let i = 0; i < srcs.length; i++) {
       const src = srcs[i];
-      const tpl = S.physics.computeDetector(p0, src, { seed: 11 });
-      const refVec = gridVector(tpl, domain, 1);
+      const entry = getCachedTemplateEntry(p, src);
+      const refVec = getCachedRefVec(entry, domain, 1);
       const cmp = compareVectors(measuredVec, refVec);
       const ps = peakScoreFor(det, src, p, domain);
       const peakPart = ps.score == null ? 0.5 : ps.score;
@@ -248,6 +332,7 @@
     domainOf: domainOf,
     gridVector: gridVector,
     compareVectors: compareVectors,
+    getReferenceTemplate: getReferenceTemplate,
     recognize: recognize,
     makeUnknown: makeUnknown,
     runBlindTest: runBlindTest
