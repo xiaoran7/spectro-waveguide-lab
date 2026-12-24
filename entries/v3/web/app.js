@@ -160,7 +160,7 @@ function render(){if(!current)return;const r=current.resolution;
  if(tab==='spectrum'){optics();stripe('#stripe',current.data);chart('#chart',current.data,$('#axis').value);$('#positions').innerHTML=table(['波长 / nm','级次','角度 / °','位置 / mm','落入探测器'],current.positions.map(v=>[fmt(v.wavelength),v.order,fmt(v.angle_deg),fmt(v.x_mm),v.captured?'是':'否']));}
  if(tab==='slit'&&slitData){$('#slit-result').textContent='小角近似条纹间距 Δx = λL/a = '+fmt(slitData.spacing_mm,5)+' mm';$('#slit-note').textContent=slitData.approximation;chart('#slit-chart',slitData);stripe('#slit-stripe',slitData,rgb(current.parameters.wavelength));}
  if(tab==='resolution'){const p=current.pair;$('#pair-result').innerHTML=table(['指标','结果'],[['双线间距',fmt(p.gap_nm,4)+' nm'],['光栅理论最小间隔',fmt(p.grating_nm,4)+' nm'],['理论瑞利条件',p.theoretical?'满足':'不满足'],['估算等效峰宽',fmt(p.effective_nm,4)+' nm'],['高斯连续曲线双峰条件',p.gaussian_two_peak===null?'不适用':p.gaussian_two_peak?'满足':'不满足'],['两线落入探测器',p.captured?'是':'否'],['采样曲线可见峰数',p.sampled_peaks??'请使用双谱线光源']] );chart('#pair-chart',current.data,'wavelength');}
- if(tab==='recognition')renderRecognition(unknown?.recognition||current.recognition,unknown?.data||current.data);
+ if(tab==='recognition'){const sample=unknown||current;renderRecognition(sample.recognition,sample.data);}
  if(tab==='engineering'&&comparison){$('#comparison').innerHTML=table(['方案','线密度','狭缝 mm','照明 mm','理论 R','等效峰宽 nm','所需跨度 mm','完整覆盖','通量代理'],comparison.rows.map(r=>[r.name,r.parameters.density,r.parameters.slit,r.parameters.illumination,fmt(r.R),fmt(r.effective_nm,4),fmt(r.required_span_mm),r.coverage?'是':'否',fmt(r.throughput_proxy)]));$('#comparison-note').textContent=comparison.recommendation+' '+comparison.note;}
  if(tab==='records')renderRecords();
 }
