@@ -158,11 +158,53 @@
     return (document.body.dataset.view || 'bench') === 'bench';
   }
 
+  function isGuideModalOpen() {
+    return guideMode === 'modal';
+  }
+
+  function isGuideActive() {
+    return guideMode !== 'closed';
+  }
+
+  function isElementVisible(el) {
+    if (!el || !el.isConnected) return false;
+    if (el.hidden || el.closest('[hidden], .hidden, [inert]')) return false;
+    const style = window.getComputedStyle(el);
+    if (style.display === 'none' || style.visibility === 'hidden') return false;
+    return el.getClientRects().length > 0;
+  }
+
+  function getGuideFocusable(modal) {
+    if (!modal) return [];
+    return Array.from(modal.querySelectorAll(
+      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+    )).filter(isElementVisible);
+  }
+
+  function setGuideBackgroundInert(inert) {
+    const skipLink = document.querySelector('.skip-link');
+    const mainNav = $('mainNav');
+    const navBackdrop = $('navBackdrop');
+    const appShell = document.querySelector('.app-shell');
+    if (skipLink) skipLink.inert = inert;
+    if (mainNav) mainNav.inert = inert;
+    if (navBackdrop) navBackdrop.inert = inert;
+    if (appShell) appShell.inert = inert;
+  }
+
   function setNavOpen(open) {
     const drawer = window.matchMedia('(max-width: 1000px)').matches;
     document.body.dataset.navOpen = String(open && drawer);
     $('navToggle').setAttribute('aria-expanded', String(open && drawer));
     $('navToggle').setAttribute('aria-label', open && drawer ? '关闭实验导航' : '展开实验导航');
+    if (isGuideModalOpen()) {
+      setGuideBackgroundInert(true);
+      return;
+    }
+    const skipLink = document.querySelector('.skip-link');
+    const navBackdrop = $('navBackdrop');
+    if (skipLink) skipLink.inert = false;
+    if (navBackdrop) navBackdrop.inert = false;
     $('mainNav').inert = drawer && !open;
     document.querySelector('.app-shell').inert = drawer && open;
   }
@@ -202,7 +244,7 @@
       else b.removeAttribute('aria-current');
     });
     window.scrollTo(0, 0);
-    if (wasMobileNav) $('workspaceTitle').focus({ preventScroll: true });
+    if (wasMobileNav && !isGuideModalOpen()) $('workspaceTitle').focus({ preventScroll: true });
     $('backToBench').hidden = id === 'bench';
     if (id === 'bench') {
       if (S.labs) S.labs.activate('bench');
@@ -788,24 +830,58 @@
     });
     $('themeBtn').addEventListener('click', toggleTheme);
     $('guideBtn').addEventListener('click', openGuide);
-    $('guideClose').addEventListener('click', closeGuide);
+    $('guideClose').addEventListener('click', function () { closeGuide(false); });
     $('guidePrev').addEventListener('click', function () {
       if (guideIndex > 0) { guideIndex--; renderGuide(); }
     });
+    $('guideRestart').addEventListener('click', function () {
+      guideIndex = 0;
+      guideCompleted = false;
+      renderGuide();
+    });
     $('guideNext').addEventListener('click', function () {
       if (guideIndex < GUIDE_STEPS.length - 1) { guideIndex++; renderGuide(); }
-      else closeGuide();
+      else closeGuide(true);
     });
     $('guideApply').addEventListener('click', function () {
       if (GUIDE_STEPS[guideIndex]) GUIDE_STEPS[guideIndex].run();
+      collapseGuideToBar();
     });
+    $('guideBarPrev').addEventListener('click', function () {
+      if (guideIndex > 0) {
+        guideIndex--;
+        renderGuide();
+        if (GUIDE_STEPS[guideIndex]) GUIDE_STEPS[guideIndex].run();
+      }
+    });
+    $('guideBarRun').addEventListener('click', function () {
+      if (GUIDE_STEPS[guideIndex]) GUIDE_STEPS[guideIndex].run();
+    });
+    $('guideBarNext').addEventListener('click', function () {
+      if (guideIndex < GUIDE_STEPS.length - 1) {
+        guideIndex++;
+        renderGuide();
+        if (GUIDE_STEPS[guideIndex]) GUIDE_STEPS[guideIndex].run();
+      } else {
+        closeGuide(true);
+      }
+    });
+    $('guideBarExpand').addEventListener('click', openGuide);
+    $('guideBarClose').addEventListener('click', function () { closeGuide(false); });
     $('guideModal').addEventListener('click', function (e) {
-      if (e.target === this) closeGuide();
+      if (e.target === this) closeGuide(false);
     });
     document.addEventListener('keydown', function (e) {
+      if (e.key === 'Tab' && !e.altKey && !e.ctrlKey && !e.metaKey && isGuideModalOpen()) {
+        trapGuideFocus(e);
+        return;
+      }
       if (e.key !== 'Escape') return;
+      if (isGuideActive()) {
+        closeGuide(false);
+        return;
+      }
       if (document.body.dataset.presentation === 'true') setPresentation(false);
-      if (!$('guideModal').classList.contains('hidden')) closeGuide();
       if (document.body.dataset.navOpen === 'true') { setNavOpen(false); $('navToggle').focus(); }
     });
 
@@ -1085,9 +1161,31 @@
       }).join('') + '</tbody></table>';
   }
 
+  /* ---------------- 状态提示 Toast ---------------- */
+
+  let toastTimer = 0;
+
+  function showStatus(message, durationMs) {
+    const el = $('appToast');
+    if (!el) return;
+    clearTimeout(toastTimer);
+    el.textContent = message || '';
+    if (!message) return;
+    const ms = durationMs == null ? 3600 : durationMs;
+    if (ms > 0) {
+      toastTimer = setTimeout(function () {
+        el.textContent = '';
+        toastTimer = 0;
+      }, ms);
+    }
+  }
+
   /* ---------------- 演示向导 ---------------- */
 
+  let guideMode = 'closed'; // 'closed' | 'modal' | 'bar'
   let guideIndex = 0;
+  let guideCompleted = false;
+  let guideReturnFocus = null;
   let GUIDE_STEPS = [];
 
   function buildGuide() {
@@ -1145,27 +1243,103 @@
     ];
   }
 
+  function trapGuideFocus(e) {
+    const modal = $('guideModal');
+    const items = getGuideFocusable(modal);
+    if (!items.length) return;
+    const first = items[0], last = items[items.length - 1];
+    const active = document.activeElement;
+    if (e.shiftKey) {
+      if (active === first || !modal.contains(active)) {
+        e.preventDefault();
+        last.focus();
+      }
+    } else if (active === last || !modal.contains(active)) {
+      e.preventDefault();
+      first.focus();
+    }
+  }
+
   function renderGuide() {
     const step = GUIDE_STEPS[guideIndex];
+    const isFirst = guideIndex === 0;
+    const isLast = guideIndex === GUIDE_STEPS.length - 1;
     $('guideDots').innerHTML = GUIDE_STEPS.map(function (_, i) {
       return '<i class="' + (i === guideIndex ? 'active' : '') + '"></i>';
     }).join('');
     $('guideStepTitle').textContent = (guideIndex + 1) + '. ' + step.title;
     $('guideStepText').textContent = step.text;
-    $('guidePrev').disabled = guideIndex === 0;
-    $('guideNext').textContent = guideIndex === GUIDE_STEPS.length - 1 ? '完成' : '下一步';
+    const prevBtn = $('guidePrev');
+    const restartBtn = $('guideRestart');
+    const barPrevBtn = $('guideBarPrev');
+    if (isFirst && document.activeElement === prevBtn) {
+      $('guideNext').focus();
+    }
+    if (isFirst && document.activeElement === restartBtn) {
+      $('guideApply').focus();
+    }
+    if (isFirst && document.activeElement === barPrevBtn) {
+      $('guideBarNext').focus();
+    }
+    prevBtn.disabled = isFirst;
+    restartBtn.classList.toggle('hidden', isFirst);
+    $('guideNext').textContent = isLast ? '完成' : '下一步';
     $('guideFoot').textContent = '第 ' + (guideIndex + 1) + ' / ' + GUIDE_STEPS.length +
-      ' 步 · 点"执行这一步"会自动切换页面并设好参数';
+      ' 步 · 点"执行这一步"会折叠为底部控制栏，方便直接观察画面变化';
+    $('guideBarStep').textContent = (guideIndex + 1) + ' / ' + GUIDE_STEPS.length;
+    $('guideBarTitle').textContent = step.title;
+    barPrevBtn.disabled = isFirst;
+    $('guideBarNext').textContent = isLast ? '完成' : '下一步';
   }
 
   function openGuide() {
-    guideIndex = 0;
+    const modal = $('guideModal');
+    const bar = $('guideBar');
+    if (guideCompleted) {
+      guideIndex = 0;
+      guideCompleted = false;
+    }
+    if (!isGuideActive()) {
+      const active = document.activeElement;
+      guideReturnFocus = (active && active instanceof HTMLElement && active !== document.body && !modal.contains(active) && !bar.contains(active))
+        ? active
+        : $('guideBtn');
+    }
+    guideMode = 'modal';
+    bar.classList.add('hidden');
     renderGuide();
-    $('guideModal').classList.remove('hidden');
+    modal.classList.remove('hidden');
+    setGuideBackgroundInert(true);
+    $('guideClose').focus();
   }
 
-  function closeGuide() {
+  function collapseGuideToBar() {
+    guideMode = 'bar';
     $('guideModal').classList.add('hidden');
+    renderGuide();
+    $('guideBar').classList.remove('hidden');
+    setNavOpen(document.body.dataset.navOpen === 'true');
+    $('guideBarNext').focus();
+  }
+
+  function closeGuide(completed) {
+    if (!isGuideActive()) return;
+    guideMode = 'closed';
+    $('guideModal').classList.add('hidden');
+    $('guideBar').classList.add('hidden');
+    if (completed) {
+      guideCompleted = true;
+      guideIndex = 0;
+    }
+    setNavOpen(document.body.dataset.navOpen === 'true');
+    const target = guideReturnFocus;
+    guideReturnFocus = null;
+    if (target && isElementVisible(target) && !target.disabled) {
+      target.focus();
+    } else {
+      const fallback = $('workspaceTitle');
+      if (fallback) fallback.focus({ preventScroll: true });
+    }
   }
 
   /* ---------------- 初始化 ---------------- */
@@ -1209,7 +1383,9 @@
     reset: resetAll,
     paintRanges: paintAllRanges,
     esc: esc,
-    scheduleRender: scheduleRender
+    scheduleRender: scheduleRender,
+    setView: setView,
+    showStatus: showStatus
   };
 
   function init() {
