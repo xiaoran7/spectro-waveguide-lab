@@ -44,7 +44,35 @@
   let view = null;
   let chartGeom = null;
   let rafId = 0;
+  let cursorRafId = 0;
   let resizeTimer = 0;
+
+  const detectorBase = { canvas: null, view: null, showTheory: null, theme: null, w: 0, h: 0, dpr: 0 };
+  const chartBase = { canvas: null, view: null, showTheory: null, theme: null, w: 0, h: 0, dpr: 0, geom: null };
+
+  function currentTheme() {
+    return document.documentElement.getAttribute('data-theme') || 'light';
+  }
+
+  function invalidateCanvasCaches() {
+    detectorBase.view = null;
+    chartBase.view = null;
+  }
+
+  function cancelCursorRefresh() {
+    if (cursorRafId) {
+      cancelAnimationFrame(cursorRafId);
+      cursorRafId = 0;
+    }
+  }
+
+  function scheduleCursorRefresh() {
+    if (cursorRafId) return;
+    cursorRafId = requestAnimationFrame(function () {
+      cursorRafId = 0;
+      refreshCursorViews();
+    });
+  }
 
   /* ---------------- 数据与渲染上下文 ---------------- */
 
@@ -79,6 +107,8 @@
   }
 
   function render() {
+    cancelCursorRefresh();
+    invalidateCanvasCaches();
     view = makeView();
     updateSourceUI();
     updateChips();
@@ -198,6 +228,7 @@
 
   function applyTheme(theme) {
     document.documentElement.setAttribute('data-theme', theme);
+    invalidateCanvasCaches();
     $('themeLabel').textContent = theme === 'light' ? '深色' : '浅色';
     $('themeIco').textContent = theme === 'light' ? '◑' : '◐';
     $('themeBtn').setAttribute('aria-label', theme === 'light' ? '切换到深色主题' : '切换到浅色主题');
@@ -243,105 +274,133 @@
   function drawDetectorImage() {
     const canvas = $('detectorCanvas');
     const prep = S.plot.prepare(canvas);
-    const c = prep.ctx, w = prep.w, h = prep.h;
+    const c = prep.ctx, w = prep.w, h = prep.h, dpr = prep.dpr;
     const p = view.p, det = view.det;
     const W = p.detectorWidthMm;
     const axisH = 19;
     const imgH = Math.max(20, h - axisH);
+    const theme = currentTheme();
+    const cacheHit = detectorBase.canvas &&
+      detectorBase.view === view &&
+      detectorBase.showTheory === state.showTheory &&
+      detectorBase.theme === theme &&
+      detectorBase.w === w &&
+      detectorBase.h === h &&
+      detectorBase.dpr === dpr &&
+      detectorBase.canvas.width === canvas.width &&
+      detectorBase.canvas.height === canvas.height;
 
-    c.fillStyle = '#0e1116';
-    c.fillRect(0, 0, w, h);
+    if (!cacheHit) {
+      if (!detectorBase.canvas) detectorBase.canvas = document.createElement('canvas');
+      const basePrep = S.plot.prepare(detectorBase.canvas, { w: w, h: h, dpr: dpr });
+      const bc = basePrep.ctx;
 
-    for (let x = 0; x < w; x++) {
-      const pixel = S.plot.strongestPixel(det.intensity, x, w);
-      const lam = det.lambdaNm[pixel], I = det.intensity[pixel];
-      let r = 8, g = 11, b = 15;
-      if (Number.isFinite(lam) && lam >= 350 && lam <= 820) {
-        const rgb = S.sources.wavelengthToRGB(lam);
-        r = rgb.r; g = rgb.g; b = rgb.b;
+      bc.fillStyle = '#0e1116';
+      bc.fillRect(0, 0, w, h);
+
+      for (let x = 0; x < w; x++) {
+        const pixel = S.plot.strongestPixel(det.intensity, x, w);
+        const lam = det.lambdaNm[pixel], I = det.intensity[pixel];
+        let r = 8, g = 11, b = 15;
+        if (Number.isFinite(lam) && lam >= 350 && lam <= 820) {
+          const rgb = S.sources.wavelengthToRGB(lam);
+          r = rgb.r; g = rgb.g; b = rgb.b;
+        }
+        const br = Math.pow(Math.max(0, Math.min(1, I)), 0.72);
+        bc.fillStyle = 'rgb(' + Math.round(r * br) + ',' + Math.round(g * br) + ',' + Math.round(b * br) + ')';
+        bc.fillRect(x, 0, 1, imgH);
       }
-      const br = Math.pow(Math.max(0, Math.min(1, I)), 0.72);
-      c.fillStyle = 'rgb(' + Math.round(r * br) + ',' + Math.round(g * br) + ',' + Math.round(b * br) + ')';
-      c.fillRect(x, 0, 1, imgH);
+
+      const grad = bc.createLinearGradient(0, 0, 0, imgH);
+      grad.addColorStop(0, 'rgba(14,17,22,0.55)');
+      grad.addColorStop(0.45, 'rgba(14,17,22,0)');
+      grad.addColorStop(1, 'rgba(14,17,22,0.55)');
+      bc.fillStyle = grad;
+      bc.fillRect(0, 0, w, imgH);
+
+      // 探测器中心
+      bc.strokeStyle = 'rgba(255,255,255,0.12)';
+      bc.lineWidth = 1;
+      bc.beginPath();
+      bc.moveTo(w / 2 + 0.5, 0);
+      bc.lineTo(w / 2 + 0.5, imgH);
+      bc.stroke();
+      bc.fillStyle = 'rgba(152,161,172,0.6)';
+      bc.font = '9px "Cascadia Mono", Consolas, monospace';
+      bc.textAlign = 'left';
+      bc.textBaseline = 'top';
+      bc.fillText('λc', w / 2 + 4, 2);
+
+      // 坐标轴
+      let lo = Infinity, hi = -Infinity;
+      for (let i = 0; i < det.lambdaNm.length; i++) {
+        const lam = det.lambdaNm[i];
+        if (Number.isFinite(lam)) { lo = Math.min(lo, lam); hi = Math.max(hi, lam); }
+      }
+      lo = Math.max(300, lo);
+      hi = Math.min(1100, hi);
+      const ticks = S.plot.niceTicks(lo, hi, 6);
+      bc.font = '9px "Cascadia Mono", Consolas, monospace';
+      bc.textBaseline = 'top';
+      bc.textAlign = 'center';
+      for (let i = 0; i < ticks.length; i++) {
+        const lam = ticks[i];
+        if (lam < lo - 0.5 || lam > hi + 0.5) continue;
+        const y = P.yForLambda(p, lam, 1);
+        if (y == null || Math.abs(y) > W / 2) continue;
+        const x = (y / W + 0.5) * w;
+        bc.strokeStyle = 'rgba(255,255,255,0.22)';
+        bc.beginPath();
+        bc.moveTo(x + 0.5, imgH);
+        bc.lineTo(x + 0.5, imgH + 4);
+        bc.stroke();
+        bc.fillStyle = '#7f8894';
+        bc.fillText(Math.round(lam) + '', x, imgH + 5);
+      }
+      bc.fillStyle = '#5f6773';
+      bc.textAlign = 'right';
+      bc.fillText('nm', w - 2, imgH + 5);
+
+      // 谱峰标注
+      const peaks = det.peaks.slice().filter(function (pk) {
+        return pk.intensity >= 0.08 && pk.x >= lo && pk.x <= hi;
+      }).sort(function (a, b) { return b.intensity - a.intensity; });
+      const used = [];
+      for (let i = 0; i < peaks.length && used.length < 6; i++) {
+        const pk = peaks[i];
+        const y = P.yForLambda(p, pk.x, 1);
+        if (y == null || Math.abs(y) > W / 2) continue;
+        const x = (y / W + 0.5) * w;
+        if (used.some(function (u) { return Math.abs(u - x) < 46; })) continue;
+        used.push(x);
+        bc.strokeStyle = 'rgba(232,227,215,0.38)';
+        bc.beginPath();
+        bc.moveTo(x + 0.5, 0);
+        bc.lineTo(x + 0.5, 6);
+        bc.stroke();
+        const label = pk.x.toFixed(1);
+        bc.font = '9px "Cascadia Mono", Consolas, monospace';
+        const tw = bc.measureText(label).width;
+        bc.fillStyle = 'rgba(14,17,22,0.68)';
+        bc.fillRect(x - tw / 2 - 2, 1, tw + 4, 11);
+        bc.fillStyle = 'rgba(232,227,215,0.9)';
+        bc.textAlign = 'center';
+        bc.textBaseline = 'top';
+        bc.fillText(label, x, 2);
+      }
+
+      detectorBase.view = view;
+      detectorBase.showTheory = state.showTheory;
+      detectorBase.theme = theme;
+      detectorBase.w = w;
+      detectorBase.h = h;
+      detectorBase.dpr = dpr;
     }
 
-    const grad = c.createLinearGradient(0, 0, 0, imgH);
-    grad.addColorStop(0, 'rgba(14,17,22,0.55)');
-    grad.addColorStop(0.45, 'rgba(14,17,22,0)');
-    grad.addColorStop(1, 'rgba(14,17,22,0.55)');
-    c.fillStyle = grad;
-    c.fillRect(0, 0, w, imgH);
-
-    // 探测器中心
-    c.strokeStyle = 'rgba(255,255,255,0.12)';
-    c.lineWidth = 1;
-    c.beginPath();
-    c.moveTo(w / 2 + 0.5, 0);
-    c.lineTo(w / 2 + 0.5, imgH);
-    c.stroke();
-    c.fillStyle = 'rgba(152,161,172,0.6)';
-    c.font = '9px "Cascadia Mono", Consolas, monospace';
-    c.textAlign = 'left';
-    c.textBaseline = 'top';
-    c.fillText('λc', w / 2 + 4, 2);
-
-    // 坐标轴
-    let lo = Infinity, hi = -Infinity;
-    for (let i = 0; i < det.lambdaNm.length; i++) {
-      const lam = det.lambdaNm[i];
-      if (Number.isFinite(lam)) { lo = Math.min(lo, lam); hi = Math.max(hi, lam); }
-    }
-    lo = Math.max(300, lo);
-    hi = Math.min(1100, hi);
-    const ticks = S.plot.niceTicks(lo, hi, 6);
-    c.font = '9px "Cascadia Mono", Consolas, monospace';
-    c.textBaseline = 'top';
-    c.textAlign = 'center';
-    for (let i = 0; i < ticks.length; i++) {
-      const lam = ticks[i];
-      if (lam < lo - 0.5 || lam > hi + 0.5) continue;
-      const y = P.yForLambda(p, lam, 1);
-      if (y == null || Math.abs(y) > W / 2) continue;
-      const x = (y / W + 0.5) * w;
-      c.strokeStyle = 'rgba(255,255,255,0.22)';
-      c.beginPath();
-      c.moveTo(x + 0.5, imgH);
-      c.lineTo(x + 0.5, imgH + 4);
-      c.stroke();
-      c.fillStyle = '#7f8894';
-      c.fillText(Math.round(lam) + '', x, imgH + 5);
-    }
-    c.fillStyle = '#5f6773';
-    c.textAlign = 'right';
-    c.fillText('nm', w - 2, imgH + 5);
-
-    // 谱峰标注
-    const peaks = det.peaks.slice().filter(function (pk) {
-      return pk.intensity >= 0.08 && pk.x >= lo && pk.x <= hi;
-    }).sort(function (a, b) { return b.intensity - a.intensity; });
-    const used = [];
-    for (let i = 0; i < peaks.length && used.length < 6; i++) {
-      const pk = peaks[i];
-      const y = P.yForLambda(p, pk.x, 1);
-      if (y == null || Math.abs(y) > W / 2) continue;
-      const x = (y / W + 0.5) * w;
-      if (used.some(function (u) { return Math.abs(u - x) < 46; })) continue;
-      used.push(x);
-      c.strokeStyle = 'rgba(232,227,215,0.38)';
-      c.beginPath();
-      c.moveTo(x + 0.5, 0);
-      c.lineTo(x + 0.5, 6);
-      c.stroke();
-      const label = pk.x.toFixed(1);
-      c.font = '9px "Cascadia Mono", Consolas, monospace';
-      const tw = c.measureText(label).width;
-      c.fillStyle = 'rgba(14,17,22,0.68)';
-      c.fillRect(x - tw / 2 - 2, 1, tw + 4, 11);
-      c.fillStyle = 'rgba(232,227,215,0.9)';
-      c.textAlign = 'center';
-      c.textBaseline = 'top';
-      c.fillText(label, x, 2);
-    }
+    c.save();
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.drawImage(detectorBase.canvas, 0, 0);
+    c.restore();
 
     // 光标
     const lamC = state.cursor.lambda;
@@ -373,52 +432,84 @@
 
   function drawChart() {
     const canvas = $('chartCanvas');
+    const prep = S.plot.prepare(canvas);
+    const c = prep.ctx, w = prep.w, h = prep.h, dpr = prep.dpr;
     const det = view.det;
-    let lo = Infinity, hi = -Infinity;
-    for (let i = 0; i < det.lambdaNm.length; i++) {
-      const lam = det.lambdaNm[i];
-      if (Number.isFinite(lam)) { lo = Math.min(lo, lam); hi = Math.max(hi, lam); }
+    const theme = currentTheme();
+    const cacheHit = chartBase.canvas &&
+      chartBase.geom &&
+      chartBase.view === view &&
+      chartBase.showTheory === state.showTheory &&
+      chartBase.theme === theme &&
+      chartBase.w === w &&
+      chartBase.h === h &&
+      chartBase.dpr === dpr &&
+      chartBase.canvas.width === canvas.width &&
+      chartBase.canvas.height === canvas.height;
+
+    if (!cacheHit) {
+      let lo = Infinity, hi = -Infinity;
+      for (let i = 0; i < det.lambdaNm.length; i++) {
+        const lam = det.lambdaNm[i];
+        if (Number.isFinite(lam)) { lo = Math.min(lo, lam); hi = Math.max(hi, lam); }
+      }
+      lo = Math.max(300, lo);
+      hi = Math.min(1100, hi);
+      if (!(hi > lo)) { lo = 380; hi = 780; }
+
+      const markers = state.showTheory ? det.markers.map(function (m) {
+        return { x: m.nm };
+      }) : [];
+      let displayPeaks = det.peaks.filter(function (pk) {
+        return pk.intensity >= 0.05 && pk.x >= lo && pk.x <= hi;
+      });
+      // 连续背景上的密集局部极大会遮住曲线，只稀疏显示标记；原始数据与峰检测结果保留。
+      if (typeof view.source.continuum === 'function') {
+        const spacingNm = (hi - lo) * 24 / Math.max(1, w - 88);
+        const selected = [];
+        displayPeaks.sort(function (a, b) { return b.intensity - a.intensity; }).forEach(function (pk) {
+          if (selected.length < 8 && selected.every(function (other) { return Math.abs(other.x - pk.x) >= spacingNm; })) selected.push(pk);
+        });
+        displayPeaks = selected;
+      }
+      const points = displayPeaks.map(function (pk) {
+        return { x: pk.x, y: pk.intensity };
+      });
+
+      if (!chartBase.canvas) chartBase.canvas = document.createElement('canvas');
+      chartBase.geom = S.plot.lineChart(chartBase.canvas, {
+        size: { w: w, h: h, dpr: dpr },
+        series: [{ x: det.lambdaNm, y: det.intensity, color: '#269db8', width: 2, glow: 6 }],
+        xMin: lo, xMax: hi, yMin: 0, yMax: 1.05,
+        xLabel: '波长 λ / nm',
+        yLabel: '归一化强度',
+        xTickCount: 6,
+        markers: markers,
+        points: points,
+        cursor: null
+      });
+      chartBase.view = view;
+      chartBase.showTheory = state.showTheory;
+      chartBase.theme = theme;
+      chartBase.w = w;
+      chartBase.h = h;
+      chartBase.dpr = dpr;
+      $('chartMeta').textContent = 'λ ' + Math.round(lo) + '–' + Math.round(hi) + ' nm · ' + view.p.samples + ' 点';
     }
-    lo = Math.max(300, lo);
-    hi = Math.min(1100, hi);
-    if (!(hi > lo)) { lo = 380; hi = 780; }
+
+    chartGeom = chartBase.geom;
+    c.save();
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.drawImage(chartBase.canvas, 0, 0);
+    c.restore();
 
     const cursor = state.cursor.lambda;
-    let cursorY = NaN;
     if (Number.isFinite(cursor)) {
+      let cursorY = NaN;
       const iv = S.recognize.interpDetector(det, cursor);
       if (iv != null) cursorY = iv;
+      S.plot.drawCursor(c, chartGeom, { x: cursor, y: cursorY });
     }
-    const markers = state.showTheory ? det.markers.map(function (m) {
-      return { x: m.nm };
-    }) : [];
-    let displayPeaks = det.peaks.filter(function (pk) {
-      return pk.intensity >= 0.05 && pk.x >= lo && pk.x <= hi;
-    });
-    // 连续背景上的密集局部极大会遮住曲线，只稀疏显示标记；原始数据与峰检测结果保留。
-    if (typeof view.source.continuum === 'function') {
-      const spacingNm = (hi - lo) * 24 / Math.max(1, canvas.clientWidth - 88);
-      const selected = [];
-      displayPeaks.sort(function (a, b) { return b.intensity - a.intensity; }).forEach(function (pk) {
-        if (selected.length < 8 && selected.every(function (other) { return Math.abs(other.x - pk.x) >= spacingNm; })) selected.push(pk);
-      });
-      displayPeaks = selected;
-    }
-    const points = displayPeaks.map(function (pk) {
-      return { x: pk.x, y: pk.intensity };
-    });
-
-    chartGeom = S.plot.lineChart(canvas, {
-      series: [{ x: det.lambdaNm, y: det.intensity, color: '#269db8', width: 2, glow: 6 }],
-      xMin: lo, xMax: hi, yMin: 0, yMax: 1.05,
-      xLabel: '波长 λ / nm',
-      yLabel: '归一化强度',
-      xTickCount: 6,
-      markers: markers,
-      points: points,
-      cursor: Number.isFinite(cursor) ? { x: cursor, y: cursorY } : null
-    });
-    $('chartMeta').textContent = 'λ ' + Math.round(lo) + '–' + Math.round(hi) + ' nm · ' + view.p.samples + ' 点';
   }
 
   /* ---------------- 查询与读数 ---------------- */
@@ -462,9 +553,12 @@
   }
 
   function refreshCursorViews() {
+    cancelCursorRefresh();
     if (!view) return;
-    drawChart();
-    drawDetectorImage();
+    if (isBenchView()) {
+      drawChart();
+      drawDetectorImage();
+    }
     updateReadout();
   }
 
@@ -478,7 +572,7 @@
       const X = e.clientX - rect.left;
       if (X < chartGeom.left || X > chartGeom.right) return;
       state.cursor.lambda = chartGeom.fromPx(X);
-      refreshCursorViews();
+      scheduleCursorRefresh();
     });
     chart.addEventListener('mouseleave', function () {
       if (state.cursor.pinned) return;
@@ -517,7 +611,7 @@
       const lam = detLambda(e);
       if (lam == null) return;
       state.cursor.lambda = lam;
-      refreshCursorViews();
+      scheduleCursorRefresh();
     });
     detCanvas.addEventListener('mouseleave', function () {
       if (state.cursor.pinned) return;
@@ -539,6 +633,7 @@
   }
 
   function doQuery() {
+    cancelCursorRefresh();
     const v = parseFloat($('queryInput').value);
     if (!Number.isFinite(v)) {
       $('queryResult').textContent = '请输入有效波长（nm）。';
@@ -811,6 +906,7 @@
   }
 
   function resetAll() {
+    cancelCursorRefresh();
     state.sourceId = DEFAULTS.sourceId;
     state.params = Object.assign({}, DEFAULTS.params);
     state.noisePct = DEFAULTS.noisePct;
@@ -1132,6 +1228,7 @@
       setNavOpen(document.body.dataset.navOpen === 'true');
       clearTimeout(resizeTimer);
       resizeTimer = setTimeout(function () {
+        invalidateCanvasCaches();
         render();
         if (S.labs && S.labs.onResize) S.labs.onResize();
       }, 160);
