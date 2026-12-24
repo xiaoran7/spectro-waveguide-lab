@@ -103,7 +103,7 @@
     </div>
     <div class="lab-plot">
       <div class="plot-head"><span>屏上光强分布</span><span class="head-tools"><span class="mono" id="dsMeta">—</span><button type="button" class="png-btn" data-png="dsCanvas" data-png-name="双缝干涉光强分布">PNG</button></span></div>
-      <canvas id="dsCanvas" class="ds-canvas"></canvas>
+      <canvas id="dsCanvas" class="ds-canvas" role="img" aria-label="双缝干涉屏上光强分布曲线">双缝干涉与单缝衍射包络屏上光强分布图。</canvas>
       <div class="stat-grid" id="dsStats"></div>
       <p class="lab-note">多缝光栅的主极大满足 d sinθ = mλ；小角度下 x = mλL/d，正是光谱仪分光与波长反演的基础。虚线条件：干涉条纹间距大于采样间隔时才逐条可辨。</p>
     </div>
@@ -121,11 +121,11 @@
     </div>
     <div class="lab-plot">
       <div class="plot-head"><span>各级衍射光斑（单色光）</span><span class="head-tools"><span class="mono" id="grMeta">—</span><button type="button" class="png-btn" data-png="grCanvas" data-png-name="光栅衍射光斑">PNG</button></span></div>
-      <canvas id="grCanvas" class="grating-canvas"></canvas>
+      <canvas id="grCanvas" class="grating-canvas" role="img" aria-label="单色光各级衍射光斑分布图">单色光经光栅形成的各级衍射光斑位置分布图。</canvas>
       <div class="table-wrap" id="grTable"></div>
       <div class="plot-head" style="margin-top:16px"><span>多波长分光</span><span class="head-tools"><span class="mono">430 / 546 / 650 nm</span><button type="button" class="png-btn" data-png="grMulti" data-png-name="多波长分光">PNG</button></span></div>
       <div class="legend" id="grLegend"></div>
-      <canvas id="grMulti" class="multi-canvas"></canvas>
+      <canvas id="grMulti" class="multi-canvas" role="img" aria-label="多波长光栅分光空间位置分布图">430、546 与 650 nm 多波长光栅分光位置分布图。</canvas>
       <p class="lab-note">同一级次中，不同波长的谱线在空间上分开。测量谱线位置、由光栅方程反演波长，即为光谱仪的基本工作原理。</p>
     </div>
   </div>
@@ -182,7 +182,7 @@
     </div>
     <div class="lab-plot">
       <div class="plot-head"><span>双线光谱（当前仪器）</span><span class="head-tools"><span class="mono" id="resMeta">—</span><button type="button" class="png-btn" data-png="resCanvas" data-png-name="双线光谱">PNG</button></span></div>
-      <canvas id="resCanvas" class="res-canvas"></canvas>
+      <canvas id="resCanvas" class="res-canvas" role="img" aria-label="当前仪器双线分辨光谱曲线">双谱线在当前仪器参数下的合成光强分布曲线。</canvas>
       <div class="stat-grid" id="resStats"></div>
       <div class="table-wrap" id="resTable"></div>
       <p class="lab-note">增大观察距离可增大空间色散，但不提高光栅固有分辨本领 R = |m|N；狭缝宽度、采样间隔和仪器展宽会限制实际可分辨能力。自动优化在参数网格中搜索可分辨组合并载入主界面。</p>
@@ -204,7 +204,7 @@
   <div class="split-2">
     <div class="lab-plot">
       <div class="plot-head"><span id="recChartTitle">测量光谱（隐藏标签）</span><span class="head-tools"><span class="mono" id="recMeta">—</span><button type="button" class="png-btn" data-png="recCanvas" data-png-name="未知光源测量光谱">PNG</button></span></div>
-      <canvas id="recCanvas" class="recog-canvas"></canvas>
+      <canvas id="recCanvas" class="recog-canvas" role="img" aria-label="未知光源测量光谱与参考模板对比曲线">未知光源仪器输出光谱与匹配参考模板对比曲线。</canvas>
       <div class="legend">
         <span><i></i>仪器输出</span>
         <span><i class="dashed"></i>最佳参考谱</span>
@@ -408,6 +408,9 @@
       name.className = 'db-name';
       name.textContent = src.name;
       const cv = document.createElement('canvas');
+      cv.setAttribute('role', 'img');
+      cv.setAttribute('aria-label', src.name + ' 参考光谱曲线');
+      cv.textContent = src.name + ' 参考光谱缩略图：' + src.note;
       const note = document.createElement('div');
       note.className = 'db-note';
       note.textContent = src.note;

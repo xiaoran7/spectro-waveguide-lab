@@ -1,7 +1,9 @@
 import { Camera, Cube, DownloadSimple, Sparkle, Stack } from "@phosphor-icons/react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { AccessibleCanvas } from "../../components/AccessibleCanvas";
 import { Frac, MathEq, Var } from "../../components/FormulaMath";
 import { HelpTip } from "../../components/HelpTip";
+import { LiveStatusRegion } from "../../components/LiveStatusRegion";
 import { SliderControl } from "../../components/SliderControl";
 import { StudioSwitch } from "../../components/StudioPrimitives";
 import {
@@ -48,6 +50,7 @@ export function WaveguideView({
   const [enableDispersion, setEnableDispersion] = useState<boolean>(true);
   const [draggingAngle, setDraggingAngle] = useState(false);
   const [hoverAngleKnob, setHoverAngleKnob] = useState(false);
+  const [liveStatus, setLiveStatus] = useState("");
   const phaseRef = useRef(0);
 
   const slabCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -104,6 +107,42 @@ export function WaveguideView({
     const clamped = Math.max(-35, Math.min(35, deg));
     setWgConfig((prev) =>
       prev.incidentAngleDeg === clamped ? prev : { ...prev, incidentAngleDeg: clamped }
+    );
+  };
+
+  const handleSlabKeyDown = (e: React.KeyboardEvent<HTMLCanvasElement>) => {
+    if (e.key === "Escape") {
+      e.currentTarget.blur();
+      setLiveStatus("已退出 2D 光波导剖面画布键盘调节");
+      return;
+    }
+
+    let nextDeg: number | null = null;
+    const step = e.shiftKey || e.key === "PageUp" || e.key === "PageDown" ? 5 : 1;
+
+    if (e.key === "ArrowRight" || e.key === "ArrowUp" || e.key === "PageUp") {
+      nextDeg = Math.min(35, wgConfig.incidentAngleDeg + step);
+    } else if (e.key === "ArrowLeft" || e.key === "ArrowDown" || e.key === "PageDown") {
+      nextDeg = Math.max(-35, wgConfig.incidentAngleDeg - step);
+    } else if (e.key === "Home") {
+      nextDeg = -35;
+    } else if (e.key === "End") {
+      nextDeg = 35;
+    } else if (e.key === "0") {
+      nextDeg = 0;
+    }
+
+    if (nextDeg === null) return;
+    e.preventDefault();
+    const nextCfg = { ...wgConfig, incidentAngleDeg: nextDeg };
+    if (nextDeg !== wgConfig.incidentAngleDeg) {
+      setWgConfig(nextCfg);
+    }
+    const nextFov = computeRgbFovWindows(nextCfg, DEFAULT_WAVEGUIDE_CHANNELS, enableDispersion);
+    const nextHud = computeEyeBoxHudMetrics(nextCfg, lightPreset, DEFAULT_WAVEGUIDE_CHANNELS);
+    const degStr = nextDeg > 0 ? `+${nextDeg}°` : `${nextDeg}°`;
+    setLiveStatus(
+      `入射角 θᵢ = ${degStr}，RGB 公共视场角 ${nextFov.commonFovDeg.toFixed(1)}°，HUD 视效评分 ${nextHud.visualQualityScore} / 100`
     );
   };
 
@@ -582,10 +621,14 @@ export function WaveguideView({
                   lightPreset={lightPreset}
                   onWgConfigChange={setWgConfig}
                   onLightPresetChange={setLightPreset}
+                  onStatusChange={setLiveStatus}
                 />
               ) : (
-                <canvas
+                <AccessibleCanvas
                   ref={slabCanvasRef}
+                  interactive
+                  label={`AR 光波导 2D 全内反射剖面图（入射角 θᵢ = ${wgConfig.incidentAngleDeg}°，折射率 n₂ = ${wgConfig.substrateRefractiveIndex.toFixed(2)}，周期 d = ${wgConfig.gratingPeriodNm} nm）`}
+                  description={`当前架构：${wgConfig.multiLayerMode ? "三层 R/G/B 分色" : "单层固定周期"}，RGB 公共视场角 ${fovWindows.commonFovDeg.toFixed(1)}°，HUD 视效评分 ${hudMetrics.visualQualityScore} / 100。按左右或上下方向键步进入射角，Shift+方向键或 PageUp/PageDown 粗调 5°，Home/End 跳至极限角，按 0 归零，Escape 退出。`}
                   style={{ cursor: draggingAngle ? "grabbing" : hoverAngleKnob ? "grab" : "default" }}
                   onPointerDown={(e) => {
                     const pt = toSlabCoords(e);
@@ -612,8 +655,10 @@ export function WaveguideView({
                   onPointerLeave={() => {
                     if (!draggingAngle) setHoverAngleKnob(false);
                   }}
+                  onKeyDown={handleSlabKeyDown}
                 />
               )}
+              <LiveStatusRegion message={liveStatus} throttleMs={280} />
             </div>
           </section>
 
@@ -693,7 +738,11 @@ export function WaveguideView({
                 <span className="panel-hint">展宽 {rainbow.angularSpreadDeg.toFixed(1)}°</span>
               </div>
               <div className="viewport-frame">
-                <canvas ref={rainbowCanvasRef} />
+                <AccessibleCanvas
+                  ref={rainbowCanvasRef}
+                  label={`耦出端彩虹色散角分布图（角展宽 ${rainbow.angularSpreadDeg.toFixed(1)}°）`}
+                  description={`展示当前光源与波导光栅周期 d = ${wgConfig.gratingPeriodNm} nm 下耦出端的色散角分布，彩虹角展宽 ${rainbow.angularSpreadDeg.toFixed(1)}°。`}
+                />
               </div>
             </section>
           </div>

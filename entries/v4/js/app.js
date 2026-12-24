@@ -659,7 +659,7 @@
       const enabled = !!document.fullscreenElement;
       fullscreenButton.setAttribute('aria-pressed', String(enabled));
       fullscreenButton.querySelector('span').textContent = enabled ? '退出全屏' : '进入全屏';
-      fullscreenButton.setAttribute('aria-label', enabled ? '退出浏览器全屏，Esc 也可退出' : '进入浏览器全屏');
+      fullscreenButton.removeAttribute('aria-label');
       $('fullscreenStatus').textContent = '';
       scheduleRender();
     }

@@ -74,19 +74,78 @@ assert c['rows'][2]['relative_l1_to_reference']<.02
 # Off-detector weak tail (<1e-6 of total line weight) must be zeroed in both models.
 tail_base=ph.parameters({'source':'mono','wavelength':550,'density':600,'distance':20,'order':1,'slit':0.05,'illumination':10,'detector':10,'center':75.237,'noise':0})
 for model in ('gaussian','finite'):
-    tail_data=ph.detector({**tail_base,'model':model},[[550,1.0]],0)
+    tail_p={**tail_base,'model':model}
+    tail_data=ph.detector(tail_p,[[550,1.0]],0)
     assert tail_data['received_weight']==0.0 and max(tail_data['intensity'],default=0)==0.0,(model,tail_data['received_weight'],max(tail_data['intensity'],default=0))
+    tail_templates=ph.reference_templates(tail_p)
+    assert ph.identify(tail_data,tail_p)=={'label':'无法识别：无有效可见光信号','scores':[],'peaks':[]}
+    assert ph.identify(tail_data,tail_p,templates=tail_templates)=={'label':'无法识别：无有效可见光信号','scores':[],'peaks':[]}
 # Non-zero-order continuous Planck radiance must not be zeroed by the line-source weight cutoff.
 cont_p=ph.parameters({'source':'continuous','model':'finite','order':1,'noise':0})
 cont_data=ph.detector(cont_p,ph.source_lines(cont_p),0)
 assert cont_data['received_weight']>0 and max(cont_data['intensity'],default=0)==1.0
-# Out-of-band peak must not bypass the visible-band no-signal guard in identify.
+# Out-of-band peak and zero/low effective visible signal must be rejected on both uncached and cached template paths.
 oob_p=ph.parameters({'density':600,'distance':20,'order':1,'center':20,'detector':80,'noise':0})
 oob_data=ph.detector(oob_p,[[550,1.0]],0)
 oob_data['intensity']=[0.0]*len(oob_data['intensity'])
 oob_data['intensity'][0]=1.0
+oob_templates=ph.reference_templates(oob_p)
 oob_res=ph.identify(oob_data,oob_p)
 assert oob_res=={'label':'无法识别：无有效可见光信号','scores':[],'peaks':[]},oob_res
+assert ph.identify(oob_data,oob_p,templates=oob_templates)==oob_res
+# Regression checks: identify template parity, 5 reference detector calls per study, and <=1 CDF call per supported pixel edge.
+templates=ph.reference_templates(p)
+assert ph.identify(data,p)==ph.identify(data,p,templates=templates)
+zero_data={**data,'intensity':[0.0]*len(data['intensity'])}
+assert ph.identify(zero_data,p)=={'label':'无法识别：无有效可见光信号','scores':[],'peaks':[]}
+assert ph.identify(zero_data,p,templates=templates)=={'label':'无法识别：无有效可见光信号','scores':[],'peaks':[]}
+low_data={**data,'intensity':[0.05]*len(data['intensity'])}
+assert ph.identify(low_data,p)=={'label':'无法识别：无有效可见光信号','scores':[],'peaks':[]}
+assert ph.identify(low_data,p,templates=templates)=={'label':'无法识别：无有效可见光信号','scores':[],'peaks':[]}
+orig_detector=ph.detector
+ref_calls=0; total_calls=0
+def counting_detector(q,lines,noise=0):
+    global ref_calls,total_calls
+    total_calls+=1
+    if q.get('source') in ph.REFERENCES and lines is ph.REFERENCES[q['source']]['lines']:
+        ref_calls+=1
+    return orig_detector(q,lines,noise)
+try:
+    ph.detector=counting_detector
+    re.recognition_study(p,{'levels':[0,.01,.05],'per_class':2})
+finally:
+    ph.detector=orig_detector
+assert ref_calls==len(ph.REFERENCES)==5, f'expected 5 reference detector calls, got {ref_calls}'
+assert total_calls==5+3*(len(ph.REFERENCES)*2+3), f'unexpected total detector calls: {total_calls}'
+orig_kernel_cdf=ad.kernel_cdf
+cdf_calls=0
+def counting_kernel_cdf(half,step):
+    fn=orig_kernel_cdf(half,step)
+    def wrapped(t):
+        global cdf_calls
+        cdf_calls+=1
+        return fn(t)
+    return wrapped
+try:
+    ad.kernel_cdf=counting_kernel_cdf
+    c_counted=re.convergence(p,{})
+finally:
+    ad.kernel_cdf=orig_kernel_cdf
+q_conv=c_counted['parameters']; w_conv=q_conv['wavelength']; sb_conv=q_conv['order']*w_conv*q_conv['density']*1e-6
+L_conv=q_conv['distance']*10; n_conv=q_conv['pixels']; pitch_conv=q_conv['detector']/n_conv; edge_conv=q_conv['center']-q_conv['detector']/2
+width0_conv=ph.dispersion(w_conv,q_conv)*w_conv/(abs(q_conv['order'])*q_conv['density']*q_conv['illumination'])
+max_supported_edges=0
+for rays in (81,321):
+    for j in range(rays):
+        alpha=math.atan(q_conv['slit']*((j+.5)/rays-.5)/q_conv['focal'])
+        sinbeta=sb_conv-math.sin(alpha)
+        if abs(sinbeta)>=1: continue
+        cx=L_conv*sinbeta/math.sqrt(1-sinbeta*sinbeta)
+        first=max(0,math.floor((cx-40*width0_conv-edge_conv)/pitch_conv))
+        last=min(n_conv,math.ceil((cx+40*width0_conv-edge_conv)/pitch_conv))
+        if first<last: max_supported_edges+=last-first+1
+assert 0<cdf_calls<=max_supported_edges, f'expected <= {max_supported_edges} CDF calls, got {cdf_calls}'
+assert cdf_calls*4<=4*(81+321)*n_conv, f'expected >=4x lookup reduction, got {cdf_calls}'
 summary['convergence']=c
 summary['calibration']={'holdout_rmse_nm':cal['holdout_rmse_nm'],'monotonic':cal['monotonic'],'stale_parameters_rejected':True}
 (root/'STAGE2_CHECKS.json').write_text(json.dumps(ad.stamp({'scope':'实际开发检查；非实物性能证明','checks':summary}),ensure_ascii=False,indent=2),encoding='utf-8')

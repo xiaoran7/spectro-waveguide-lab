@@ -962,16 +962,16 @@ THE SOFTWARE.
       <section class="viz-card bench-card">
         <div class="panel-head"><div><h2>光栅分光 <span class="heading-tag">实时光路</span></h2><p class="card-subtitle">从一束入射光，展开光源的光谱指纹</p></div><div class="head-tools"><button type="button" class="png-btn" id="motionBtn" aria-pressed="true">光点动效：开</button><button type="button" class="png-btn" data-png="benchCanvas" data-png-name="光路示意">导出 PNG</button></div></div>
         <div class="scene-presets" role="group" aria-label="快速演示光源"><button type="button" data-demo-source="mercury" aria-pressed="true">汞灯谱线</button><button type="button" data-demo-source="white_led" aria-pressed="false">白光 LED</button><button type="button" data-demo-source="sodium" aria-pressed="false">钠双线</button><span class="scene-model-note">正入射 · 一级衍射</span></div>
-        <div class="canvas-wrap optical-screen"><canvas id="benchCanvas" class="bench-canvas" aria-label="实时光栅分光光路，光点仅示意传播方向"></canvas></div>
+        <div class="canvas-wrap optical-screen"><canvas id="benchCanvas" class="bench-canvas" role="img" aria-label="实时光栅分光光路，光点仅示意传播方向">实时光栅分光光路示意图。</canvas></div>
         <div class="viz-foot"><span class="live-dot"></span><span id="benchMeta"></span><span class="muted">光点仅示意传播方向</span></div>
       </section>
       <section class="viz-card spectrum-card">
         <div class="panel-head"><div><h2>探测器光谱</h2><p class="card-subtitle">颜色表示波长，亮度表示归一化强度</p></div><button type="button" class="png-btn" data-png="detectorCanvas" data-png-name="探测器光谱图像">导出 PNG</button></div>
-        <div class="canvas-wrap detector-screen" title="扫描光效仅为界面辅助"><canvas id="detectorCanvas" class="detector-canvas" aria-label="探测器模拟光谱"></canvas></div>
+        <div class="canvas-wrap detector-screen" title="扫描光效仅为界面辅助"><canvas id="detectorCanvas" class="detector-canvas" role="img" aria-label="探测器模拟光谱">探测器彩色光谱条，颜色表示波长、亮度表示归一化强度。</canvas></div>
       </section>
       <section class="viz-card curve-card">
         <div class="panel-head"><div><h2>光强与波长</h2><p class="card-subtitle" id="chartMeta">归一化强度</p></div><button type="button" class="png-btn" data-png="chartCanvas" data-png-name="光强波长曲线">导出 PNG</button></div>
-        <div class="canvas-wrap"><canvas id="chartCanvas" class="chart-canvas" aria-label="光强与波长曲线，移动或点击查询波长"></canvas></div>
+        <div class="canvas-wrap"><canvas id="chartCanvas" class="chart-canvas" role="img" aria-label="光强与波长曲线，移动或点击查询波长">光强随波长变化曲线。</canvas></div>
         <div class="viz-foot">移动读取数值 · 单击钉住 · 双击清除</div>
       </section>
       <details class="viz-card compare-section" id="compareDetails">
@@ -979,7 +979,7 @@ THE SOFTWARE.
         <div class="compare-body">
           <div class="compare-actions"><button type="button" class="btn small" id="saveA">存为方案 A</button><button type="button" class="btn small" id="saveB">存为方案 B</button><button type="button" class="btn small" id="loadA" disabled>载入 A</button><button type="button" class="btn small" id="loadB" disabled>载入 B</button><button type="button" class="btn small" id="clearCompare" disabled>清空</button><button type="button" class="png-btn" id="comparePng" data-png="compareCanvas" data-png-name="方案AB对比" disabled>导出 PNG</button></div>
           <div class="legend"><span><i class="cyan"></i>方案 A</span><span><i class="amber"></i>方案 B</span></div>
-          <canvas id="compareCanvas" class="compare-canvas"></canvas><div class="table-wrap" id="compareTable"></div>
+          <canvas id="compareCanvas" class="compare-canvas" role="img" aria-label="方案 A 与方案 B 光谱对比曲线">方案 A 与方案 B 归一化光谱对比曲线。</canvas><div class="table-wrap" id="compareTable"></div>
         </div>
       </details>
     </section>
@@ -1221,6 +1221,7 @@ THE SOFTWARE.
 
   function clamp(v, lo, hi) { return Math.min(hi, Math.max(lo, v)); }
   function num(v, d) {
+    if (v == null) return d;
     const x = Number(v);
     return Number.isFinite(x) ? x : d;
   }
@@ -1245,6 +1246,12 @@ THE SOFTWARE.
 
   function buildParams(input) {
     const o = input || {};
+    if (o.linesPerMm != null) {
+      const rawLpm = Number(o.linesPerMm);
+      if (!Number.isFinite(rawLpm) || rawLpm <= 0) {
+        throw new RangeError('刻线密度 linesPerMm 必须为正数');
+      }
+    }
     const linesPerMm = clamp(num(o.linesPerMm, 600), 100, 1500);
     const illumWidthMm = clamp(num(o.illumWidthMm, 20), 1, 60);
     const slitWidthMm = clamp(num(o.slitWidthMm, 0.10), 0.005, 3);
@@ -1274,7 +1281,8 @@ THE SOFTWARE.
   }
 
   function lambdaAtY(p, yMm, order) {
-    order = order || 1;
+    order = order == null ? 1 : Number(order);
+    if (!Number.isFinite(order) || order === 0) return NaN;
     const th = p.thetaC + Math.atan(yMm / p.distanceMm);
     if (th <= 0 || th >= Math.PI / 2) return NaN;
     const s = Math.sin(th);
@@ -1284,33 +1292,40 @@ THE SOFTWARE.
   }
 
   function yForLambda(p, lamNm, order) {
-    order = order || 1;
-    const u = order * lamNm * 1e-6 / p.dMm;
+    order = order == null ? 1 : Number(order);
+    const lam = Number(lamNm);
+    if (!Number.isFinite(order) || !(Number.isFinite(lam) && lam > 0)) return null;
+    const u = order * lam * 1e-6 / p.dMm;
     if (!(Math.abs(u) < 1)) return null;
     const th = Math.asin(u);
+    if (!(Math.cos(th - p.thetaC) > 1e-6)) return null;
     return p.distanceMm * Math.tan(th - p.thetaC);
   }
 
   function dispersion(p, lamNm, order) {
-    order = order || 1;
-    const u = order * lamNm * 1e-6 / p.dMm;
+    order = order == null ? 1 : Number(order);
+    const lam = Number(lamNm);
+    if (!Number.isFinite(order) || !(Number.isFinite(lam) && lam > 0)) return NaN;
+    const u = order * lam * 1e-6 / p.dMm;
     if (!(Math.abs(u) < 1)) return NaN;
     const th = Math.asin(u);
     const cosD = Math.cos(th - p.thetaC);
-    if (Math.abs(cosD) < 1e-6) return NaN;
+    if (!(cosD > 1e-6)) return NaN;
+    if (order === 0) return 0;
     const dyDtheta = p.distanceMm / (cosD * cosD);
     const dthetaDlambda = Math.abs(order) * 1e-6 / (p.dMm * Math.max(1e-6, Math.cos(th)));
     return Math.abs(dyDtheta * dthetaDlambda); // mm / nm
   }
 
   function instrument(p, lamNm, order) {
-    order = order || 1;
-    const disp = dispersion(p, lamNm, order);
+    order = order == null ? 1 : Number(order);
+    const lam = Number(lamNm);
+    const disp = dispersion(p, lam, order);
     const Neff = Math.max(1, p.illumWidthMm * p.linesPerMm);
-    const Rgrating = Math.abs(order) * Neff;
-    const dLamDiff = lamNm / Rgrating;
-    const dLamSlit = disp > 0 ? p.slitWidthMm / disp : NaN;
-    const dLam = Math.sqrt(dLamSlit * dLamSlit + dLamDiff * dLamDiff);
+    const Rgrating = Number.isFinite(order) ? Math.abs(order) * Neff : NaN;
+    const dLamDiff = Rgrating > 0 && Number.isFinite(lam) && lam > 0 ? lam / Rgrating : NaN;
+    const dLamSlit = Rgrating > 0 && disp > 0 ? p.slitWidthMm / disp : NaN;
+    const dLam = Rgrating > 0 ? Math.sqrt(dLamSlit * dLamSlit + dLamDiff * dLamDiff) : NaN;
     return {
       Neff: Neff,
       Rgrating: Rgrating,
@@ -1318,7 +1333,7 @@ THE SOFTWARE.
       dLamDiff: dLamDiff,
       dLamSlit: dLamSlit,
       dLam: dLam,
-      fwhmMm: dLam * disp
+      fwhmMm: Rgrating > 0 ? dLam * disp : NaN
     };
   }
 
@@ -1717,6 +1732,18 @@ THE SOFTWARE.
 
   function gratingScreen(o) {
     o = o || {};
+    if (o.wavelengthNm != null) {
+      const rawLam = Number(o.wavelengthNm);
+      if (!Number.isFinite(rawLam) || rawLam <= 0) {
+        throw new RangeError('波长 wavelengthNm 必须为正数');
+      }
+    }
+    if (o.linesPerMm != null) {
+      const rawLpm = Number(o.linesPerMm);
+      if (!Number.isFinite(rawLpm) || rawLpm <= 0) {
+        throw new RangeError('刻线密度 linesPerMm 必须为正数');
+      }
+    }
     const lamNm = num(o.wavelengthNm, 589);
     const linesPerMm = clamp(num(o.linesPerMm, 600), 50, 2000);
     const LMm = num(o.distanceMm, 200);
@@ -1760,7 +1787,11 @@ THE SOFTWARE.
       if (pk) {
         row.xMeasured = pk.x;
         row.thetaMeasuredDeg = Math.atan(pk.x / LMm) * 180 / Math.PI;
-        row.errorPct = Math.abs(row.thetaMeasuredDeg - row.thetaDeg) / Math.abs(row.thetaDeg) * 100;
+        if (Math.abs(row.thetaDeg) < 1e-12) {
+          row.errorPct = Math.abs(row.thetaMeasuredDeg) < 1e-6 ? 0 : NaN;
+        } else {
+          row.errorPct = Math.abs(row.thetaMeasuredDeg - row.thetaDeg) / Math.abs(row.thetaDeg) * 100;
+        }
       }
     }
     return { x: Array.from(xs), I: Array.from(ys), peaks: peaks, rows: rows, dMm: dMm, wavelengthNm: lamNm, linesPerMm: linesPerMm, distanceMm: LMm };
@@ -2767,7 +2798,7 @@ THE SOFTWARE.
     </div>
     <div class="lab-plot">
       <div class="plot-head"><span>屏上光强分布</span><span class="head-tools"><span class="mono" id="dsMeta">—</span><button type="button" class="png-btn" data-png="dsCanvas" data-png-name="双缝干涉光强分布">PNG</button></span></div>
-      <canvas id="dsCanvas" class="ds-canvas"></canvas>
+      <canvas id="dsCanvas" class="ds-canvas" role="img" aria-label="双缝干涉屏上光强分布曲线">双缝干涉与单缝衍射包络屏上光强分布图。</canvas>
       <div class="stat-grid" id="dsStats"></div>
       <p class="lab-note">多缝光栅的主极大满足 d sinθ = mλ；小角度下 x = mλL/d，正是光谱仪分光与波长反演的基础。虚线条件：干涉条纹间距大于采样间隔时才逐条可辨。</p>
     </div>
@@ -2785,11 +2816,11 @@ THE SOFTWARE.
     </div>
     <div class="lab-plot">
       <div class="plot-head"><span>各级衍射光斑（单色光）</span><span class="head-tools"><span class="mono" id="grMeta">—</span><button type="button" class="png-btn" data-png="grCanvas" data-png-name="光栅衍射光斑">PNG</button></span></div>
-      <canvas id="grCanvas" class="grating-canvas"></canvas>
+      <canvas id="grCanvas" class="grating-canvas" role="img" aria-label="单色光各级衍射光斑分布图">单色光经光栅形成的各级衍射光斑位置分布图。</canvas>
       <div class="table-wrap" id="grTable"></div>
       <div class="plot-head" style="margin-top:16px"><span>多波长分光</span><span class="head-tools"><span class="mono">430 / 546 / 650 nm</span><button type="button" class="png-btn" data-png="grMulti" data-png-name="多波长分光">PNG</button></span></div>
       <div class="legend" id="grLegend"></div>
-      <canvas id="grMulti" class="multi-canvas"></canvas>
+      <canvas id="grMulti" class="multi-canvas" role="img" aria-label="多波长光栅分光空间位置分布图">430、546 与 650 nm 多波长光栅分光位置分布图。</canvas>
       <p class="lab-note">同一级次中，不同波长的谱线在空间上分开。测量谱线位置、由光栅方程反演波长，即为光谱仪的基本工作原理。</p>
     </div>
   </div>
@@ -2846,7 +2877,7 @@ THE SOFTWARE.
     </div>
     <div class="lab-plot">
       <div class="plot-head"><span>双线光谱（当前仪器）</span><span class="head-tools"><span class="mono" id="resMeta">—</span><button type="button" class="png-btn" data-png="resCanvas" data-png-name="双线光谱">PNG</button></span></div>
-      <canvas id="resCanvas" class="res-canvas"></canvas>
+      <canvas id="resCanvas" class="res-canvas" role="img" aria-label="当前仪器双线分辨光谱曲线">双谱线在当前仪器参数下的合成光强分布曲线。</canvas>
       <div class="stat-grid" id="resStats"></div>
       <div class="table-wrap" id="resTable"></div>
       <p class="lab-note">增大观察距离可增大空间色散，但不提高光栅固有分辨本领 R = |m|N；狭缝宽度、采样间隔和仪器展宽会限制实际可分辨能力。自动优化在参数网格中搜索可分辨组合并载入主界面。</p>
@@ -2868,7 +2899,7 @@ THE SOFTWARE.
   <div class="split-2">
     <div class="lab-plot">
       <div class="plot-head"><span id="recChartTitle">测量光谱（隐藏标签）</span><span class="head-tools"><span class="mono" id="recMeta">—</span><button type="button" class="png-btn" data-png="recCanvas" data-png-name="未知光源测量光谱">PNG</button></span></div>
-      <canvas id="recCanvas" class="recog-canvas"></canvas>
+      <canvas id="recCanvas" class="recog-canvas" role="img" aria-label="未知光源测量光谱与参考模板对比曲线">未知光源仪器输出光谱与匹配参考模板对比曲线。</canvas>
       <div class="legend">
         <span><i></i>仪器输出</span>
         <span><i class="dashed"></i>最佳参考谱</span>
@@ -3072,6 +3103,9 @@ THE SOFTWARE.
       name.className = 'db-name';
       name.textContent = src.name;
       const cv = document.createElement('canvas');
+      cv.setAttribute('role', 'img');
+      cv.setAttribute('aria-label', src.name + ' 参考光谱曲线');
+      cv.textContent = src.name + ' 参考光谱缩略图：' + src.note;
       const note = document.createElement('div');
       note.className = 'db-note';
       note.textContent = src.note;
@@ -5170,7 +5204,7 @@ THE SOFTWARE.
       const enabled = !!document.fullscreenElement;
       fullscreenButton.setAttribute('aria-pressed', String(enabled));
       fullscreenButton.querySelector('span').textContent = enabled ? '退出全屏' : '进入全屏';
-      fullscreenButton.setAttribute('aria-label', enabled ? '退出浏览器全屏，Esc 也可退出' : '进入浏览器全屏');
+      fullscreenButton.removeAttribute('aria-label');
       $('fullscreenStatus').textContent = '';
       scheduleRender();
     }

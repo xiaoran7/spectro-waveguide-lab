@@ -255,5 +255,141 @@ require('../js/labs.js');
     edgeLines[5]);
 }
 
+/* 15. 0 级衍射、探测器背面光线与非正输入防护。 */
+{
+  const p = base({ linesPerMm: 600, centerNm: 580, distanceMm: 200 });
+  const expectedY0 = -p.distanceMm * Math.tan(p.thetaC);
+  const y0 = P.yForLambda(p, 589, 0);
+  const disp0 = P.dispersion(p, 589, 0);
+  const inst0 = P.instrument(p, 589, 0);
+  check('m=0 不被强转为 m=1（lambdaAtY/yForLambda/dispersion/instrument）',
+    Number.isNaN(P.lambdaAtY(p, 0, 0)) &&
+    Number.isNaN(P.lambdaAtY(p, 0, NaN)) &&
+    y0 != null && Math.abs(y0 - expectedY0) < 1e-9 &&
+    disp0 === 0 &&
+    inst0.Rgrating === 0 &&
+    inst0.dispersion === 0 &&
+    Number.isNaN(inst0.dLamDiff) &&
+    Number.isNaN(inst0.dLamSlit) &&
+    Number.isNaN(inst0.dLam) &&
+    Number.isNaN(inst0.fwhmMm),
+    'y0=' + (y0 == null ? 'null' : y0.toFixed(3)) + ' mm');
+
+  check('省略或传入 null 级次仍默认按 m=1 计算',
+    P.lambdaAtY(p, 0) === P.lambdaAtY(p, 0, 1) &&
+    P.lambdaAtY(p, 0, null) === P.lambdaAtY(p, 0, 1) &&
+    P.yForLambda(p, 589) === P.yForLambda(p, 589, 1) &&
+    P.yForLambda(p, 589, null) === P.yForLambda(p, 589, 1) &&
+    P.dispersion(p, 589) === P.dispersion(p, 589, 1) &&
+    P.instrument(p, 589).dLam === P.instrument(p, 589, 1).dLam);
+
+  const rearP = base({ linesPerMm: 1200, centerNm: 780, distanceMm: 200 });
+  check('探测器背面光线被拒（g=1200, centerNm=780, lam=450, m=-1）',
+    P.yForLambda(rearP, 450, -1) === null &&
+    Number.isNaN(P.dispersion(rearP, 450, -1)) &&
+    Number.isNaN(P.instrument(rearP, 450, -1).fwhmMm));
+
+  const grazeP = base({ linesPerMm: 1000 });
+  const grazeGs = P.gratingScreen({ wavelengthNm: 1000, linesPerMm: 1000, distanceMm: 200, screenWidthMm: 500, samples: 4000 });
+  check('掠射角与非正波长均返回无效值',
+    P.yForLambda(grazeP, 1000, 1) === null &&
+    Number.isNaN(P.dispersion(grazeP, 1000, 1)) &&
+    !grazeGs.rows.find(r => r.m === 1).valid &&
+    P.yForLambda(p, 0, 1) === null &&
+    P.yForLambda(p, -500, 1) === null &&
+    Number.isNaN(P.dispersion(p, 0, 1)) &&
+    Number.isNaN(P.dispersion(p, -500, 0)));
+
+  const gs0 = P.gratingScreen({ wavelengthNm: 589, linesPerMm: 600, distanceMm: 200, screenWidthMm: 500, samples: 4000 });
+  const row0 = gs0.rows.find(r => r.m === 0);
+  check('gratingScreen 0 级相对误差有限且为 0%',
+    row0 && row0.valid && row0.inside && Number.isFinite(row0.errorPct) && row0.errorPct === 0,
+    'errorPct=' + (row0 ? row0.errorPct : 'missing'));
+
+  function throwsRange(fn) {
+    try { fn(); return false; } catch (e) { return e instanceof RangeError; }
+  }
+  const defParams = P.buildParams({ linesPerMm: undefined });
+  const nullParams = P.buildParams({ linesPerMm: null });
+  const defGs = P.gratingScreen({ wavelengthNm: undefined, linesPerMm: null });
+  check('非正刻线密度或波长抛出 RangeError，省略参数保留默认值',
+    throwsRange(() => P.buildParams({ linesPerMm: 0 })) &&
+    throwsRange(() => P.buildParams({ linesPerMm: -600 })) &&
+    throwsRange(() => P.gratingScreen({ wavelengthNm: 0 })) &&
+    throwsRange(() => P.gratingScreen({ wavelengthNm: -589 })) &&
+    throwsRange(() => P.gratingScreen({ linesPerMm: 0 })) &&
+    throwsRange(() => P.gratingScreen({ linesPerMm: -600 })) &&
+    defParams.linesPerMm === 600 &&
+    nullParams.linesPerMm === 600 &&
+    defGs.wavelengthNm === 589 &&
+    defGs.linesPerMm === 600);
+}
+
+/* 16. 全屏按钮可见文本与无障碍名称一致（WCAG 2.2 SC 2.5.3 Label in Name）。 */
+{
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const vm = require('node:vm');
+  const rootDir = path.resolve(__dirname, '..');
+
+  function verifyInitialButtonMarkup(html, sourceName) {
+    const match = html.match(/<button\b[^>]*\bid="fullscreenBtn"[^>]*>[\s\S]*?<\/button>/);
+    if (!match) return { ok: false, detail: sourceName + ': missing #fullscreenBtn' };
+    const markup = match[0];
+    const spanMatch = markup.match(/<span>([^<]+)<\/span>/);
+    const visible = spanMatch ? spanMatch[1].trim() : '';
+    const ariaMatch = markup.match(/\baria-label="([^"]*)"/);
+    const accName = ariaMatch ? ariaMatch[1].trim() : visible;
+    const ok = visible === '进入全屏' && accName.startsWith(visible);
+    return { ok, detail: sourceName + ': visible=' + visible + ', name=' + accName };
+  }
+
+  function verifySyncFullscreenBehavior(sourceText, sourceName) {
+    const match = sourceText.match(/function syncFullscreen\s*\(\)\s*\{[\s\S]*?\n\s*\}/);
+    if (!match) return { ok: false, detail: sourceName + ': missing syncFullscreen()' };
+    const results = [];
+    for (const active of [false, true]) {
+      const attrs = new Map();
+      const span = { textContent: '' };
+      const status = { textContent: 'prev' };
+      const fullscreenButton = {
+        setAttribute(k, v) { attrs.set(k, String(v)); },
+        removeAttribute(k) { attrs.delete(k); },
+        getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+        querySelector(sel) { return sel === 'span' ? span : null; }
+      };
+      const sandbox = {
+        document: { fullscreenElement: active ? {} : null },
+        fullscreenButton,
+        $(id) { return id === 'fullscreenStatus' ? status : { textContent: '' }; },
+        scheduleRender() {}
+      };
+      vm.runInNewContext(match[0] + '\nsyncFullscreen();', sandbox);
+      const expectedVisible = active ? '退出全屏' : '进入全屏';
+      const visible = span.textContent.trim();
+      const ariaLabel = fullscreenButton.getAttribute('aria-label');
+      const accName = (ariaLabel == null ? visible : ariaLabel).trim();
+      const pressed = fullscreenButton.getAttribute('aria-pressed');
+      const ok = visible === expectedVisible && accName.startsWith(visible) && pressed === String(active);
+      results.push({ ok, state: active ? 'active' : 'exited', visible, accName });
+    }
+    const allOk = results.every(r => r.ok);
+    const detail = sourceName + ': ' + results.map(r => r.state + '(' + r.visible + ' / ' + r.accName + ')').join(', ');
+    return { ok: allOk, detail };
+  }
+
+  const indexHtml = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
+  const appJs = fs.readFileSync(path.join(rootDir, 'js/app.js'), 'utf8');
+  const singleHtml = fs.readFileSync(path.join(rootDir, '光栅光谱分析虚拟实验室-单文件.html'), 'utf8');
+
+  const initIndex = verifyInitialButtonMarkup(indexHtml, 'index.html');
+  const initSingle = verifyInitialButtonMarkup(singleHtml, '单文件.html');
+  check('全屏按钮初始标记满足 Label in Name', initIndex.ok && initSingle.ok, initIndex.detail + '; ' + initSingle.detail);
+
+  const appCheck = verifySyncFullscreenBehavior(appJs, 'js/app.js');
+  const singleCheck = verifySyncFullscreenBehavior(singleHtml, '单文件.html');
+  check('全屏按钮动态状态在 app.js 与单文件包中均满足 Label in Name', appCheck.ok && singleCheck.ok, appCheck.detail + '; ' + singleCheck.detail);
+}
+
 console.log('\n' + (failures === 0 ? `ALL ${log.length} TESTS PASSED` : failures + ' TEST(S) FAILED'));
 process.exitCode = failures === 0 ? 0 : 1;

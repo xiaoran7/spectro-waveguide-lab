@@ -9,6 +9,7 @@ import {
 import { useMemo, useState } from "react";
 import { Frac, MathEq, Var } from "../../components/FormulaMath";
 import { HelpTip } from "../../components/HelpTip";
+import { LiveStatusRegion } from "../../components/LiveStatusRegion";
 import { SliderControl } from "../../components/SliderControl";
 import { ENGINEERING_PRESETS } from "../../data/spectraDb";
 import { buildDefenseChallengeSet } from "../../physics/predictChallenge";
@@ -178,8 +179,16 @@ export function OptimizationView({ config, wgConfig, onApplyPreset }: Optimizati
     downloadMarkdownFile("spectro_lab_experiment_summary.md", lines.join("\n"));
   };
 
+  const liveMessage = useMemo(() => {
+    if (verified && drillResult) {
+      return `答辩演练核验完成：${currentDrill.topic}，结果 ${drillResult.afterSummary}`;
+    }
+    return `逆向尺寸求解：机箱屏距 ${boxLengthMm} mm、CCD 宽度 ${sensorWidthMm} mm，推荐刻线密度 ${inverseSol.grooveDensityPerMm} 条/mm，探测器中心 ${inverseSol.detectorCenterMm} mm`;
+  }, [verified, drillResult, currentDrill.topic, boxLengthMm, sensorWidthMm, inverseSol]);
+
   return (
     <div className="studio-container">
+      <LiveStatusRegion message={liveMessage} throttleMs={320} />
       <div className="view-toolbar">
         <div className="view-heading-group">
           <h2 className="view-title">理论验证、工程权衡与答辩演练</h2>
