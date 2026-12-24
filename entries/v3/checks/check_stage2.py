@@ -51,6 +51,22 @@ with zipfile.ZipFile(io.BytesIO(bundle)) as z:
 c=re.convergence(p,{})
 assert c['symmetry_max_abs']<1e-6
 assert c['rows'][2]['relative_l1_to_reference']<.02
+# Off-detector weak tail (<1e-6 of total line weight) must be zeroed in both models.
+tail_base=ph.parameters({'source':'mono','wavelength':550,'density':600,'distance':20,'order':1,'slit':0.05,'illumination':10,'detector':10,'center':75.237,'noise':0})
+for model in ('gaussian','finite'):
+    tail_data=ph.detector({**tail_base,'model':model},[[550,1.0]],0)
+    assert tail_data['received_weight']==0.0 and max(tail_data['intensity'],default=0)==0.0,(model,tail_data['received_weight'],max(tail_data['intensity'],default=0))
+# Non-zero-order continuous Planck radiance must not be zeroed by the line-source weight cutoff.
+cont_p=ph.parameters({'source':'continuous','model':'finite','order':1,'noise':0})
+cont_data=ph.detector(cont_p,ph.source_lines(cont_p),0)
+assert cont_data['received_weight']>0 and max(cont_data['intensity'],default=0)==1.0
+# Out-of-band peak must not bypass the visible-band no-signal guard in identify.
+oob_p=ph.parameters({'density':600,'distance':20,'order':1,'center':20,'detector':80,'noise':0})
+oob_data=ph.detector(oob_p,[[550,1.0]],0)
+oob_data['intensity']=[0.0]*len(oob_data['intensity'])
+oob_data['intensity'][0]=1.0
+oob_res=ph.identify(oob_data,oob_p)
+assert oob_res=={'label':'无法识别：无有效可见光信号','scores':[],'peaks':[]},oob_res
 summary['convergence']=c
 summary['calibration']={'holdout_rmse_nm':cal['holdout_rmse_nm'],'monotonic':cal['monotonic'],'stale_parameters_rejected':True}
 (root/'STAGE2_CHECKS.json').write_text(json.dumps(ad.stamp({'scope':'实际开发检查；非实物性能证明','checks':summary}),ensure_ascii=False,indent=2),encoding='utf-8')
