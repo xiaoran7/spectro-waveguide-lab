@@ -5,7 +5,7 @@ body[data-view="physical"] {
   --studio-panel: #f8fafc;
   --studio-line: #d8e1e8;
   --studio-text: #23394b;
-  --studio-dim: #5c7182;
+  --studio-dim: #4d6273;
   --studio-accent: #2f668b;
   --studio-wash: #e9f0f6;
   height: 100vh; height: 100dvh; overflow: hidden;

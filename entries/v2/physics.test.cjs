@@ -5,8 +5,8 @@ const assert=require('node:assert/strict');
 const test=require('node:test');
 const source=readFileSync(join(__dirname,'index.html'),'utf8').split('<script>').at(-1);
 const engine=source.split('const $=id')[0];
-const {base,plans,pairs,position,orderRows,gratingScan,profile,resolve,trial,validation,designVisible,traceWaveguide,features,identify,library}=
- new Function(engine+';return {base,plans,pairs,position,orderRows,gratingScan,profile,resolve,trial,validation,designVisible,traceWaveguide,features,identify,library}')();
+const {base,plans,pairs,position,wavelength,windowX,dispersion,widths,orderRows,gratingScan,profile,resolve,trial,validation,designVisible,traceWaveguide,features,identify,library}=
+ new Function(engine+';return {base,plans,pairs,position,wavelength,windowX,dispersion,widths,orderRows,gratingScan,profile,resolve,trial,validation,designVisible,traceWaveguide,features,identify,library}')();
 test('±3 级对称，掠射截止，屏上位置与解析解一致',()=>{
  const q={...base,g:300};
  const rows=orderRows(500,q,3);
@@ -52,4 +52,54 @@ test('可见光覆盖、误差与 AR 导通',()=>{
  assert.ok(designVisible({...base,L:300,D:20}).span>214.9);
  assert.ok(validation().length>=5&&validation().every(r=>r.error<=5));
  for(const l of [450,532,635])assert.ok(traceWaveguide(l,base).reflections.length>0);
+});
+test('AR 波导漏出光路（临界角处及临界角前）正常返回 3 段有限坐标',()=>{
+ const cases=[
+  [450,Math.asin(1-450/base.gap)*180/Math.PI],
+  [450,-20],
+  [532,Math.asin(1-532/base.gap)*180/Math.PI],
+  [532,-30],
+  [635,Math.asin(1-635/base.gap)*180/Math.PI],
+  [635,-45]
+ ];
+ for(const [lambda,angle] of cases){
+  const res=traceWaveguide(lambda,{...base,angle});
+  assert.equal(res.status,'漏出');
+  assert.equal(res.end,'从下表面漏出');
+  assert.equal(res.segments.length,3);
+  for(const seg of res.segments){
+   assert.ok(Number.isFinite(seg.from.x)&&Number.isFinite(seg.from.y));
+   assert.ok(Number.isFinite(seg.to.x)&&Number.isFinite(seg.to.y));
+  }
+ }
+});
+test('非法正域与倏逝输入安全返回 null 或空数组，保留 m=0 零级衍射',()=>{
+ assert.deepEqual(position(532,{g:600,L:150},0),{theta:0,x:0});
+ // 12+ invalid-input & evanescent probes across core helpers
+ assert.equal(position(0,base),null);
+ assert.equal(position(-532,base),null);
+ assert.equal(position(532,{...base,g:0}),null);
+ assert.equal(position(532,{...base,g:-600}),null);
+ assert.equal(position(532,{...base,L:0}),null);
+ assert.equal(position(1000,{...base,g:1000},1),null);
+ assert.equal(wavelength(50,{...base,g:0}),null);
+ assert.equal(wavelength(50,{...base,L:0}),null);
+ assert.equal(windowX({...base,g:0}),null);
+ assert.equal(windowX({...base,center:2000}),null);
+ assert.equal(dispersion(0,base),null);
+ assert.equal(dispersion(532,{...base,g:0}),null);
+ assert.equal(dispersion(1000,{...base,g:1000}),null);
+ assert.equal(dispersion(2000,base),null);
+ assert.equal(widths(532,{...base,g:0}),null);
+ assert.equal(widths(2000,base),null);
+ assert.equal(widths(532,{...base,width:0}),null);
+ assert.equal(widths(532,{...base,D:0}),null);
+ assert.equal(widths(532,{...base,K:0}),null);
+ assert.equal(widths(532,{...base,slit:-0.1}),null);
+ assert.ok(widths(532,{...base,slit:0}).eff>0);
+ assert.deepEqual(profile({...base,center:2000},[[532,1]]),[]);
+ assert.deepEqual(profile({...base,g:0},[[532,1]]),[]);
+ assert.equal(resolve([500,2000],base),null);
+ assert.equal(resolve([500,550],{...base,center:2000}),null);
+ assert.equal(resolve([500,550],{...base,g:0}),null);
 });

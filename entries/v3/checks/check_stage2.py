@@ -1,4 +1,4 @@
-import sys, json, math, io, zipfile
+import sys, json, math, io, csv, zipfile
 from pathlib import Path
 root=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(root))
@@ -41,19 +41,67 @@ assert any(a is None for a in applied['data']['wavelength_nm'])
 try:re.apply_calibration({**p,'distance':10},{'calibration':cal,'data':data})
 except ValueError:pass
 else:raise AssertionError('stale calibration accepted')
-csv='pixel,intensity\n'+'\n'.join(f'{i},{y}' for i,y in enumerate(data['intensity']))
-imported=re.imported_spectrum(p,{'csv':csv})
+csv_text='pixel,intensity\n'+'\n'.join(f'{i},{y}' for i,y in enumerate(data['intensity']))
+imported=re.imported_spectrum(p,{'csv':csv_text})
 assert len(imported['data']['intensity'])==p['pixels']
 record={'schema':'spectra.experiment.v2','type':'检查','result':applied,'images':[]}
 bundle=re.experiment_bundle({'record':record})
 with zipfile.ZipFile(io.BytesIO(bundle)) as z:
-    assert z.testzip() is None and any(n.endswith('.csv') for n in z.namelist())
+    assert z.testzip() is None and 'result_data.csv' in z.namelist()
+    rows=list(csv.reader(io.StringIO(z.read('result_data.csv').decode('utf-8-sig'))))
+    assert rows[0]==['pixel','x_mm','wavelength_nm','geometric_wavelength_nm','relative_intensity','raw_weight']
+    assert len(rows)-1==p['pixels']
+    assert any(r[2]=='' and r[3]!='' for r in rows[1:])
+    assert any(r[2]!='' and r[3]!='' for r in rows[1:])
+uncalibrated_bundle=re.experiment_bundle({'record':{'schema':'spectra.experiment.v2','type':'未标定检查','result':{'data':data},'images':[]}})
+with zipfile.ZipFile(io.BytesIO(uncalibrated_bundle)) as z:
+    rows=list(csv.reader(io.StringIO(z.read('result_data.csv').decode('utf-8-sig'))))
+    assert rows[0]==['pixel','x_mm','wavelength_nm','relative_intensity','raw_weight']
+zero_order_data=ph.simulate(ph.parameters({'order':0}),False)['data']
+zero_bundle=re.experiment_bundle({'record':{'schema':'spectra.experiment.v2','type':'零级检查','result':{'data':zero_order_data},'images':[]}})
+with zipfile.ZipFile(io.BytesIO(zero_bundle)) as z:
+    rows=list(csv.reader(io.StringIO(z.read('result_data.csv').decode('utf-8-sig'))))
+    assert rows[0]==['pixel','x_mm','wavelength_nm','relative_intensity','raw_weight']
+    assert all(r[2]=='' for r in rows[1:])
+for bad_val in (float('nan'),float('inf'),float('-inf')):
+    bad_record={'schema':'spectra.experiment.v2','type':'异常值检查','result':{'data':{'x_mm':[0.0],'wavelength_nm':[500.0],'intensity':[bad_val]}},'images':[]}
+    try:re.experiment_bundle({'record':bad_record})
+    except ValueError:pass
+    else:raise AssertionError(f'non-finite bundle accepted: {bad_val}')
 c=re.convergence(p,{})
 assert c['symmetry_max_abs']<1e-6
 assert c['rows'][2]['relative_l1_to_reference']<.02
+# Off-detector weak tail (<1e-6 of total line weight) must be zeroed in both models.
+tail_base=ph.parameters({'source':'mono','wavelength':550,'density':600,'distance':20,'order':1,'slit':0.05,'illumination':10,'detector':10,'center':75.237,'noise':0})
+for model in ('gaussian','finite'):
+    tail_p={**tail_base,'model':model}
+    tail_data=ph.detector(tail_p,[[550,1.0]],0)
+    assert tail_data['received_weight']==0.0 and max(tail_data['intensity'],default=0)==0.0,(model,tail_data['received_weight'],max(tail_data['intensity'],default=0))
+    tail_templates=ph.reference_templates(tail_p)
+    assert ph.identify(tail_data,tail_p)=={'label':'无法识别：无有效可见光信号','scores':[],'peaks':[]}
+    assert ph.identify(tail_data,tail_p,templates=tail_templates)=={'label':'无法识别：无有效可见光信号','scores':[],'peaks':[]}
+# Non-zero-order continuous Planck radiance must not be zeroed by the line-source weight cutoff.
+cont_p=ph.parameters({'source':'continuous','model':'finite','order':1,'noise':0})
+cont_data=ph.detector(cont_p,ph.source_lines(cont_p),0)
+assert cont_data['received_weight']>0 and max(cont_data['intensity'],default=0)==1.0
+# Out-of-band peak and zero/low effective visible signal must be rejected on both uncached and cached template paths.
+oob_p=ph.parameters({'density':600,'distance':20,'order':1,'center':20,'detector':80,'noise':0})
+oob_data=ph.detector(oob_p,[[550,1.0]],0)
+oob_data['intensity']=[0.0]*len(oob_data['intensity'])
+oob_data['intensity'][0]=1.0
+oob_templates=ph.reference_templates(oob_p)
+oob_res=ph.identify(oob_data,oob_p)
+assert oob_res=={'label':'无法识别：无有效可见光信号','scores':[],'peaks':[]},oob_res
+assert ph.identify(oob_data,oob_p,templates=oob_templates)==oob_res
 # Regression checks: identify template parity, 5 reference detector calls per study, and <=1 CDF call per supported pixel edge.
 templates=ph.reference_templates(p)
 assert ph.identify(data,p)==ph.identify(data,p,templates=templates)
+zero_data={**data,'intensity':[0.0]*len(data['intensity'])}
+assert ph.identify(zero_data,p)=={'label':'无法识别：无有效可见光信号','scores':[],'peaks':[]}
+assert ph.identify(zero_data,p,templates=templates)=={'label':'无法识别：无有效可见光信号','scores':[],'peaks':[]}
+low_data={**data,'intensity':[0.05]*len(data['intensity'])}
+assert ph.identify(low_data,p)=={'label':'无法识别：无有效可见光信号','scores':[],'peaks':[]}
+assert ph.identify(low_data,p,templates=templates)=={'label':'无法识别：无有效可见光信号','scores':[],'peaks':[]}
 orig_detector=ph.detector
 ref_calls=0; total_calls=0
 def counting_detector(q,lines,noise=0):

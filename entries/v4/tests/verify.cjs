@@ -224,5 +224,36 @@ require('../js/plot.js');
   check('非法光栅周期被拦截', invalidWaveguide);
 }
 
+/* 14. 模型验证 CSV 导出：无注释表头与非有限值守卫。 */
+require('../js/labs.js');
+{
+  const formatCSV = globalThis.SPEC.labs.formatValidationCSV;
+  const v = P.runValidation();
+  const realLines = formatCSV(v.rows).split('\n');
+  check('验证 CSV 表头无 # 前缀且列名完整',
+    realLines[0].startsWith('# ') &&
+    !realLines[1].startsWith('#') &&
+    realLines[1] === '分组,对比项,理论值,仿真值,单位,相对误差%,判定',
+    realLines[1]);
+  check('验证 CSV 正常结果不包含字面量 NaN/Infinity',
+    realLines.slice(2).every(line => !/\b(NaN|Infinity)\b/.test(line)));
+
+  const edgeRows = [
+    { group: '衍射角', name: 'missing peak', theory: 18.2, sim: NaN, unit: '°', errorPct: NaN, pass: false },
+    { group: '谱线位置', name: 'non-finite theory', theory: Infinity, sim: -Infinity, unit: 'mm', errorPct: Infinity, pass: false },
+    { group: '谱线位置', name: 'nullish values', theory: null, sim: undefined, unit: 'mm', errorPct: undefined, pass: false },
+    { group: '谱线位置', name: 'zero and negative', theory: 0, sim: -12.34, unit: 'mm', errorPct: 0, pass: true }
+  ];
+  const edgeLines = formatCSV(edgeRows).split('\n');
+  check('验证 CSV 非有限 theory/sim/errorPct 序列化为空串',
+    edgeLines[2] === '衍射角,missing peak,18.2,,°,,未通过' &&
+    edgeLines[3] === '谱线位置,non-finite theory,,,mm,,未通过' &&
+    edgeLines[4] === '谱线位置,nullish values,,,mm,,未通过',
+    edgeLines.slice(2, 5).join(' | '));
+  check('验证 CSV 保留 0 与负有限值',
+    edgeLines[5] === '谱线位置,zero and negative,0,-12.34,mm,0.0000,通过',
+    edgeLines[5]);
+}
+
 console.log('\n' + (failures === 0 ? `ALL ${log.length} TESTS PASSED` : failures + ' TEST(S) FAILED'));
 process.exitCode = failures === 0 ? 0 : 1;

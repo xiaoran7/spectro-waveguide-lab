@@ -29,6 +29,10 @@ import type {
   SpectrometerConfig,
   SpectrumSource
 } from "../../physics/types";
+import {
+  drawSpectralWaterfall,
+  ensureCanvasBackingSize
+} from "../spectrometer/spectralChartCanvas";
 import { PhotoCalibratorPanel } from "./PhotoCalibratorPanel";
 
 interface IdentifierViewProps {
@@ -158,8 +162,7 @@ export function IdentifierView({ config }: IdentifierViewProps) {
     const dpr = window.devicePixelRatio || 1;
     const cssW = 860;
     const cssH = 276;
-    canvas.width = cssW * dpr;
-    canvas.height = cssH * dpr;
+    ensureCanvasBackingSize(canvas, cssW, cssH, dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     ctx.fillStyle = "#0c0c0e";
@@ -230,24 +233,21 @@ export function IdentifierView({ config }: IdentifierViewProps) {
     ctx.textAlign = "center";
     ctx.fillText("由像素坐标独立反演的光谱波长 λ (nm)", padL + plotW / 2, cssH - 8);
 
-    // 3. Per-wavelength spectral waterfall fill under noisy blind spectrum
+    // 3. Constant-gradient spectral waterfall fill under noisy blind spectrum
     if (validPts.length > 1) {
-      for (let i = 0; i < validPts.length - 1; i++) {
-        const pt = validPts[i];
-        const nextPt = validPts[i + 1];
-        const val = Math.min(1, Math.max(0, pt.intensity));
-        if (val < 0.015) continue;
-        const x0 = wlToX(pt.invertedWavelengthNm!);
-        const x1 = wlToX(nextPt.invertedWavelengthNm!);
-        const w = Math.max(1.5, Math.abs(x1 - x0) + 0.6);
-        const yTop = baselineY - val * plotH;
-        const { r, g, b } = wavelengthToRgb(pt.invertedWavelengthNm!, 1);
-        const grad = ctx.createLinearGradient(0, yTop, 0, baselineY);
-        grad.addColorStop(0, `rgba(${r},${g},${b},0.42)`);
-        grad.addColorStop(1, `rgba(${r},${g},${b},0.02)`);
-        ctx.fillStyle = grad;
-        ctx.fillRect(Math.min(x0, x1), yTop, w, baselineY - yTop);
-      }
+      drawSpectralWaterfall(ctx, {
+        len: validPts.length,
+        getX: (i) => wlToX(validPts[i].invertedWavelengthNm!),
+        getVal: (i) => validPts[i].intensity,
+        getWl: (i) => validPts[i].invertedWavelengthNm,
+        chartTop: padT,
+        chartHeight: plotH,
+        baselineY,
+        topAlpha: 0.42,
+        midStopOffset: 0,
+        bottomDarkAlpha: 0.95,
+        drawTopLine: false
+      });
     }
 
     if (revealed) {

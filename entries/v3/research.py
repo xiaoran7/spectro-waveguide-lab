@@ -269,16 +269,29 @@ def recognition_study(p,raw):
 def experiment_bundle(raw):
     record=raw.get('record')
     if not isinstance(record,dict) or record.get('schema')!='spectra.experiment.v2':raise ValueError('实验记录格式无效')
+    record_json=json.dumps(record,ensure_ascii=False,indent=2,allow_nan=False)
     output=io.BytesIO(); manifest=[]
     with zipfile.ZipFile(output,'w',zipfile.ZIP_DEFLATED) as archive:
-        archive.writestr('record.json',json.dumps(record,ensure_ascii=False,indent=2))
+        archive.writestr('record.json',record_json)
         def visit(node,path='result'):
             if isinstance(node,dict):
                 if all(k in node for k in ('x_mm','intensity')):
-                    out=io.StringIO();writer=csv.writer(out);writer.writerow(['pixel','x_mm','wavelength_nm','relative_intensity','raw_weight'])
+                    out=io.StringIO();writer=csv.writer(out)
+                    wave=node.get('wavelength_nm') or [];rw=node.get('raw_intensity') or []
+                    has_geo='geometric_wavelength_nm' in node
+                    geo=(node.get('geometric_wavelength_nm') or []) if has_geo else []
+                    if has_geo:
+                        writer.writerow(['pixel','x_mm','wavelength_nm','geometric_wavelength_nm','relative_intensity','raw_weight'])
+                    else:
+                        writer.writerow(['pixel','x_mm','wavelength_nm','relative_intensity','raw_weight'])
                     for i,(x,y) in enumerate(zip(node['x_mm'],node['intensity'])):
-                        wave=node.get('wavelength_nm',[]);rw=node.get('raw_intensity',[])
-                        writer.writerow([i,x,wave[i] if i<len(wave) else '',y,rw[i] if i<len(rw) else ''])
+                        w=wave[i] if i<len(wave) and wave[i] is not None else ''
+                        r=rw[i] if i<len(rw) and rw[i] is not None else ''
+                        if has_geo:
+                            g=geo[i] if i<len(geo) and geo[i] is not None else ''
+                            writer.writerow([i,x,w,g,y,r])
+                        else:
+                            writer.writerow([i,x,w,y,r])
                     filename=path.replace('/','_')+'.csv';archive.writestr(filename,'\ufeff'+out.getvalue());manifest.append(filename)
                 for key,value in node.items():visit(value,path+'_'+str(key))
             elif isinstance(node,list):
