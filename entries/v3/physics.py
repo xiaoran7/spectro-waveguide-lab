@@ -127,8 +127,8 @@ def peaks(data,p):
 
 def identify(data,p):
     visible=[i for i,w in enumerate(data['wavelength_nm']) if w is not None and 380<=w<=780]
-    if not visible or max(data['intensity'],default=0)<0.08: return dict(label='无法识别：无有效可见光信号',scores=[],peaks=[])
     observed=[data['intensity'][i] for i in visible]
+    if not visible or max(observed,default=0)<0.08: return dict(label='无法识别：无有效可见光信号',scores=[],peaks=[])
     scores=[]
     for key,ref in REFERENCES.items():
         model=detector({**p,'source':key},ref['lines'])['intensity']

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { AccessibleCanvas } from "../../components/AccessibleCanvas";
 import { computeGratingLinePosition, doubleSlitFringeSpacingMm } from "../../physics/grating";
 import { wavelengthToCss } from "../../physics/wavelengthColor";
@@ -51,7 +51,7 @@ function screenXToDistance(x: number): number {
   return Math.round((100 + frac * 200) / 5) * 5;
 }
 
-export function OpticalBenchCanvas({
+export const OpticalBenchCanvas = memo(function OpticalBenchCanvas({
   mode,
   config,
   activeSource,
@@ -720,4 +720,4 @@ export function OpticalBenchCanvas({
       onKeyDown={handleKeyDown}
     />
   );
-}
+});

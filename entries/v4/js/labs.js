@@ -1013,16 +1013,27 @@
     return x.toFixed(4);
   }
 
+  function formatValidationCSV(rows) {
+    const lines = ['# 模型验证数据 — 光栅光谱分析虚拟实验室'];
+    lines.push('分组,对比项,理论值,仿真值,单位,相对误差%,判定');
+    rows.forEach(function (r) {
+      lines.push([
+        r.group,
+        r.name,
+        Number.isFinite(r.theory) ? String(r.theory) : '',
+        Number.isFinite(r.sim) ? String(r.sim) : '',
+        r.unit,
+        Number.isFinite(r.errorPct) ? r.errorPct.toFixed(4) : '',
+        r.pass ? '通过' : '未通过'
+      ].join(','));
+    });
+    return lines.join('\n');
+  }
+
   function exportValidation() {
     if (!valState) runValidation(true);
     if (!valState) return;
-    const lines = ['# 模型验证数据 — 光栅光谱分析虚拟实验室'];
-    lines.push('# 分组,对比项,理论值,仿真值,单位,相对误差%,判定');
-    valState.rows.forEach(function (r) {
-      lines.push([r.group, r.name, r.theory, r.sim, r.unit,
-        Number.isFinite(r.errorPct) ? r.errorPct.toFixed(4) : '', r.pass ? '通过' : '未通过'].join(','));
-    });
-    app.download('validation_' + Date.now() + '.csv', lines.join('\n'));
+    app.download('validation_' + Date.now() + '.csv', formatValidationCSV(valState.rows));
   }
 
   /* ---------------- 工程任务 ---------------- */
@@ -1209,5 +1220,6 @@
     else if (activeId === 'recognition') { recogState.dbDrawn = false; drawDB(); drawRecChart(); }
   };
 
+  L.formatValidationCSV = formatValidationCSV;
   S.labs = L;
 })(typeof window !== 'undefined' ? window : globalThis);

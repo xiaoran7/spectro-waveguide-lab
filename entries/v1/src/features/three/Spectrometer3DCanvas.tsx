@@ -9,7 +9,7 @@ import {
   X
 } from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useId, useRef, useState } from "react";
+import { memo, useEffect, useId, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { Frac, MathEq, Var } from "../../components/FormulaMath";
@@ -78,7 +78,7 @@ const CAMERA_PRESETS: Record<
   grating: { pos: [0.5, 2.5, 3.6], target: [-1.4, 1.2, 0], label: "狭缝与光栅特写" }
 };
 
-export function Spectrometer3DCanvas({
+export const Spectrometer3DCanvas = memo(function Spectrometer3DCanvas({
   mode,
   config,
   activeSource,
@@ -1571,4 +1571,4 @@ export function Spectrometer3DCanvas({
       </div>
     </div>
   );
-}
+});
