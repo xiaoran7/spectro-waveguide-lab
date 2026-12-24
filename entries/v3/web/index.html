@@ -4,8 +4,12 @@
 <nav aria-label="实验模块"><button class="active" data-tab="spectrum">01 光谱模拟</button><button data-tab="slit">02 双缝干涉</button><button data-tab="resolution">03 分辨能力</button><button data-tab="recognition">04 光源识别</button><button data-tab="engineering">05 仪器设计</button><button data-tab="records">06 实验记录</button></nav>
 <main><aside><h2>仪器控制</h2><p class="muted">输入改变后自动计算；所有长度按标签单位输入。</p><form id="controls">
 <label>光源<select name="source"><option value="mercury">汞 Hg</option><option value="hydrogen">氢 H</option><option value="helium">氦 He</option><option value="sodium">钠 Na</option><option value="neon">氖 Ne</option><option value="continuous">连续谱 · 黑体近似</option><option value="mono">单色光</option><option value="custom">自定义混合谱线</option><option value="pair">双谱线</option></select></label>
-<div id="inputs"></div><label>衍射级次<select name="order"><option value="1">+1</option><option value="-1">−1</option><option value="0">0</option><option value="2">+2</option><option value="-2">−2</option></select></label>
-<label>自定义谱线 [nm,相对强度]<textarea name="custom" rows="3">[[450,1],[550,0.8],[650,0.6]]</textarea></label>
+<div id="mode-controls" class="control-group" hidden><h3 class="control-group-title">当前模式参数</h3>
+<div id="mode-inputs"></div>
+<div id="custom-field" data-field="custom" hidden><label>自定义谱线 [nm,相对强度]<textarea name="custom" rows="3">[[450,1],[550,0.8],[650,0.6]]</textarea></label><div id="custom-error" class="field-error" role="alert" hidden></div></div></div>
+<div id="shared-controls" class="control-group"><h3 class="control-group-title">共享仪器参数</h3>
+<label>衍射级次<select name="order"><option value="1">+1</option><option value="-1">−1</option><option value="0">0</option><option value="2">+2</option><option value="-2">−2</option></select></label>
+<div id="inputs"></div></div>
 <button type="button" id="reset" class="secondary">恢复初始参数</button></form></aside>
 <article><div id="status" role="status" aria-live="polite">正在连接 Python 引擎…</div>
 <div class="toolbar"><div><span class="eyebrow">INTERACTIVE WORKSPACE</span><h2 id="title">光谱模拟</h2></div><div><button id="save">记录当前实验</button><button id="csv" class="secondary">导出当前数据 CSV</button></div></div>
