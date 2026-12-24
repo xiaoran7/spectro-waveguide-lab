@@ -4,7 +4,6 @@ import {
   Eyeglasses,
   Flashlight,
   Stack,
-  Tag
 } from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useId, useRef, useState } from "react";
@@ -23,13 +22,20 @@ import {
 } from "../../physics/waveguide";
 import type { WaveguideConfig } from "../../physics/types";
 import {
+  CanvasOverlayToggleButton,
+  CanvasOverlayToolbar,
+  type CameraPresetOption
+} from "./CanvasOverlayToolbar";
+import {
   UNIT_PULSE_SPHERE_GEO,
   clearThreeGroup,
+  computePopoverPosition,
   createDetailedIrisTexture,
   createHolographicGratingTexture,
   createStudioRenderer,
   createVolumetricBeam,
-  projectWorldToScreen,
+  mountStudioViewport,
+  type CameraGoal,
   type StudioRendererBundle
 } from "./threeStudio";
 
@@ -64,6 +70,9 @@ const WG_CAMERAS: Record<
   incoupler: { pos: [5.4, 1.5, 3.6], target: [3.4, 0.05, 0.1], label: "微光机与耦入特写" },
   eye: { pos: [1.6, 0.8, -5.8], target: [1.6, 0.0, 1.8], label: "人眼看虚像视角" }
 };
+const WG_CAMERA_OPTIONS: readonly CameraPresetOption<WgCamPreset>[] = (
+  Object.keys(WG_CAMERAS) as WgCamPreset[]
+).map((key) => ({ key, label: WG_CAMERAS[key].label }));
 
 function makeLensContour(cx: number, cy: number, halfW: number, halfH: number, r = 0.36): THREE.Path {
   const p = new THREE.Path();
@@ -269,7 +278,7 @@ export function Waveguide3DCanvas({
     layerDepth: number;
     explodeAnim: number;
     explodeTarget: number;
-    camGoal: { pos: THREE.Vector3; target: THREE.Vector3 } | null;
+    camGoal: CameraGoal | null;
     needsRender: boolean;
     projAnchor: THREE.Vector3;
   } | null>(null);
@@ -281,20 +290,13 @@ export function Waveguide3DCanvas({
       setActivePart(part);
       return;
     }
-    const w = container.clientWidth || 860;
-    const h = 440;
     const anchors: Record<WgPartId, THREE.Vector3> = {
       projector: st.projAnchor.clone().add(new THREE.Vector3(0, 0.45, 0)),
       lens: new THREE.Vector3(2.48, 1.35, 0),
       hud: new THREE.Vector3(1.75, 0.92, 3.65)
     };
-    const pt = projectWorldToScreen(anchors[part], st.camera, w, h);
-    if (pt) {
-      const cardW = 248;
-      const left = Math.max(12, Math.min(w - cardW - 12, pt.x - cardW / 2));
-      const top = Math.max(54, Math.min(h - 215, pt.y + 10));
-      setPopoverPos({ left, top });
-    }
+    const pos = computePopoverPosition(anchors[part], st.camera, container, 440, 215);
+    if (pos) setPopoverPos(pos);
     setActivePart((cur) => (cur === part ? null : part));
   };
 
@@ -517,24 +519,8 @@ export function Waveguide3DCanvas({
       projAnchor: new THREE.Vector3(3.72, 0.02, 1.4)
     };
 
-    const onControlStart = () => {
-      if (stateRef.current) {
-        stateRef.current.camGoal = null;
-        stateRef.current.needsRender = true;
-      }
-    };
-    const onControlChange = () => {
-      if (stateRef.current) stateRef.current.needsRender = true;
-    };
-    controls.addEventListener("start", onControlStart);
-    controls.addEventListener("change", onControlChange);
-
     // Direct 3D Raycasting on Micro-LED Projector (drag horizontal to tilt theta_i) & Lens/HUD click
     const domEl = studio.renderer.domElement;
-    domEl.tabIndex = 0;
-    domEl.setAttribute("role", "application");
-    domEl.setAttribute("aria-describedby", descId);
-    domEl.classList.add("accessible-canvas", "accessible-canvas-interactive");
     const raycaster = new THREE.Raycaster();
     const ndc = new THREE.Vector2();
     let dragPart: WgPartId | null = null;
@@ -669,77 +655,26 @@ export function Waveguide3DCanvas({
       }
     };
 
-    domEl.addEventListener("pointerdown", onPointerDown);
-    domEl.addEventListener("pointermove", onPointerMove);
-    domEl.addEventListener("pointerup", onPointerUp);
-    domEl.addEventListener("pointercancel", onPointerUp);
-    domEl.addEventListener("keydown", onKeyDown);
-
-    const resizeObserver = new ResizeObserver(() => {
-      studio.resize(container.clientWidth || 860, canvasH);
-      if (stateRef.current) stateRef.current.needsRender = true;
-    });
-    resizeObserver.observe(container);
-
-    let rafId = 0;
     let phase = 0;
-    const prefersReduced =
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-    const updateFloatingPins = (st: NonNullable<typeof stateRef.current>) => {
-      const w = container.clientWidth || 860;
-      const anchors: Record<WgPartId, THREE.Vector3> = {
+    return mountStudioViewport({
+      container,
+      studio,
+      controls,
+      canvasHeight: canvasH,
+      descId,
+      getState: () => stateRef.current,
+      getPinAnchors: (st) => ({
         projector: st.projAnchor.clone().add(new THREE.Vector3(0, 0.42, 0)),
         lens: new THREE.Vector3(2.48, 1.32, 0),
         hud: new THREE.Vector3(1.75, 0.92, 3.65)
-      };
-      (Object.keys(anchors) as WgPartId[]).forEach((key) => {
-        const el = pinRefs.current[key];
-        if (!el) return;
-        if (!showPinsRef.current || (key === "hud" && !showHudRef.current)) {
-          el.style.opacity = "0";
-          el.style.pointerEvents = "none";
-          return;
-        }
-        const pt = projectWorldToScreen(anchors[key], st.camera, w, canvasH);
-        if (!pt || pt.x < 28 || pt.x > w - 28 || pt.y < 52 || pt.y > canvasH - 42) {
-          el.style.opacity = "0";
-          el.style.pointerEvents = "none";
-          return;
-        }
-        el.style.opacity = "1";
-        el.style.pointerEvents = "auto";
-        el.style.left = `${pt.x.toFixed(1)}px`;
-        el.style.top = `${pt.y.toFixed(1)}px`;
-      });
-    };
-
-    const tick = () => {
-      rafId = requestAnimationFrame(tick);
-      if (document.hidden) return;
-      const st = stateRef.current;
-      if (!st) return;
-
-      let activeFrame = st.needsRender;
-
-      // Smooth spring camera preset glide
-      if (st.camGoal) {
-        st.camera.position.lerp(st.camGoal.pos, 0.11);
-        st.controls.target.lerp(st.camGoal.target, 0.11);
-        activeFrame = true;
-        if (
-          st.camera.position.distanceTo(st.camGoal.pos) < 0.025 &&
-          st.controls.target.distanceTo(st.camGoal.target) < 0.025
-        ) {
-          st.camera.position.copy(st.camGoal.pos);
-          st.controls.target.copy(st.camGoal.target);
-          st.camGoal = null;
-        }
-      }
-
-      // Smooth spring animation for 3-Layer Exploded View Z separation!
-      if (Math.abs(st.explodeAnim - st.explodeTarget) > 0.002) {
+      }),
+      pinElements: pinRefs.current,
+      getShowPins: () => showPinsRef.current,
+      isPinVisible: (key) => key !== "hud" || showHudRef.current,
+      getMotionEnabled: () => motionRef.current,
+      onStep: (st) => {
+        // Smooth spring animation for 3-Layer Exploded View Z separation!
+        if (Math.abs(st.explodeAnim - st.explodeTarget) <= 0.002) return false;
         st.explodeAnim += (st.explodeTarget - st.explodeAnim) * 0.14;
         if (Math.abs(st.explodeAnim - st.explodeTarget) <= 0.002) {
           st.explodeAnim = st.explodeTarget;
@@ -751,54 +686,30 @@ export function Waveguide3DCanvas({
         const halfSpread = st.layerNodes.length === 3 ? st.layerDepth + curGap : 0;
         if (st.inPatch) st.inPatch.position.z = halfSpread + st.layerDepth / 2 + 0.012;
         if (st.outPatch) st.outPatch.position.z = -halfSpread - st.layerDepth / 2 - 0.012;
-        activeFrame = true;
-      }
-
-      const damped = controls.update();
-      if (damped) activeFrame = true;
-
-      if (motionRef.current && !prefersReduced) {
+        return true;
+      },
+      onAnimatePulses: (pulses) => {
         phase = (phase + 0.005) % 1;
-        for (const p of st.pulses) {
+        for (const p of pulses) {
           if (p.points.length < 2) continue;
           const total = p.points.length - 1;
           const u = ((phase + p.offset) % 1) * total;
           const idx = Math.min(total - 1, Math.floor(u));
-          const frac = u - idx;
-          p.mesh.position.lerpVectors(p.points[idx], p.points[idx + 1], frac);
+          p.mesh.position.lerpVectors(p.points[idx], p.points[idx + 1], u - idx);
           p.mesh.visible = true;
         }
-        activeFrame = true;
-      } else if (st.pulses.some((p) => p.mesh.visible)) {
-        for (const p of st.pulses) p.mesh.visible = false;
-        activeFrame = true;
+      },
+      onPointerDown,
+      onPointerMove,
+      onPointerUp,
+      onKeyDown,
+      onDispose: () => {
+        irisTex.dispose();
+        srgTex.dispose();
+        hudTexture.dispose();
+        stateRef.current = null;
       }
-
-      if (activeFrame) {
-        st.needsRender = false;
-        studio.composer.render();
-        updateFloatingPins(st);
-      }
-    };
-    tick();
-
-    return () => {
-      cancelAnimationFrame(rafId);
-      resizeObserver.disconnect();
-      controls.removeEventListener("start", onControlStart);
-      controls.removeEventListener("change", onControlChange);
-      domEl.removeEventListener("pointerdown", onPointerDown);
-      domEl.removeEventListener("pointermove", onPointerMove);
-      domEl.removeEventListener("pointerup", onPointerUp);
-      domEl.removeEventListener("pointercancel", onPointerUp);
-      domEl.removeEventListener("keydown", onKeyDown);
-      controls.dispose();
-      irisTex.dispose();
-      srgTex.dispose();
-      hudTexture.dispose();
-      studio.dispose();
-      stateRef.current = null;
-    };
+    });
   }, []);
 
   useEffect(() => {
@@ -1024,162 +935,61 @@ export function Waveguide3DCanvas({
       </p>
 
       {/* Top Camera & View Controls */}
-      <div
-        style={{
-          position: "absolute",
-          top: 12,
-          left: 12,
-          right: 12,
-          display: "flex",
-          flexWrap: "wrap",
-          justifyContent: "space-between",
-          gap: 8,
-          pointerEvents: "none",
-          zIndex: 10
-        }}
+      <CanvasOverlayToolbar
+        presets={WG_CAMERA_OPTIONS}
+        activePreset={camPreset}
+        onSelectPreset={setCamPreset}
+        showPins={showPins}
+        onTogglePins={() => setShowPins((v) => !v)}
+        pinsActiveLabel="就近调参"
+        pinsPosition="end"
       >
-        <div
-          style={{
-            display: "inline-flex",
-            gap: 3,
-            padding: 3,
-            borderRadius: 9,
-            background: "rgba(9, 9, 11, 0.8)",
-            backdropFilter: "blur(10px)",
-            border: "1px solid rgba(255, 255, 255, 0.12)",
-            pointerEvents: "auto"
-          }}
-        >
-          {(Object.keys(WG_CAMERAS) as WgCamPreset[]).map((key) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => setCamPreset(key)}
-              style={{
-                height: 26,
-                padding: "0 10px",
-                borderRadius: 6,
-                border: "none",
-                fontSize: 12,
-                fontWeight: 500,
-                cursor: "pointer",
-                background: camPreset === key ? "#fafafa" : "transparent",
-                color: camPreset === key ? "#09090b" : "#a1a1aa"
-              }}
-            >
-              {WG_CAMERAS[key].label}
-            </button>
-          ))}
-        </div>
-
-        <div style={{ display: "inline-flex", gap: 6, pointerEvents: "auto" }}>
-          {wgConfig.multiLayerMode ? (
-            <button
-              type="button"
-              onClick={() => setExplodedView((v) => !v)}
-              style={{
-                height: 32,
-                padding: "0 10px",
-                borderRadius: 9,
-                border: "1px solid rgba(255, 255, 255, 0.16)",
-                background: explodedView ? "#fafafa" : "rgba(9, 9, 11, 0.78)",
-                color: explodedView ? "#09090b" : "#d4d4d8",
-                fontSize: 12,
-                fontWeight: 600,
-                cursor: "pointer",
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 5
-              }}
-            >
-              <Stack size={14} weight="duotone" />
-              <span>{explodedView ? "三层爆炸：开" : "三层爆炸展开"}</span>
-            </button>
-          ) : null}
-          <button
-            type="button"
-            onClick={() => setShowVirtualHud((v) => !v)}
-            style={{
-              height: 32,
-              padding: "0 10px",
-              borderRadius: 9,
-              border: "1px solid rgba(255, 255, 255, 0.16)",
-              background: showVirtualHud ? "rgba(250, 250, 250, 0.92)" : "rgba(9, 9, 11, 0.78)",
-              color: showVirtualHud ? "#09090b" : "#d4d4d8",
-              fontSize: 12,
-              fontWeight: 500,
-              cursor: "pointer",
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 5
-            }}
-          >
-            <CubeTransparent size={14} weight="duotone" />
-            <span>{showVirtualHud ? "空间虚像：开" : "空间虚像：关"}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowPins((v) => !v)}
-            style={{
-              height: 32,
-              padding: "0 10px",
-              borderRadius: 9,
-              border: "1px solid rgba(255, 255, 255, 0.14)",
-              background: showPins ? "rgba(250, 250, 250, 0.92)" : "rgba(9, 9, 11, 0.78)",
-              color: showPins ? "#09090b" : "#d4d4d8",
-              fontSize: 12,
-              fontWeight: 500,
-              cursor: "pointer",
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 5
-            }}
-          >
-            <Tag size={14} weight="duotone" />
-            <span>{showPins ? "就近调参" : "显示标点"}</span>
-          </button>
-        </div>
-      </div>
+        {wgConfig.multiLayerMode ? (
+          <CanvasOverlayToggleButton
+            active={explodedView}
+            onClick={() => setExplodedView((v) => !v)}
+            icon={<Stack size={14} weight="duotone" />}
+            label={explodedView ? "三层爆炸：开" : "三层爆炸展开"}
+            borderAlpha={0.16}
+            activeBackground="#fafafa"
+            fontWeight={600}
+          />
+        ) : null}
+        <CanvasOverlayToggleButton
+          active={showVirtualHud}
+          onClick={() => setShowVirtualHud((v) => !v)}
+          icon={<CubeTransparent size={14} weight="duotone" />}
+          label={showVirtualHud ? "空间虚像：开" : "空间虚像：关"}
+          borderAlpha={0.16}
+        />
+      </CanvasOverlayToolbar>
 
       {/* World-Projected Interactive Pins */}
-      <button
-        ref={(el) => {
-          pinRefs.current.projector = el;
-        }}
-        type="button"
-        className={`scene-pin ${activePart === "projector" ? "active" : ""}`}
-        style={{ opacity: 0 }}
-        onClick={() => openPopoverNearPart("projector")}
-      >
-        <span className="scene-pin-dot" style={{ background: "#fbbf24" }} />
-        <span>微光机 θᵢ = {wgConfig.incidentAngleDeg > 0 ? `+${wgConfig.incidentAngleDeg}` : wgConfig.incidentAngleDeg}°</span>
-      </button>
-
-      <button
-        ref={(el) => {
-          pinRefs.current.lens = el;
-        }}
-        type="button"
-        className={`scene-pin ${activePart === "lens" ? "active" : ""}`}
-        style={{ opacity: 0 }}
-        onClick={() => openPopoverNearPart("lens")}
-      >
-        <span className="scene-pin-dot" style={{ background: "#34d399" }} />
-        <span>波导镜片 n₂ = {wgConfig.substrateRefractiveIndex.toFixed(2)}</span>
-      </button>
-
-      <button
-        ref={(el) => {
-          pinRefs.current.hud = el;
-        }}
-        type="button"
-        className={`scene-pin ${activePart === "hud" ? "active" : ""}`}
-        style={{ opacity: 0 }}
-        onClick={() => openPopoverNearPart("hud")}
-      >
-        <span className="scene-pin-dot" style={{ background: "#38bdf8" }} />
-        <span>全息虚像 · 评分 {hudMetrics.visualQualityScore}</span>
-      </button>
+      {(
+        [
+          [
+            "projector",
+            "#fbbf24",
+            `微光机 θᵢ = ${wgConfig.incidentAngleDeg > 0 ? `+${wgConfig.incidentAngleDeg}` : wgConfig.incidentAngleDeg}°`
+          ],
+          ["lens", "#34d399", `波导镜片 n₂ = ${wgConfig.substrateRefractiveIndex.toFixed(2)}`],
+          ["hud", "#38bdf8", `全息虚像 · 评分 ${hudMetrics.visualQualityScore}`]
+        ] as const
+      ).map(([id, dotColor, text]) => (
+        <button
+          key={id}
+          ref={(el) => {
+            pinRefs.current[id] = el;
+          }}
+          type="button"
+          className={`scene-pin ${activePart === id ? "active" : ""}`}
+          style={{ opacity: 0 }}
+          onClick={() => openPopoverNearPart(id)}
+        >
+          <span className="scene-pin-dot" style={{ background: dotColor }} />
+          <span>{text}</span>
+        </button>
+      ))}
 
       {dragAngleMsg ? (
         <div className="scene-drag-badge">
