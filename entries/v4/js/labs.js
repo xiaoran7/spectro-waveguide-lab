@@ -846,9 +846,7 @@
     if (recogState.result && recogState.result.best) {
       const src = S.sources.get(recogState.result.best.id);
       if (src) {
-        const p = unk.p;
-        const p0 = Object.assign({}, p, { noise: 0 });
-        const tpl = P.computeDetector(p0, src, { seed: 11 });
+        const tpl = R.getReferenceTemplate(unk.p, src);
         series.push({ x: tpl.lambdaNm, y: tpl.intensity, color: '#c08b21', width: 1.3, dash: [5, 4], alpha: 0.9 });
       }
     }
