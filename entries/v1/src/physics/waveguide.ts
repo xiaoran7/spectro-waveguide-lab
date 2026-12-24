@@ -56,6 +56,8 @@ export function effectiveWaveguidePeriodNm(
  * n2(lambda) * sin(theta_m) - n1 * sin(theta_i) = m * lambda / d_wg
  * TIR trapped condition: 1 / n2(lambda) < |sin(theta_m)| < 1
  */
+const GRAZING_EPSILON = 1e-12;
+
 export function computeWaveguideCoupling(
   wavelengthNm: number,
   config: WaveguideConfig,
@@ -72,7 +74,7 @@ export function computeWaveguideCoupling(
   const sinCritical = 1 / n2;
   const criticalAngleDeg = (Math.asin(sinCritical) * 180) / Math.PI;
 
-  if (Math.abs(sinThetaOut) >= 1) {
+  if (Math.abs(sinThetaOut) >= 1 - GRAZING_EPSILON) {
     return {
       wavelengthNm,
       order: config.order,
@@ -168,6 +170,9 @@ export function computeRgbFovWindows(
   commonFovDeg: number;
 } {
   const results: WaveguideFovWindow[] = channels.map(({ wavelengthNm, label }) => {
+    if (config.order === 0) {
+      return { wavelengthNm, label, minAngleDeg: null, maxAngleDeg: null, fovSpanDeg: 0 };
+    }
     const n2 = cauchyRefractiveIndex(
       config.substrateRefractiveIndex,
       wavelengthNm,
@@ -175,10 +180,10 @@ export function computeRgbFovWindows(
     );
     const d = effectiveWaveguidePeriodNm(wavelengthNm, config, channels);
     const shift = (config.order * wavelengthNm) / d;
-    const sinMin = Math.max(-0.98, 1.001 - shift);
-    const sinMax = Math.min(0.98, n2 * 0.995 - shift);
+    const sinMin = config.order > 0 ? Math.max(-1, 1 - shift) : Math.max(-1, -n2 - shift);
+    const sinMax = config.order > 0 ? Math.min(1, n2 - shift) : Math.min(1, -1 - shift);
 
-    if (sinMin >= sinMax || sinMin > 0.98 || sinMax < -0.98) {
+    if (sinMin >= sinMax) {
       return { wavelengthNm, label, minAngleDeg: null, maxAngleDeg: null, fovSpanDeg: 0 };
     }
 
