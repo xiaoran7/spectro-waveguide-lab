@@ -299,6 +299,104 @@ describe("4. AR Diffractive Waveguide (SRG) Extension Physics", () => {
     expect(proHud.visualQualityScore).toBeGreaterThan(poorHud.visualQualityScore + 30);
     expect(proHud.linewidthBlurDeg).toBeLessThan(poorHud.linewidthBlurDeg);
   });
+
+  it("solves exact mirror-symmetric TIR FOV windows for negative order m = -1 vs m = +1", () => {
+    const auditWg: WaveguideConfig = {
+      ...baseWg,
+      gratingPeriodNm: 400,
+      substrateRefractiveIndex: 1.8,
+      order: 1
+    };
+    const posFov = computeRgbFovWindows(auditWg, undefined, false);
+    const negFov = computeRgbFovWindows({ ...auditWg, order: -1 }, undefined, false);
+
+    expect(negFov.commonMinDeg).not.toBeNull();
+    expect(negFov.commonMaxDeg).not.toBeNull();
+    expect(negFov.commonMinDeg!).toBeCloseTo(-posFov.commonMaxDeg!, 9);
+    expect(negFov.commonMaxDeg!).toBeCloseTo(-posFov.commonMinDeg!, 9);
+    expect(negFov.commonFovDeg).toBeCloseTo(posFov.commonFovDeg, 9);
+    expect(negFov.commonMinDeg!).toBeCloseTo(-12.269, 3);
+    expect(negFov.commonMaxDeg!).toBeCloseTo(7.181, 3);
+    expect(negFov.commonFovDeg).toBeCloseTo(19.45, 3);
+
+    for (let i = 0; i < posFov.channels.length; i++) {
+      expect(negFov.channels[i].minAngleDeg).toBeCloseTo(-posFov.channels[i].maxAngleDeg!, 9);
+      expect(negFov.channels[i].maxAngleDeg).toBeCloseTo(-posFov.channels[i].minAngleDeg!, 9);
+      expect(negFov.channels[i].fovSpanDeg).toBeCloseTo(posFov.channels[i].fovSpanDeg, 9);
+    }
+
+    const negHud = computeEyeBoxHudMetrics({ ...auditWg, order: -1 }, "rgb-laser");
+    expect(negHud.commonFovDeg).toBeGreaterThan(0);
+    expect(negHud.channelViewports.green).not.toBeNull();
+  });
+
+  it("matches exact analytical TIR FOV spans for m = +1 without artificial margin shrinkage", () => {
+    const auditWg: WaveguideConfig = {
+      ...baseWg,
+      gratingPeriodNm: 400,
+      substrateRefractiveIndex: 1.8,
+      order: 1
+    };
+    const fov = computeRgbFovWindows(auditWg, undefined, false);
+    const radToDeg = 180 / Math.PI;
+
+    for (const ch of fov.channels) {
+      const shift = ch.wavelengthNm / 400;
+      const expectedMin = Math.asin(Math.max(-1, 1 - shift)) * radToDeg;
+      const expectedMax = Math.asin(Math.min(1, 1.8 - shift)) * radToDeg;
+      expect(ch.minAngleDeg).toBeCloseTo(expectedMin, 9);
+      expect(ch.maxAngleDeg).toBeCloseTo(expectedMax, 9);
+      expect(ch.fovSpanDeg).toBeCloseTo(expectedMax - expectedMin, 9);
+    }
+
+    expect(fov.channels[0].fovSpanDeg).toBeCloseTo(49.635, 3);
+    expect(fov.channels[1].fovSpanDeg).toBeCloseTo(47.303, 3);
+    expect(fov.channels[2].fovSpanDeg).toBeCloseTo(48.249, 3);
+    expect(fov.commonFovDeg).toBeCloseTo(19.45, 3);
+  });
+
+  it("returns zero FOV and null channel bounds for m = 0", () => {
+    const zeroFov = computeRgbFovWindows({ ...baseWg, order: 0 }, undefined, false);
+    expect(zeroFov.commonFovDeg).toBe(0);
+    expect(zeroFov.commonMinDeg).toBeNull();
+    expect(zeroFov.commonMaxDeg).toBeNull();
+    for (const ch of zeroFov.channels) {
+      expect(ch.minAngleDeg).toBeNull();
+      expect(ch.maxAngleDeg).toBeNull();
+      expect(ch.fovSpanDeg).toBe(0);
+    }
+  });
+
+  it("classifies exact 450 nm grazing ray as evanescent while keeping 1 - 1e-6 trapped", () => {
+    const auditWg: WaveguideConfig = {
+      ...baseWg,
+      gratingPeriodNm: 400,
+      substrateRefractiveIndex: 1.8,
+      order: 1
+    };
+
+    const exactGrazing = computeWaveguideCoupling(
+      450,
+      { ...auditWg, incidentAngleDeg: 42.45415020440094 },
+      false
+    );
+    expect(exactGrazing.status).toBe("evanescent");
+    expect(exactGrazing.trappedByTir).toBe(false);
+    expect(exactGrazing.diffracted).toBe(false);
+    expect(exactGrazing.thetaDeg).toBeNull();
+    expect(exactGrazing.bounceCount).toBe(0);
+
+    const nearGrazingSinI = 1.8 * (1 - 1e-6) - 450 / 400;
+    const nearGrazingAngleDeg = (Math.asin(nearGrazingSinI) * 180) / Math.PI;
+    const nearGrazing = computeWaveguideCoupling(
+      450,
+      { ...auditWg, incidentAngleDeg: nearGrazingAngleDeg },
+      false
+    );
+    expect(nearGrazing.status).toBe("trapped");
+    expect(nearGrazing.trappedByTir).toBe(true);
+    expect(nearGrazing.thetaDeg).not.toBeNull();
+  });
 });
 
 describe("5. Absorption Spectra, Photo Calibration & Defense Predict Drills", () => {
