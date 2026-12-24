@@ -693,24 +693,55 @@
     });
     $('themeBtn').addEventListener('click', toggleTheme);
     $('guideBtn').addEventListener('click', openGuide);
-    $('guideClose').addEventListener('click', closeGuide);
+    $('guideClose').addEventListener('click', function () { closeGuide(false); });
     $('guidePrev').addEventListener('click', function () {
       if (guideIndex > 0) { guideIndex--; renderGuide(); }
     });
+    $('guideRestart').addEventListener('click', function () {
+      guideIndex = 0;
+      guideCompleted = false;
+      renderGuide();
+    });
     $('guideNext').addEventListener('click', function () {
       if (guideIndex < GUIDE_STEPS.length - 1) { guideIndex++; renderGuide(); }
-      else closeGuide();
+      else closeGuide(true);
     });
     $('guideApply').addEventListener('click', function () {
       if (GUIDE_STEPS[guideIndex]) GUIDE_STEPS[guideIndex].run();
+      collapseGuideToBar();
     });
+    $('guideBarPrev').addEventListener('click', function () {
+      if (guideIndex > 0) {
+        guideIndex--;
+        renderGuide();
+        if (GUIDE_STEPS[guideIndex]) GUIDE_STEPS[guideIndex].run();
+      }
+    });
+    $('guideBarRun').addEventListener('click', function () {
+      if (GUIDE_STEPS[guideIndex]) GUIDE_STEPS[guideIndex].run();
+    });
+    $('guideBarNext').addEventListener('click', function () {
+      if (guideIndex < GUIDE_STEPS.length - 1) {
+        guideIndex++;
+        renderGuide();
+        if (GUIDE_STEPS[guideIndex]) GUIDE_STEPS[guideIndex].run();
+      } else {
+        closeGuide(true);
+      }
+    });
+    $('guideBarExpand').addEventListener('click', openGuide);
+    $('guideBarClose').addEventListener('click', function () { closeGuide(false); });
     $('guideModal').addEventListener('click', function (e) {
-      if (e.target === this) closeGuide();
+      if (e.target === this) closeGuide(false);
     });
     document.addEventListener('keydown', function (e) {
+      if (e.key === 'Tab' && !$('guideModal').classList.contains('hidden')) {
+        trapGuideFocus(e);
+        return;
+      }
       if (e.key !== 'Escape') return;
       if (document.body.dataset.presentation === 'true') setPresentation(false);
-      if (!$('guideModal').classList.contains('hidden')) closeGuide();
+      if (!$('guideModal').classList.contains('hidden') || !$('guideBar').classList.contains('hidden')) closeGuide(false);
       if (document.body.dataset.navOpen === 'true') { setNavOpen(false); $('navToggle').focus(); }
     });
 
@@ -988,9 +1019,30 @@
       }).join('') + '</tbody></table>';
   }
 
+  /* ---------------- 状态提示 Toast ---------------- */
+
+  let toastTimer = 0;
+
+  function showStatus(message, durationMs) {
+    const el = $('appToast');
+    if (!el) return;
+    clearTimeout(toastTimer);
+    el.textContent = message || '';
+    if (!message) return;
+    const ms = durationMs == null ? 3600 : durationMs;
+    if (ms > 0) {
+      toastTimer = setTimeout(function () {
+        el.textContent = '';
+        toastTimer = 0;
+      }, ms);
+    }
+  }
+
   /* ---------------- 演示向导 ---------------- */
 
   let guideIndex = 0;
+  let guideCompleted = false;
+  let guideLastFocus = null;
   let GUIDE_STEPS = [];
 
   function buildGuide() {
@@ -1048,27 +1100,78 @@
     ];
   }
 
+  function guideFocusableElements() {
+    const modal = $('guideModal');
+    if (!modal) return [];
+    return Array.from(modal.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'))
+      .filter(function (el) { return !el.disabled && !el.hidden && el.offsetParent !== null; });
+  }
+
+  function trapGuideFocus(e) {
+    const items = guideFocusableElements();
+    if (!items.length) return;
+    const first = items[0], last = items[items.length - 1];
+    if (e.shiftKey) {
+      if (document.activeElement === first || !$('guideModal').contains(document.activeElement)) {
+        e.preventDefault();
+        last.focus();
+      }
+    } else if (document.activeElement === last || !$('guideModal').contains(document.activeElement)) {
+      e.preventDefault();
+      first.focus();
+    }
+  }
+
   function renderGuide() {
     const step = GUIDE_STEPS[guideIndex];
+    const isLast = guideIndex === GUIDE_STEPS.length - 1;
     $('guideDots').innerHTML = GUIDE_STEPS.map(function (_, i) {
       return '<i class="' + (i === guideIndex ? 'active' : '') + '"></i>';
     }).join('');
     $('guideStepTitle').textContent = (guideIndex + 1) + '. ' + step.title;
     $('guideStepText').textContent = step.text;
     $('guidePrev').disabled = guideIndex === 0;
-    $('guideNext').textContent = guideIndex === GUIDE_STEPS.length - 1 ? '完成' : '下一步';
+    $('guideRestart').classList.toggle('hidden', guideIndex === 0);
+    $('guideNext').textContent = isLast ? '完成' : '下一步';
     $('guideFoot').textContent = '第 ' + (guideIndex + 1) + ' / ' + GUIDE_STEPS.length +
-      ' 步 · 点"执行这一步"会自动切换页面并设好参数';
+      ' 步 · 点"执行这一步"会折叠为底部控制栏，方便直接观察画面变化';
+    $('guideBarStep').textContent = (guideIndex + 1) + ' / ' + GUIDE_STEPS.length;
+    $('guideBarTitle').textContent = step.title;
+    $('guideBarPrev').disabled = guideIndex === 0;
+    $('guideBarNext').textContent = isLast ? '完成' : '下一步';
   }
 
   function openGuide() {
-    guideIndex = 0;
+    if (guideCompleted) {
+      guideIndex = 0;
+      guideCompleted = false;
+    }
+    if ($('guideModal').classList.contains('hidden') && $('guideBar').classList.contains('hidden')) {
+      guideLastFocus = document.activeElement instanceof HTMLElement ? document.activeElement : $('guideBtn');
+    }
+    $('guideBar').classList.add('hidden');
     renderGuide();
     $('guideModal').classList.remove('hidden');
+    $('guideApply').focus();
   }
 
-  function closeGuide() {
+  function collapseGuideToBar() {
     $('guideModal').classList.add('hidden');
+    renderGuide();
+    $('guideBar').classList.remove('hidden');
+    $('guideBarNext').focus();
+  }
+
+  function closeGuide(completed) {
+    $('guideModal').classList.add('hidden');
+    $('guideBar').classList.add('hidden');
+    if (completed) {
+      guideCompleted = true;
+      guideIndex = 0;
+    }
+    const target = guideLastFocus && document.contains(guideLastFocus) ? guideLastFocus : $('guideBtn');
+    guideLastFocus = null;
+    if (target && typeof target.focus === 'function') target.focus();
   }
 
   /* ---------------- 初始化 ---------------- */
@@ -1112,7 +1215,9 @@
     reset: resetAll,
     paintRanges: paintAllRanges,
     esc: esc,
-    scheduleRender: scheduleRender
+    scheduleRender: scheduleRender,
+    setView: setView,
+    showStatus: showStatus
   };
 
   function init() {

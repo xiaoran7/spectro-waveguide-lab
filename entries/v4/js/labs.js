@@ -182,6 +182,28 @@
     </div>
     <div class="lab-plot">
       <div class="plot-head"><span>双线光谱（当前仪器）</span><span class="head-tools"><span class="mono" id="resMeta">—</span><button type="button" class="png-btn" data-png="resCanvas" data-png-name="双线光谱">PNG</button></span></div>
+      <div class="res-param-bar" id="resParamBar" role="group" aria-label="分辨本领实时仪器参数">
+        <div class="res-param-item">
+          <div class="field-head"><label for="resLinesPerMm">刻线密度</label><output id="resLinesPerMmOut">600 条/mm</output></div>
+          <input type="range" id="resLinesPerMm" min="300" max="1000" step="10" value="600">
+        </div>
+        <div class="res-param-item">
+          <div class="field-head"><label for="resIllumWidthMm">照明宽度</label><output id="resIllumWidthMmOut">20 mm</output></div>
+          <input type="range" id="resIllumWidthMm" min="5" max="30" step="1" value="20">
+        </div>
+        <div class="res-param-item">
+          <div class="field-head"><label for="resSlitWidthMm">入射狭缝</label><output id="resSlitWidthMmOut">0.10 mm</output></div>
+          <input type="range" id="resSlitWidthMm" min="0.05" max="1.00" step="0.01" value="0.10">
+        </div>
+        <div class="res-param-item">
+          <div class="field-head"><label for="resDistanceMm">探测距 L</label><output id="resDistanceMmOut">200 mm</output></div>
+          <input type="range" id="resDistanceMm" min="100" max="300" step="5" value="200">
+        </div>
+        <div class="res-param-item">
+          <div class="field-head"><label for="resDetectorWidthMm">探测器宽</label><output id="resDetectorWidthMmOut">60 mm</output></div>
+          <input type="range" id="resDetectorWidthMm" min="10" max="200" step="1" value="60">
+        </div>
+      </div>
       <canvas id="resCanvas" class="res-canvas" role="img" aria-label="当前仪器双线分辨光谱曲线">双谱线在当前仪器参数下的合成光强分布曲线。</canvas>
       <div class="stat-grid" id="resStats"></div>
       <div class="table-wrap" id="resTable"></div>
@@ -295,6 +317,9 @@
      'grLam', 'grLpm', 'grL', 'grLamOut', 'grLpmOut', 'grLOut',
      'grCanvas', 'grTable', 'grMeta', 'grMulti', 'grLegend',
      'resPair', 'resCustom', 'resLam1', 'resLam2', 'resRefresh', 'resOptimize',
+     'resParamBar', 'resLinesPerMm', 'resLinesPerMmOut', 'resIllumWidthMm', 'resIllumWidthMmOut',
+     'resSlitWidthMm', 'resSlitWidthMmOut', 'resDistanceMm', 'resDistanceMmOut',
+     'resDetectorWidthMm', 'resDetectorWidthMmOut',
      'resCanvas', 'resStats', 'resTable', 'resMeta', 'resMsg',
      'dbGrid', 'recGenerate', 'recIdentify', 'recWide', 'recState', 'recCanvas', 'recChartTitle', 'recMeta', 'recReject', 'recScores', 'recEvidence',
      'blCount', 'blSeed', 'blRun', 'blExport', 'blState', 'blSummary', 'blTable',
@@ -380,6 +405,16 @@
     refs.resLam2.addEventListener('input', refreshRes);
     refs.resRefresh.addEventListener('click', refreshRes);
     refs.resOptimize.addEventListener('click', optimizeRes);
+    RES_PARAM_BINDINGS.forEach(function (item) {
+      const el = refs[item.id];
+      if (!el) return;
+      el.addEventListener('input', function () {
+        if (!app) return;
+        const patch = {};
+        patch[item.key] = Number(el.value);
+        app.applyConfig({ params: patch });
+      });
+    });
     refs.recGenerate.addEventListener('click', generateUnknown);
     refs.recIdentify.addEventListener('click', identifyUnknown);
     refs.recWide.addEventListener('click', function () {
@@ -576,6 +611,27 @@
     if (v === '589') return [589.00, 589.59];
     const parts = v.split('/');
     return [Number(parts[0]), Number(parts[1])];
+  }
+
+  const RES_PARAM_BINDINGS = [
+    { id: 'resLinesPerMm', key: 'linesPerMm', fmt: function (v) { return Math.round(v) + ' 条/mm'; } },
+    { id: 'resIllumWidthMm', key: 'illumWidthMm', fmt: function (v) { return Math.round(v) + ' mm'; } },
+    { id: 'resSlitWidthMm', key: 'slitWidthMm', fmt: function (v) { return Number(v).toFixed(2) + ' mm'; } },
+    { id: 'resDistanceMm', key: 'distanceMm', fmt: function (v) { return Math.round(v) + ' mm'; } },
+    { id: 'resDetectorWidthMm', key: 'detectorWidthMm', fmt: function (v) { return Math.round(v) + ' mm'; } }
+  ];
+
+  function syncResControls() {
+    if (!app || !app.state || !app.state.params) return;
+    const params = app.state.params;
+    RES_PARAM_BINDINGS.forEach(function (item) {
+      const el = refs[item.id];
+      const out = refs[item.id + 'Out'];
+      const val = params[item.key];
+      if (el && val != null) el.value = val;
+      if (out && val != null) out.textContent = item.fmt(val);
+    });
+    if (refs.resParamBar && app.paintRanges) app.paintRanges(refs.resParamBar);
   }
 
   function refreshRes() {
@@ -1123,8 +1179,13 @@
 
   function loadDesign(id) {
     const d = ENG_DESIGNS.filter(function (x) { return x.id === id; })[0];
-    if (!d) return;
+    if (!d || !app) return;
     app.applyConfig({ params: Object.assign({}, d.params) });
+    if (app.setView) app.setView('bench');
+    if (app.showStatus) {
+      app.showStatus('已载入' + d.name + '（' + d.params.linesPerMm + ' 条/mm · 狭缝 ' +
+        d.params.slitWidthMm.toFixed(2) + ' mm），已切换至光谱实验台');
+    }
   }
 
   function runEngBlind() {
@@ -1183,6 +1244,7 @@
     buildPanels();
     collectRefs();
     bindAll();
+    syncResControls();
     buildDB();
     buildEng();
     if (S.physicalDemo) S.physicalDemo.init(appApi);
@@ -1193,7 +1255,7 @@
     else if (id === 'waveguide') runWaveguide();
     else if (id === 'ds') runDS();
     else if (id === 'grating') runGrating();
-    else if (id === 'resolution') refreshRes();
+    else if (id === 'resolution') { syncResControls(); refreshRes(); }
     else if (id === 'recognition') {
       drawDB();
       drawRecChart();
@@ -1210,6 +1272,7 @@
     } else if (name === 'blind') runBlindTest();
   };
   L.onInstrumentChange = function () {
+    syncResControls();
     if (activeId === 'resolution') refreshRes();
   };
   L.onResize = function () {
