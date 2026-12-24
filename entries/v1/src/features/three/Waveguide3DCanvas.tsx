@@ -4,8 +4,7 @@ import {
   Eyeglasses,
   Flashlight,
   Stack,
-  Tag,
-  X
+  Tag
 } from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useId, useRef, useState } from "react";
@@ -13,6 +12,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { Frac, MathEq, Var } from "../../components/FormulaMath";
 import { HelpTip } from "../../components/HelpTip";
+import { ScenePopoverCloseButton } from "../../components/ScenePopoverCloseButton";
 import { SliderControl } from "../../components/SliderControl";
 import { WAVEGUIDE_SUBSTRATES, type WaveguideChannelSpec } from "../../data/opticalCatalog";
 import { wavelengthToRgb } from "../../physics/wavelengthColor";
@@ -1220,9 +1220,10 @@ export function Waveguide3DCanvas({
                       condition="全内反射导通区间为 1/n₂ < |sinθₘ| < 1；超出则透射漏光或成为倏逝波。"
                     />
                   </span>
-                  <button type="button" className="scene-close-btn" onClick={() => setActivePart(null)}>
-                    <X size={13} weight="bold" />
-                  </button>
+                  <ScenePopoverCloseButton
+                    label="关闭微光机斜入射耦合面板"
+                    onClick={() => setActivePart(null)}
+                  />
                 </div>
                 <SliderControl
                   label="入射视场角 θᵢ"
@@ -1259,9 +1260,10 @@ export function Waveguide3DCanvas({
                       condition="含玻璃 Cauchy 色散 n(λ) 时，蓝光折射率略高于红光。"
                     />
                   </span>
-                  <button type="button" className="scene-close-btn" onClick={() => setActivePart(null)}>
-                    <X size={13} weight="bold" />
-                  </button>
+                  <ScenePopoverCloseButton
+                    label="关闭波导基底与结构面板"
+                    onClick={() => setActivePart(null)}
+                  />
                 </div>
                 <div className="choice-grid-2">
                   <button
@@ -1325,9 +1327,10 @@ export function Waveguide3DCanvas({
                       condition="窄带 RGB 激光或三层独立周期波导可将彩虹色散压至 1° 以内。"
                     />
                   </span>
-                  <button type="button" className="scene-close-btn" onClick={() => setActivePart(null)}>
-                    <X size={13} weight="bold" />
-                  </button>
+                  <ScenePopoverCloseButton
+                    label="关闭微显示光源与彩虹效应面板"
+                    onClick={() => setActivePart(null)}
+                  />
                 </div>
                 <div className="choice-grid-3">
                   {(

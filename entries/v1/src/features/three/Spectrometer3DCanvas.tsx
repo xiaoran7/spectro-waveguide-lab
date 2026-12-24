@@ -5,8 +5,7 @@ import {
   LightbulbFilament,
   Monitor,
   SlidersHorizontal,
-  Tag,
-  X
+  Tag
 } from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "motion/react";
 import { memo, useEffect, useId, useRef, useState } from "react";
@@ -14,6 +13,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { Frac, MathEq, Var } from "../../components/FormulaMath";
 import { HelpTip } from "../../components/HelpTip";
+import { ScenePopoverCloseButton } from "../../components/ScenePopoverCloseButton";
 import { SliderControl } from "../../components/SliderControl";
 import { computeGratingLinePosition, doubleSlitFringeSpacingMm, gratingPeriodNm } from "../../physics/grating";
 import { wavelengthToRgb } from "../../physics/wavelengthColor";
@@ -1403,9 +1403,10 @@ export const Spectrometer3DCanvas = memo(function Spectrometer3DCanvas({
                       condition="特征谱线取 NIST 可见光主线相对强度；黑体按理想热辐射体近似。"
                     />
                   </span>
-                  <button type="button" className="scene-close-btn" onClick={() => setActivePart(null)}>
-                    <X size={13} weight="bold" />
-                  </button>
+                  <ScenePopoverCloseButton
+                    label="关闭快捷切换光源面板"
+                    onClick={() => setActivePart(null)}
+                  />
                 </div>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>
                   {availableSources.map((s) => (
@@ -1443,9 +1444,10 @@ export const Spectrometer3DCanvas = memo(function Spectrometer3DCanvas({
                       condition="高斯卷积近似，未计入狭缝边缘次级夫琅禾费细纹。"
                     />
                   </span>
-                  <button type="button" className="scene-close-btn" onClick={() => setActivePart(null)}>
-                    <X size={13} weight="bold" />
-                  </button>
+                  <ScenePopoverCloseButton
+                    label="关闭入射狭缝千分尺面板"
+                    onClick={() => setActivePart(null)}
+                  />
                 </div>
                 <SliderControl
                   label="狭缝宽度 wₛ"
@@ -1481,9 +1483,10 @@ export const Spectrometer3DCanvas = memo(function Spectrometer3DCanvas({
                       condition="平行光垂直入射，且需满足 |mλ/d| < 1 才存在实衍射角。"
                     />
                   </span>
-                  <button type="button" className="scene-close-btn" onClick={() => setActivePart(null)}>
-                    <X size={13} weight="bold" />
-                  </button>
+                  <ScenePopoverCloseButton
+                    label="关闭衍射光栅微调面板"
+                    onClick={() => setActivePart(null)}
+                  />
                 </div>
                 <SliderControl
                   label="刻线密度 g"
@@ -1530,9 +1533,10 @@ export const Spectrometer3DCanvas = memo(function Spectrometer3DCanvas({
                       condition="平面观察屏垂直于光轴；超出 CCD 窗口的谱线自动截断。"
                     />
                   </span>
-                  <button type="button" className="scene-close-btn" onClick={() => setActivePart(null)}>
-                    <X size={13} weight="bold" />
-                  </button>
+                  <ScenePopoverCloseButton
+                    label="关闭观测屏与 CCD 窗口面板"
+                    onClick={() => setActivePart(null)}
+                  />
                 </div>
                 <SliderControl
                   label="观察屏距 L"

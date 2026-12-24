@@ -212,13 +212,60 @@ export function PhotoCalibratorPanel({ idConfig }: PhotoCalibratorPanelProps) {
     });
   }, [calibrationOutput]);
 
+  const minCalPx = Math.round(photoWidth * 0.02);
+  const maxCalPx = Math.round(photoWidth * 0.98);
+  const clampCalPx = (value: number) =>
+    Math.max(minCalPx, Math.min(maxCalPx, Math.round(value)));
+
+  const updateMarkerPx = (marker: "A" | "B", updater: (prev: number) => number) => {
+    if (marker === "A") {
+      setCalAx((prev) => clampCalPx(updater(prev)));
+    } else {
+      setCalBx((prev) => clampCalPx(updater(prev)));
+    }
+  };
+
   const handleMarkerPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!dragMarker) return;
     const rect = e.currentTarget.getBoundingClientRect();
     const frac = Math.max(0.02, Math.min(0.98, (e.clientX - rect.left) / rect.width));
-    const px = Math.round(frac * photoWidth);
+    const px = clampCalPx(frac * photoWidth);
     if (dragMarker === "A") setCalAx(px);
     else setCalBx(px);
+  };
+
+  const handleMarkerKeyDown = (marker: "A" | "B", e: React.KeyboardEvent<HTMLDivElement>) => {
+    const step = e.shiftKey ? 10 : 1;
+    switch (e.key) {
+      case "ArrowLeft":
+      case "ArrowDown":
+        e.preventDefault();
+        updateMarkerPx(marker, (prev) => prev - step);
+        break;
+      case "ArrowRight":
+      case "ArrowUp":
+        e.preventDefault();
+        updateMarkerPx(marker, (prev) => prev + step);
+        break;
+      case "PageDown":
+        e.preventDefault();
+        updateMarkerPx(marker, (prev) => prev - 10);
+        break;
+      case "PageUp":
+        e.preventDefault();
+        updateMarkerPx(marker, (prev) => prev + 10);
+        break;
+      case "Home":
+        e.preventDefault();
+        updateMarkerPx(marker, () => minCalPx);
+        break;
+      case "End":
+        e.preventDefault();
+        updateMarkerPx(marker, () => maxCalPx);
+        break;
+      default:
+        break;
+    }
   };
 
   const handleExportCalibratedCsv = () => {
@@ -311,12 +358,16 @@ export function PhotoCalibratorPanel({ idConfig }: PhotoCalibratorPanelProps) {
           <div
             role="slider"
             aria-label="标定游标 A"
-            aria-valuemin={0}
-            aria-valuemax={photoWidth}
+            aria-orientation="horizontal"
+            aria-valuemin={minCalPx}
+            aria-valuemax={maxCalPx}
             aria-valuenow={calAx}
+            aria-valuetext={`x = ${calAx} px，对应 ${calAWl} nm`}
             tabIndex={0}
+            onKeyDown={(e) => handleMarkerKeyDown("A", e)}
             onPointerDown={(e) => {
               e.preventDefault();
+              e.currentTarget.focus();
               e.currentTarget.setPointerCapture(e.pointerId);
               setDragMarker("A");
             }}
@@ -325,7 +376,8 @@ export function PhotoCalibratorPanel({ idConfig }: PhotoCalibratorPanelProps) {
               left: `${(calAx / photoWidth) * 100}%`,
               top: 0,
               bottom: 0,
-              width: 20,
+              width: "var(--a11y-target-min)",
+              minWidth: "var(--a11y-target-min)",
               transform: "translateX(-50%)",
               cursor: "ew-resize",
               display: "flex",
@@ -353,12 +405,16 @@ export function PhotoCalibratorPanel({ idConfig }: PhotoCalibratorPanelProps) {
           <div
             role="slider"
             aria-label="标定游标 B"
-            aria-valuemin={0}
-            aria-valuemax={photoWidth}
+            aria-orientation="horizontal"
+            aria-valuemin={minCalPx}
+            aria-valuemax={maxCalPx}
             aria-valuenow={calBx}
+            aria-valuetext={`x = ${calBx} px，对应 ${calBWl} nm`}
             tabIndex={0}
+            onKeyDown={(e) => handleMarkerKeyDown("B", e)}
             onPointerDown={(e) => {
               e.preventDefault();
+              e.currentTarget.focus();
               e.currentTarget.setPointerCapture(e.pointerId);
               setDragMarker("B");
             }}
@@ -367,7 +423,8 @@ export function PhotoCalibratorPanel({ idConfig }: PhotoCalibratorPanelProps) {
               left: `${(calBx / photoWidth) * 100}%`,
               top: 0,
               bottom: 0,
-              width: 20,
+              width: "var(--a11y-target-min)",
+              minWidth: "var(--a11y-target-min)",
               transform: "translateX(-50%)",
               cursor: "ew-resize",
               display: "flex",
@@ -394,7 +451,9 @@ export function PhotoCalibratorPanel({ idConfig }: PhotoCalibratorPanelProps) {
         </div>
 
         <div className="viewport-footer">
-          <span>左右拖动游标 A、B 对准两条已知特征亮线</span>
+          <span>
+            左右拖动游标 A、B，或聚焦游标后用方向键（Shift/PageUp/PageDown 步进 10 px）与下方像素输入对准两条已知特征亮线
+          </span>
           <span>
             标定色散率：
             <strong>
@@ -405,35 +464,118 @@ export function PhotoCalibratorPanel({ idConfig }: PhotoCalibratorPanelProps) {
       </div>
 
       <div className="two-col" style={{ marginBottom: 16 }}>
-        <div className="slider-field">
-          <label htmlFor="cal-a-wl" className="slider-label">
-            标定点 A 已知波长（x = {calAx} px）
-          </label>
-          <input
-            id="cal-a-wl"
-            className="num-input"
-            type="number"
-            min={380}
-            max={780}
-            step={0.1}
-            value={calAWl}
-            onChange={(e) => setCalAWl(Number(e.target.value))}
-          />
+        <div className="cal-point-row">
+          <div className="slider-field">
+            <label htmlFor="cal-a-wl" className="slider-label">
+              标定点 A 已知波长 (nm)
+            </label>
+            <input
+              id="cal-a-wl"
+              className="num-input"
+              type="number"
+              min={380}
+              max={780}
+              step={0.1}
+              value={calAWl}
+              onChange={(e) => setCalAWl(Number(e.target.value))}
+            />
+          </div>
+          <div className="slider-field">
+            <label htmlFor="cal-a-px" className="slider-label">
+              标定点 A 像素坐标 (px)
+            </label>
+            <div className="cal-px-control">
+              <button
+                type="button"
+                className="btn btn-sm cal-step-btn"
+                aria-label="标定点 A 像素 -1 px"
+                disabled={calAx <= minCalPx}
+                onClick={() => updateMarkerPx("A", (prev) => prev - 1)}
+              >
+                -1 px
+              </button>
+              <input
+                id="cal-a-px"
+                className="num-input"
+                type="number"
+                min={minCalPx}
+                max={maxCalPx}
+                step={1}
+                value={calAx}
+                onChange={(e) => {
+                  if (e.target.value === "") return;
+                  const parsed = Number(e.target.value);
+                  if (Number.isFinite(parsed)) setCalAx(clampCalPx(parsed));
+                }}
+              />
+              <button
+                type="button"
+                className="btn btn-sm cal-step-btn"
+                aria-label="标定点 A 像素 +1 px"
+                disabled={calAx >= maxCalPx}
+                onClick={() => updateMarkerPx("A", (prev) => prev + 1)}
+              >
+                +1 px
+              </button>
+            </div>
+          </div>
         </div>
-        <div className="slider-field">
-          <label htmlFor="cal-b-wl" className="slider-label">
-            标定点 B 已知波长（x = {calBx} px）
-          </label>
-          <input
-            id="cal-b-wl"
-            className="num-input"
-            type="number"
-            min={380}
-            max={780}
-            step={0.1}
-            value={calBWl}
-            onChange={(e) => setCalBWl(Number(e.target.value))}
-          />
+
+        <div className="cal-point-row">
+          <div className="slider-field">
+            <label htmlFor="cal-b-wl" className="slider-label">
+              标定点 B 已知波长 (nm)
+            </label>
+            <input
+              id="cal-b-wl"
+              className="num-input"
+              type="number"
+              min={380}
+              max={780}
+              step={0.1}
+              value={calBWl}
+              onChange={(e) => setCalBWl(Number(e.target.value))}
+            />
+          </div>
+          <div className="slider-field">
+            <label htmlFor="cal-b-px" className="slider-label">
+              标定点 B 像素坐标 (px)
+            </label>
+            <div className="cal-px-control">
+              <button
+                type="button"
+                className="btn btn-sm cal-step-btn"
+                aria-label="标定点 B 像素 -1 px"
+                disabled={calBx <= minCalPx}
+                onClick={() => updateMarkerPx("B", (prev) => prev - 1)}
+              >
+                -1 px
+              </button>
+              <input
+                id="cal-b-px"
+                className="num-input"
+                type="number"
+                min={minCalPx}
+                max={maxCalPx}
+                step={1}
+                value={calBx}
+                onChange={(e) => {
+                  if (e.target.value === "") return;
+                  const parsed = Number(e.target.value);
+                  if (Number.isFinite(parsed)) setCalBx(clampCalPx(parsed));
+                }}
+              />
+              <button
+                type="button"
+                className="btn btn-sm cal-step-btn"
+                aria-label="标定点 B 像素 +1 px"
+                disabled={calBx >= maxCalPx}
+                onClick={() => updateMarkerPx("B", (prev) => prev + 1)}
+              >
+                +1 px
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 
