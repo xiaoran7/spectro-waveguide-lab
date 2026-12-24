@@ -5,8 +5,6 @@ import {
   LightbulbFilament,
   Monitor,
   SlidersHorizontal,
-  Tag,
-  X
 } from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "motion/react";
 import { memo, useEffect, useId, useRef, useState } from "react";
@@ -14,6 +12,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { Frac, MathEq, Var } from "../../components/FormulaMath";
 import { HelpTip } from "../../components/HelpTip";
+import { ScenePopoverCloseButton } from "../../components/ScenePopoverCloseButton";
 import { SliderControl } from "../../components/SliderControl";
 import { computeGratingLinePosition, doubleSlitFringeSpacingMm, gratingPeriodNm } from "../../physics/grating";
 import { wavelengthToRgb } from "../../physics/wavelengthColor";
@@ -26,14 +25,21 @@ import type {
 } from "../../physics/types";
 import type { BenchMode } from "../spectrometer/OpticalBenchCanvas";
 import {
+  CanvasOverlayToggleButton,
+  CanvasOverlayToolbar,
+  type CameraPresetOption
+} from "./CanvasOverlayToolbar";
+import {
   UNIT_PULSE_SPHERE_GEO,
   clearThreeGroup,
+  computePopoverPosition,
   createBiconvexLensGeometry,
   createHolographicGratingTexture,
   createPrecisionBreadboardTexture,
   createStudioRenderer,
   createVolumetricBeam,
-  projectWorldToScreen,
+  mountStudioViewport,
+  type CameraGoal,
   type StudioRendererBundle
 } from "./threeStudio";
 
@@ -77,6 +83,9 @@ const CAMERA_PRESETS: Record<
   detector: { pos: [-1.2, 2.3, 6.2], target: [4.2, 1.25, 0.45], label: "观察屏正面" },
   grating: { pos: [0.5, 2.5, 3.6], target: [-1.4, 1.2, 0], label: "狭缝与光栅特写" }
 };
+const CAMERA_PRESET_OPTIONS: readonly CameraPresetOption<CameraPreset>[] = (
+  Object.keys(CAMERA_PRESETS) as CameraPreset[]
+).map((key) => ({ key, label: CAMERA_PRESETS[key].label }));
 
 export const Spectrometer3DCanvas = memo(function Spectrometer3DCanvas({
   mode,
@@ -154,7 +163,7 @@ export const Spectrometer3DCanvas = memo(function Spectrometer3DCanvas({
     lampLight: THREE.PointLight;
     interactables: THREE.Object3D[];
     pulses: Array<{ mesh: THREE.Mesh; from: THREE.Vector3; to: THREE.Vector3; offset: number }>;
-    camGoal: { pos: THREE.Vector3; target: THREE.Vector3 } | null;
+    camGoal: CameraGoal | null;
     needsRender: boolean;
     screenX: number;
   } | null>(null);
@@ -166,21 +175,14 @@ export const Spectrometer3DCanvas = memo(function Spectrometer3DCanvas({
       setActivePart(part);
       return;
     }
-    const w = container.clientWidth || 860;
-    const h = 440;
     const anchors: Record<ActivePartId, THREE.Vector3> = {
       lamp: new THREE.Vector3(-5.5, 2.05, 0),
       slit: new THREE.Vector3(-3.2, 2.45, 0),
       grating: new THREE.Vector3(-0.8, 2.25, 0),
       screen: new THREE.Vector3(st.screenX, 2.45, 0)
     };
-    const pt = projectWorldToScreen(anchors[part], st.camera, w, h);
-    if (pt) {
-      const cardW = 248;
-      const left = Math.max(12, Math.min(w - cardW - 12, pt.x - cardW / 2));
-      const top = Math.max(54, Math.min(h - 210, pt.y + 10));
-      setPopoverPos({ left, top });
-    }
+    const pos = computePopoverPosition(anchors[part], st.camera, container, 440, 210);
+    if (pos) setPopoverPos(pos);
     setActivePart((cur) => (cur === part ? null : part));
   };
 
@@ -521,25 +523,8 @@ export const Spectrometer3DCanvas = memo(function Spectrometer3DCanvas({
       screenX: 4.0
     };
 
-    // Cancel camera glide if user manually orbits
-    const onControlStart = () => {
-      if (sceneRef.current) {
-        sceneRef.current.camGoal = null;
-        sceneRef.current.needsRender = true;
-      }
-    };
-    const onControlChange = () => {
-      if (sceneRef.current) sceneRef.current.needsRender = true;
-    };
-    controls.addEventListener("start", onControlStart);
-    controls.addEventListener("change", onControlChange);
-
     // Direct 3D Raycasting Drag (screen rail L & micrometer slit w_s) + Click-to-configure popovers
     const domEl = studio.renderer.domElement;
-    domEl.tabIndex = 0;
-    domEl.setAttribute("role", "application");
-    domEl.setAttribute("aria-describedby", descId);
-    domEl.classList.add("accessible-canvas", "accessible-canvas-interactive");
     const raycaster = new THREE.Raycaster();
     const ndc = new THREE.Vector2();
     const benchPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -opticalY);
@@ -727,117 +712,41 @@ export const Spectrometer3DCanvas = memo(function Spectrometer3DCanvas({
       }
     };
 
-    domEl.addEventListener("pointerdown", onPointerDown);
-    domEl.addEventListener("pointermove", onPointerMove);
-    domEl.addEventListener("pointerup", onPointerUp);
-    domEl.addEventListener("pointercancel", onPointerUp);
-    domEl.addEventListener("keydown", onKeyDown);
-
-    const resizeObserver = new ResizeObserver(() => {
-      studio.resize(container.clientWidth || 860, canvasH);
-      if (sceneRef.current) sceneRef.current.needsRender = true;
-    });
-    resizeObserver.observe(container);
-
-    let rafId = 0;
     let phase = 0;
-    const prefersReduced =
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-    const updateFloatingPins = (st: NonNullable<typeof sceneRef.current>) => {
-      const w = container.clientWidth || 860;
-      const anchors: Record<ActivePartId, THREE.Vector3> = {
+    return mountStudioViewport({
+      container,
+      studio,
+      controls,
+      canvasHeight: canvasH,
+      descId,
+      getState: () => sceneRef.current,
+      getPinAnchors: (st) => ({
         lamp: new THREE.Vector3(-5.5, 1.88, 0.2),
         slit: new THREE.Vector3(-3.2, 2.7, 0),
         grating: new THREE.Vector3(-0.8, 2.22, 0),
         screen: new THREE.Vector3(st.screenX, 2.42, 0)
-      };
-      (Object.keys(anchors) as ActivePartId[]).forEach((key) => {
-        const el = pinRefs.current[key];
-        if (!el) return;
-        if (!showPinsRef.current) {
-          el.style.opacity = "0";
-          el.style.pointerEvents = "none";
-          return;
-        }
-        const pt = projectWorldToScreen(anchors[key], st.camera, w, canvasH);
-        if (!pt || pt.x < 28 || pt.x > w - 28 || pt.y < 52 || pt.y > canvasH - 42) {
-          el.style.opacity = "0";
-          el.style.pointerEvents = "none";
-          return;
-        }
-        el.style.opacity = "1";
-        el.style.pointerEvents = "auto";
-        el.style.left = `${pt.x.toFixed(1)}px`;
-        el.style.top = `${pt.y.toFixed(1)}px`;
-      });
-    };
-
-    const tick = () => {
-      rafId = requestAnimationFrame(tick);
-      if (document.hidden) return;
-      const st = sceneRef.current;
-      if (!st) return;
-
-      let activeFrame = st.needsRender;
-
-      // Smooth spring camera preset glide
-      if (st.camGoal) {
-        st.camera.position.lerp(st.camGoal.pos, 0.11);
-        st.controls.target.lerp(st.camGoal.target, 0.11);
-        activeFrame = true;
-        if (
-          st.camera.position.distanceTo(st.camGoal.pos) < 0.025 &&
-          st.controls.target.distanceTo(st.camGoal.target) < 0.025
-        ) {
-          st.camera.position.copy(st.camGoal.pos);
-          st.controls.target.copy(st.camGoal.target);
-          st.camGoal = null;
-        }
-      }
-
-      const damped = controls.update();
-      if (damped) activeFrame = true;
-
-      if (motionRef.current && !prefersReduced) {
+      }),
+      pinElements: pinRefs.current,
+      getShowPins: () => showPinsRef.current,
+      getMotionEnabled: () => motionRef.current,
+      onAnimatePulses: (pulses) => {
         phase = (phase + 0.0075) % 1;
-        for (const p of st.pulses) {
-          const t = (phase + p.offset) % 1;
-          p.mesh.position.lerpVectors(p.from, p.to, t);
+        for (const p of pulses) {
+          p.mesh.position.lerpVectors(p.from, p.to, (phase + p.offset) % 1);
           p.mesh.visible = true;
         }
-        activeFrame = true;
-      } else if (st.pulses.some((p) => p.mesh.visible)) {
-        for (const p of st.pulses) p.mesh.visible = false;
-        activeFrame = true;
+      },
+      onPointerDown,
+      onPointerMove,
+      onPointerUp,
+      onKeyDown,
+      onDispose: () => {
+        breadTex.dispose();
+        holoTex.dispose();
+        screenTexture.dispose();
+        sceneRef.current = null;
       }
-
-      if (activeFrame) {
-        st.needsRender = false;
-        studio.composer.render();
-        updateFloatingPins(st);
-      }
-    };
-    tick();
-
-    return () => {
-      cancelAnimationFrame(rafId);
-      resizeObserver.disconnect();
-      controls.removeEventListener("start", onControlStart);
-      controls.removeEventListener("change", onControlChange);
-      domEl.removeEventListener("pointerdown", onPointerDown);
-      domEl.removeEventListener("pointermove", onPointerMove);
-      domEl.removeEventListener("pointerup", onPointerUp);
-      domEl.removeEventListener("pointercancel", onPointerUp);
-      domEl.removeEventListener("keydown", onKeyDown);
-      controls.dispose();
-      breadTex.dispose();
-      holoTex.dispose();
-      screenTexture.dispose();
-      studio.dispose();
-      sceneRef.current = null;
-    };
+    });
   }, []);
 
   // Trigger smooth damped camera transition on preset click
@@ -1209,152 +1118,46 @@ export const Spectrometer3DCanvas = memo(function Spectrometer3DCanvas({
       </p>
 
       {/* Top Camera Presets & Overlays */}
-      <div
-        style={{
-          position: "absolute",
-          top: 12,
-          left: 12,
-          right: 12,
-          display: "flex",
-          flexWrap: "wrap",
-          justifyContent: "space-between",
-          gap: 8,
-          pointerEvents: "none",
-          zIndex: 10
-        }}
+      <CanvasOverlayToolbar
+        presets={CAMERA_PRESET_OPTIONS}
+        activePreset={camPreset}
+        onSelectPreset={setCamPreset}
+        showPins={showPins}
+        onTogglePins={() => setShowPins((v) => !v)}
+        pinsActiveLabel="就近调参标"
+        pinsPosition="start"
       >
-        <div
-          style={{
-            display: "inline-flex",
-            gap: 3,
-            padding: 3,
-            borderRadius: 9,
-            background: "rgba(9, 9, 11, 0.8)",
-            backdropFilter: "blur(10px)",
-            border: "1px solid rgba(255, 255, 255, 0.12)",
-            pointerEvents: "auto"
-          }}
-        >
-          {(Object.keys(CAMERA_PRESETS) as CameraPreset[]).map((key) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => setCamPreset(key)}
-              style={{
-                height: 26,
-                padding: "0 10px",
-                borderRadius: 6,
-                border: "none",
-                fontSize: 12,
-                fontWeight: 500,
-                cursor: "pointer",
-                background: camPreset === key ? "#fafafa" : "transparent",
-                color: camPreset === key ? "#09090b" : "#a1a1aa"
-              }}
-            >
-              {CAMERA_PRESETS[key].label}
-            </button>
-          ))}
-        </div>
-
-        <div style={{ display: "inline-flex", gap: 6, pointerEvents: "auto" }}>
-          <button
-            type="button"
-            onClick={() => setShowPins((v) => !v)}
-            style={{
-              height: 32,
-              padding: "0 10px",
-              borderRadius: 9,
-              border: "1px solid rgba(255, 255, 255, 0.14)",
-              background: showPins ? "rgba(250, 250, 250, 0.92)" : "rgba(9, 9, 11, 0.78)",
-              color: showPins ? "#09090b" : "#d4d4d8",
-              fontSize: 12,
-              fontWeight: 500,
-              cursor: "pointer",
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 5
-            }}
-          >
-            <Tag size={14} weight="duotone" />
-            <span>{showPins ? "就近调参标" : "显示标点"}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowCurtain((v) => !v)}
-            style={{
-              height: 32,
-              padding: "0 10px",
-              borderRadius: 9,
-              border: "1px solid rgba(255, 255, 255, 0.14)",
-              background: showCurtain ? "rgba(250, 250, 250, 0.92)" : "rgba(9, 9, 11, 0.78)",
-              color: showCurtain ? "#09090b" : "#d4d4d8",
-              fontSize: 12,
-              fontWeight: 500,
-              cursor: "pointer",
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 5
-            }}
-          >
-            <CubeFocus size={14} weight="duotone" />
-            <span>{showCurtain ? "色散光幕：开" : "色散光幕：关"}</span>
-          </button>
-        </div>
-      </div>
+        <CanvasOverlayToggleButton
+          active={showCurtain}
+          onClick={() => setShowCurtain((v) => !v)}
+          icon={<CubeFocus size={14} weight="duotone" />}
+          label={showCurtain ? "色散光幕：开" : "色散光幕：关"}
+        />
+      </CanvasOverlayToolbar>
 
       {/* World-Projected Interactive Hardware Pins (positioned via direct DOM refs at 60 FPS) */}
-      <button
-        ref={(el) => {
-          pinRefs.current.lamp = el;
-        }}
-        type="button"
-        className={`scene-pin ${activePart === "lamp" ? "active" : ""}`}
-        style={{ opacity: 0 }}
-        onClick={() => openPopoverNearPart("lamp")}
-      >
-        <span className="scene-pin-dot" style={{ background: "#fbbf24" }} />
-        <span>光源 · {activeSource.shortName.split(" ")[0]}</span>
-      </button>
-
-      <button
-        ref={(el) => {
-          pinRefs.current.slit = el;
-        }}
-        type="button"
-        className={`scene-pin ${activePart === "slit" ? "active" : ""}`}
-        style={{ opacity: 0 }}
-        onClick={() => openPopoverNearPart("slit")}
-      >
-        <span className="scene-pin-dot" style={{ background: "#a78bfa" }} />
-        <span>狭缝 {config.slitWidthMm.toFixed(2)} mm</span>
-      </button>
-
-      <button
-        ref={(el) => {
-          pinRefs.current.grating = el;
-        }}
-        type="button"
-        className={`scene-pin ${activePart === "grating" ? "active" : ""}`}
-        style={{ opacity: 0 }}
-        onClick={() => openPopoverNearPart("grating")}
-      >
-        <span className="scene-pin-dot" style={{ background: "#34d399" }} />
-        <span>光栅 {config.grooveDensityPerMm} 条/mm</span>
-      </button>
-
-      <button
-        ref={(el) => {
-          pinRefs.current.screen = el;
-        }}
-        type="button"
-        className={`scene-pin ${activePart === "screen" ? "active" : ""}`}
-        style={{ opacity: 0 }}
-        onClick={() => openPopoverNearPart("screen")}
-      >
-        <span className="scene-pin-dot" style={{ background: "#38bdf8" }} />
-        <span>观测屏 L = {config.screenDistanceMm} mm</span>
-      </button>
+      {(
+        [
+          ["lamp", "#fbbf24", `光源 · ${activeSource.shortName.split(" ")[0]}`],
+          ["slit", "#a78bfa", `狭缝 ${config.slitWidthMm.toFixed(2)} mm`],
+          ["grating", "#34d399", `光栅 ${config.grooveDensityPerMm} 条/mm`],
+          ["screen", "#38bdf8", `观测屏 L = ${config.screenDistanceMm} mm`]
+        ] as const
+      ).map(([id, dotColor, text]) => (
+        <button
+          key={id}
+          ref={(el) => {
+            pinRefs.current[id] = el;
+          }}
+          type="button"
+          className={`scene-pin ${activePart === id ? "active" : ""}`}
+          style={{ opacity: 0 }}
+          onClick={() => openPopoverNearPart(id)}
+        >
+          <span className="scene-pin-dot" style={{ background: dotColor }} />
+          <span>{text}</span>
+        </button>
+      ))}
 
       {/* Live 3D Direct-Drag Floating Readout */}
       {dragStatus ? (
@@ -1403,9 +1206,10 @@ export const Spectrometer3DCanvas = memo(function Spectrometer3DCanvas({
                       condition="特征谱线取 NIST 可见光主线相对强度；黑体按理想热辐射体近似。"
                     />
                   </span>
-                  <button type="button" className="scene-close-btn" onClick={() => setActivePart(null)}>
-                    <X size={13} weight="bold" />
-                  </button>
+                  <ScenePopoverCloseButton
+                    label="关闭快捷切换光源面板"
+                    onClick={() => setActivePart(null)}
+                  />
                 </div>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>
                   {availableSources.map((s) => (
@@ -1443,9 +1247,10 @@ export const Spectrometer3DCanvas = memo(function Spectrometer3DCanvas({
                       condition="高斯卷积近似，未计入狭缝边缘次级夫琅禾费细纹。"
                     />
                   </span>
-                  <button type="button" className="scene-close-btn" onClick={() => setActivePart(null)}>
-                    <X size={13} weight="bold" />
-                  </button>
+                  <ScenePopoverCloseButton
+                    label="关闭入射狭缝千分尺面板"
+                    onClick={() => setActivePart(null)}
+                  />
                 </div>
                 <SliderControl
                   label="狭缝宽度 wₛ"
@@ -1481,9 +1286,10 @@ export const Spectrometer3DCanvas = memo(function Spectrometer3DCanvas({
                       condition="平行光垂直入射，且需满足 |mλ/d| < 1 才存在实衍射角。"
                     />
                   </span>
-                  <button type="button" className="scene-close-btn" onClick={() => setActivePart(null)}>
-                    <X size={13} weight="bold" />
-                  </button>
+                  <ScenePopoverCloseButton
+                    label="关闭衍射光栅微调面板"
+                    onClick={() => setActivePart(null)}
+                  />
                 </div>
                 <SliderControl
                   label="刻线密度 g"
@@ -1530,9 +1336,10 @@ export const Spectrometer3DCanvas = memo(function Spectrometer3DCanvas({
                       condition="平面观察屏垂直于光轴；超出 CCD 窗口的谱线自动截断。"
                     />
                   </span>
-                  <button type="button" className="scene-close-btn" onClick={() => setActivePart(null)}>
-                    <X size={13} weight="bold" />
-                  </button>
+                  <ScenePopoverCloseButton
+                    label="关闭观测屏与 CCD 窗口面板"
+                    onClick={() => setActivePart(null)}
+                  />
                 </div>
                 <SliderControl
                   label="观察屏距 L"

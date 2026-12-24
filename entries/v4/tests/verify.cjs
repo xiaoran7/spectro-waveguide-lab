@@ -389,6 +389,149 @@ require('../js/labs.js');
   const appCheck = verifySyncFullscreenBehavior(appJs, 'js/app.js');
   const singleCheck = verifySyncFullscreenBehavior(singleHtml, '单文件.html');
   check('全屏按钮动态状态在 app.js 与单文件包中均满足 Label in Name', appCheck.ok && singleCheck.ok, appCheck.detail + '; ' + singleCheck.detail);
+
+  /* 17. 可滚动数据表无障碍辅助函数与焦点样式（WCAG 2.2 SC 2.1.1 / 2.4.7 / 4.1.2）。 */
+  const enhance = globalThis.SPEC.labs.enhanceScrollableTables;
+  function makeMockNode(id, initAttrs, prevSiblings) {
+    const attrs = new Map(Object.entries(initAttrs || {}));
+    return {
+      id,
+      parentElement: null,
+      previousElementSibling: prevSiblings || null,
+      matches(sel) { return sel === '.table-wrap'; },
+      hasAttribute(k) { return attrs.has(k); },
+      getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+      setAttribute(k, v) { attrs.set(k, String(v)); }
+    };
+  }
+  const v4Ids = ['compareTable', 'grTable', 'wgTable', 'resTable', 'recEvidence', 'blTable', 'valTable', 'engTask1', 'engTask2'];
+  const mappedNodes = v4Ids.map(id => makeMockNode(id));
+  const headingNode = { tagName: 'H3', textContent: '动态实验表标题', previousElementSibling: null };
+  const fallbackNode = makeMockNode('futureTable', {}, headingNode);
+  const customNode = makeMockNode('resTable', { 'aria-label': '自定义表名' });
+  const mockRoot = { querySelectorAll(sel) { return sel === '.table-wrap' ? [...mappedNodes, fallbackNode, customNode] : []; } };
+  enhance(mockRoot);
+  enhance(mockRoot);
+  check('v4 全部 9 个 .table-wrap 容器均注入 tabindex/role/中文 aria-label',
+    mappedNodes.every(n => n.getAttribute('tabindex') === '0' && n.getAttribute('role') === 'region' && Boolean(n.getAttribute('aria-label'))),
+    mappedNodes.map(n => n.id + '=' + n.getAttribute('aria-label')).join('; '));
+  check('enhanceScrollableTables 支持最近标题回退并幂等保留自定义标签',
+    fallbackNode.getAttribute('aria-label') === '动态实验表标题' &&
+    customNode.getAttribute('aria-label') === '自定义表名',
+    'fallback=' + fallbackNode.getAttribute('aria-label') + ', custom=' + customNode.getAttribute('aria-label'));
+
+  const stylesCss = fs.readFileSync(path.join(rootDir, 'styles.css'), 'utf8');
+  const focusRe = /\.table-wrap:focus-visible\s*\{[^}]*outline:[^}]*var\(--cyan\)/;
+  check('v4 styles.css 与单文件包均包含 .table-wrap:focus-visible 焦点样式',
+    focusRe.test(stylesCss) && focusRe.test(singleHtml));
+}
+
+/* 17. 参考谱模板缓存：调用次数、JSON 一致性、失效与防篡改。 */
+{
+  const origCompute = P.computeDetector;
+  let calls = 0;
+  P.computeDetector = function () {
+    calls++;
+    return origCompute.apply(this, arguments);
+  };
+  try {
+    const pCold = base({ slitWidthMm: 0.123, noise: 0.005 });
+    const count = 12;
+    calls = 0;
+    const runCold = R.runBlindTest(pCold, count, 2026);
+    const coldCalls = calls;
+    calls = 0;
+    const runWarm = R.runBlindTest(pCold, count, 2026);
+    const warmCalls = calls;
+    check('盲测冷缓存仅调用 count+srcs.length 次 computeDetector，热缓存仅调用 count 次且 JSON 完全一致',
+      coldCalls === count + SRC.ALL.length &&
+      warmCalls === count &&
+      JSON.stringify(runCold) === JSON.stringify(runWarm),
+      'cold=' + coldCalls + ', warm=' + warmCalls);
+
+    const pNoisy = base({ slitWidthMm: 0.123, noise: 0.03 });
+    const sampleDet = origCompute(pNoisy, SRC.get('mercury'), { seed: 77 });
+    const masked = { lambdaNm: sampleDet.lambdaNm, intensity: sampleDet.intensity, peaks: sampleDet.peaks };
+    calls = 0;
+    const noisyRes = R.recognize(masked, pNoisy, SRC.ALL);
+    check('仅修改 p.noise 不绕过模板缓存',
+      calls === 0 && noisyRes.best && noisyRes.best.id === 'mercury',
+      'calls=' + calls);
+
+    const pSecond = base({ slitWidthMm: 0.123, noise: 0.005, includeSecondOrder: true });
+    calls = 0;
+    R.recognize(masked, pSecond, SRC.ALL);
+    const secondCalls = calls;
+    const pGeom = base({ slitWidthMm: 0.145, noise: 0.005 });
+    calls = 0;
+    R.recognize(masked, pGeom, SRC.ALL);
+    const geomCalls = calls;
+    check('修改 includeSecondOrder 或几何参数触发模板缓存重建',
+      secondCalls === SRC.ALL.length && geomCalls === SRC.ALL.length,
+      'secondOrder=' + secondCalls + ', geom=' + geomCalls);
+
+    const fullRes = R.recognize(masked, pCold, SRC.ALL);
+    const cropStart = Math.floor(sampleDet.lambdaNm.length * 0.25);
+    const cropEnd = Math.floor(sampleDet.lambdaNm.length * 0.75);
+    const croppedDet = {
+      lambdaNm: sampleDet.lambdaNm.slice(cropStart, cropEnd),
+      intensity: sampleDet.intensity.slice(cropStart, cropEnd),
+      peaks: sampleDet.peaks
+    };
+    calls = 0;
+    const cropRes = R.recognize(croppedDet, pCold, SRC.ALL);
+    check('波长域变化时复用模板并按新域重采样',
+      calls === 0 && cropRes.domain && fullRes.domain &&
+      cropRes.domain.lo > fullRes.domain.lo && cropRes.domain.hi < fullRes.domain.hi &&
+      cropRes.best && cropRes.best.id === 'mercury',
+      'calls=' + calls + ', domain=' + cropRes.domain.lo.toFixed(1) + '–' + cropRes.domain.hi.toFixed(1));
+
+    const fakeH = { id: 'hydrogen', name: '伪氢', kind: 'line', lines: [{ nm: 520, I: 100 }] };
+    const fakeDet = origCompute(pCold, fakeH, { seed: 9 });
+    calls = 0;
+    const fakeRes1 = R.recognize({ lambdaNm: fakeDet.lambdaNm, intensity: fakeDet.intensity, peaks: fakeDet.peaks }, pCold, [fakeH]);
+    const customCalls1 = calls;
+    fakeH.lines[0].nm = 610;
+    calls = 0;
+    const fakeRes2 = R.recognize({ lambdaNm: fakeDet.lambdaNm, intensity: fakeDet.intensity, peaks: fakeDet.peaks }, pCold, [fakeH]);
+    const customCalls2 = calls;
+    check('自定义同名光源与原地修改谱线均不复用旧模板',
+      customCalls1 === 1 && customCalls2 === 1 &&
+      fakeRes1.best && fakeRes1.best.score > 0.9 &&
+      fakeRes2.best && fakeRes2.best.score < fakeRes1.best.score,
+      'calls=' + customCalls1 + '/' + customCalls2 + ', score=' + fakeRes1.best.score.toFixed(3) + '→' + fakeRes2.best.score.toFixed(3));
+
+    calls = 0;
+    const tpl1 = R.getReferenceTemplate(pCold, SRC.get('hydrogen'));
+    const getTplCalls = calls;
+    const origLam0 = tpl1.lambdaNm[0];
+    const origInt0 = tpl1.intensity[0];
+    tpl1.lambdaNm[0] = -999;
+    tpl1.intensity[0] = 999;
+    calls = 0;
+    const tpl2 = R.getReferenceTemplate(pCold, SRC.get('hydrogen'));
+    check('getReferenceTemplate 复用缓存且外部原地篡改数组不污染缓存',
+      getTplCalls === 0 && calls === 0 &&
+      tpl2.lambdaNm[0] === origLam0 && tpl2.intensity[0] === origInt0);
+
+    const sod = SRC.get('sodium');
+    const evictParams = [];
+    for (let k = 0; k < 9; k++) {
+      evictParams.push(base({ centerNm: 501 + k, slitWidthMm: 0.111 }));
+      R.getReferenceTemplate(evictParams[k], sod);
+    }
+    calls = 0;
+    R.getReferenceTemplate(evictParams[8], sod);
+    const newestCalls = calls;
+    calls = 0;
+    R.getReferenceTemplate(evictParams[0], sod);
+    const oldestCalls = calls;
+    check('模板缓存受上限约束（8 组）且满时淘汰最旧条目',
+      newestCalls === 0 && oldestCalls === 1,
+      'newest=' + newestCalls + ', oldest=' + oldestCalls);
+  } finally {
+    P.computeDetector = origCompute;
+  }
 }
 
 console.log('\n' + (failures === 0 ? `ALL ${log.length} TESTS PASSED` : failures + ' TEST(S) FAILED'));

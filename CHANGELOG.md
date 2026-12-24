@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed & Improved (2026-12-25 PR Review Integration)
+- **CI & Engineering**: 新增四条目并行 CI 工作流（`entries/v1`–`v4`）并同步 `AGENTS.md` 本地验证命令（`#30`）；修复 `entries/v1` 与 `entries/v4` 可达性对比度、导航与控件语义（`#31`）。
+- **`entries/v1` 3D 与界面重构**: 抽离共享 `CanvasOverlayToolbar`、`ScenePopoverCloseButton`、`useSyncedCanvasTexture` 与 `useWebGLViewportResize` 清理重复代码（`#29`、`#34`）；清理 3D 视口标题与图例重复冗余（`#25`）；修复 Tab 2/Tab 3 控件溢出与移动端表格横向滚动提示（`#28`）。
+- **`entries/v3` Python 光谱仪**: 隔离未知样本盲测真值避免静态网页侧泄露、修复控件可见性与结果刷新状态并新增 `entries/v3/checks/check_web_state.mjs` 状态验证（`#33`）；收口单文件脚本结构并补齐可滚动表格辅助属性（`#28`）。
+- **`entries/v4` 单文件实验室**: 修复主画布高 DPI 缩放、暗盒图例与窄屏布局（`#27`）；统一重构 `entries/v4/src/app.js` 重复 UI/图表辅助逻辑并重新生成 `entries/v4/光栅光谱分析虚拟实验室-单文件.html`（`#32`，完整涵盖 `#26`）。
+
 ### Added
 - Add an independent standard-library Python + HTML/Canvas spectrometer under `entries/v3/`.
 - Include isolated theory checks, finite-aperture local response, pixel integration, curve-based doublet analysis, convergence studies, constrained design, CSV calibration and reproducible synthetic recognition studies.

@@ -142,8 +142,25 @@
   <footer class="footer"><p>谱线参考 NIST Atomic Spectra Database。白炽灯采用 2856 K 普朗克近似，LED 与荧光灯为教学近似模型。</p><p>仿真光谱与光路由物理模型计算；装置外观为示意。平台用于课程教学，性能指标不代表真实仪器性能。</p></footer>
 </div>
 
+<div id="appToast" class="app-toast" role="status" aria-live="polite" aria-atomic="true"></div>
+
 <div class="modal-backdrop hidden" id="guideModal" role="dialog" aria-modal="true" aria-labelledby="guideTitle">
-  <div class="modal"><div class="modal-head"><h2 id="guideTitle">5 分钟走完平台</h2><button type="button" class="modal-close" id="guideClose" aria-label="关闭">×</button></div><div class="guide-dots" id="guideDots"></div><h3 class="guide-step-title" id="guideStepTitle"></h3><p class="guide-step-text" id="guideStepText"></p><div class="guide-actions"><button type="button" class="btn" id="guidePrev">上一步</button><button type="button" class="btn primary" id="guideApply">执行这一步</button><button type="button" class="btn" id="guideNext">下一步</button></div><p class="guide-foot" id="guideFoot"></p></div>
+  <div class="modal"><div class="modal-head"><h2 id="guideTitle">5 分钟走完平台</h2><button type="button" class="modal-close" id="guideClose" aria-label="关闭">×</button></div><div class="guide-dots" id="guideDots"></div><h3 class="guide-step-title" id="guideStepTitle"></h3><p class="guide-step-text" id="guideStepText"></p><div class="guide-actions"><button type="button" class="btn" id="guidePrev">上一步</button><button type="button" class="btn ghost hidden" id="guideRestart">重新开始</button><button type="button" class="btn primary" id="guideApply">执行这一步</button><button type="button" class="btn" id="guideNext">下一步</button></div><p class="guide-foot" id="guideFoot"></p></div>
+</div>
+<div class="guide-bar-host hidden" id="guideBar" role="region" aria-label="演示向导控制栏">
+  <div class="guide-bar">
+    <div class="guide-bar-info">
+      <span class="guide-bar-step mono" id="guideBarStep"></span>
+      <strong class="guide-bar-title" id="guideBarTitle"></strong>
+    </div>
+    <div class="guide-bar-actions">
+      <button type="button" class="btn small" id="guideBarPrev">上一步</button>
+      <button type="button" class="btn small primary" id="guideBarRun">重新执行</button>
+      <button type="button" class="btn small" id="guideBarNext">下一步</button>
+      <button type="button" class="btn small" id="guideBarExpand">展开说明</button>
+      <button type="button" class="btn small icon-btn" id="guideBarClose" aria-label="关闭向导">×</button>
+    </div>
+  </div>
 </div>
 <noscript><p class="noscript">本实验室需要启用 JavaScript 才能运行。</p></noscript>
 <script src="js/sources.js"></script>

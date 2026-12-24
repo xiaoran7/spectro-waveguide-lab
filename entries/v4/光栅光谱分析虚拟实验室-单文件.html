@@ -245,6 +245,13 @@ canvas.ds-canvas { height: 320px; }
 canvas.grating-canvas { height: 280px; }
 canvas.multi-canvas { height: 250px; }
 canvas.res-canvas { height: 300px; }
+.res-param-bar { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px 12px; margin: 0 0 14px; padding: 11px 14px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; }
+.res-param-item { min-width: 0; }
+.res-param-item .field-head { margin-bottom: 4px; font-size: 12px; gap: 4px; }
+.res-param-item .field-head label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.res-param-item .field-head output { font-size: 11.5px; min-width: 0; white-space: nowrap; }
+.res-param-item input[type="range"] { height: 22px; }
+html[data-theme="dark"] .res-param-bar { background: #0c1728; border-color: #314965; }
 canvas.recog-canvas { height: 300px; }
 .stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-top: 18px; }
 .stat { padding: 16px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 7px; }
@@ -258,6 +265,7 @@ canvas.recog-canvas { height: 300px; }
 .badge.no { color: var(--red); border-color: var(--red); }
 .badge.warn { color: var(--dim); }
 .table-wrap { max-width: 100%; overflow-x: auto; }
+.table-wrap:focus-visible { outline: 3px solid var(--cyan); outline-offset: 2px; border-radius: var(--radius-sm); }
 .data-table { border-collapse: collapse; width: 100%; margin-top: 16px; font-size: 13px; }
 .data-table caption { text-align: left; color: var(--dim); margin-bottom: 8px; }
 .data-table th { background: var(--panel-2); color: var(--dim); text-align: left; font-size: 12px; font-weight: 600; white-space: nowrap; padding: 12px; border-bottom: 1px solid var(--line-2); }
@@ -435,6 +443,20 @@ body[data-view="physical"] .lab-head { display: none; }
 .guide-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .guide-actions .btn:first-child { margin-right: auto; }
 .guide-foot { margin: 18px 0 0; font-size: 12px; color: var(--faint); }
+/* 共享状态提示 Toast 与非阻塞演示向导栏 */
+.app-toast { position: fixed; z-index: 185; top: 14px; left: calc(var(--sidebar-width) + (100vw - var(--sidebar-width)) / 2); transform: translateX(-50%); max-width: min(520px, calc(100vw - var(--sidebar-width) - 48px)); padding: 9px 14px; background: var(--panel); color: var(--ink-strong); border: 1px solid var(--cyan); border-left: 4px solid var(--cyan); border-radius: 7px; box-shadow: 0 8px 28px #0814282b; font-size: 13px; line-height: 1.5; pointer-events: none; transition: opacity .18s ease, transform .18s ease; }
+.app-toast:empty { display: none; }
+html[data-theme="dark"] .app-toast { background: #13243b; border-color: #5bafc599; border-left-color: var(--cyan); box-shadow: 0 12px 34px #00000055; }
+.guide-bar-host { position: fixed; left: var(--sidebar-width); right: 0; bottom: 16px; z-index: 190; display: flex; justify-content: center; padding: 0 16px; pointer-events: none; }
+body[data-presentation="true"] .guide-bar-host { left: 0; }
+body[data-presentation="true"] .app-toast { left: 50%; max-width: min(520px, calc(100vw - 40px)); }
+.guide-bar { pointer-events: auto; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 16px; width: min(860px, 100%); padding: 10px 14px; background: var(--panel); color: var(--ink); border: 1px solid var(--line-2); border-radius: 11px; box-shadow: 0 14px 40px #08142838; transition: opacity .18s ease, transform .18s ease; }
+html[data-theme="dark"] .guide-bar { background: linear-gradient(135deg, #13243bf5, #0e1a2cf5); border-color: #537ba180; box-shadow: 0 16px 46px #00000066; }
+.guide-bar-info { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1 1 200px; }
+.guide-bar-step { display: inline-flex; align-items: center; justify-content: center; padding: 3px 8px; border-radius: 999px; background: var(--hover); border: 1px solid var(--cyan-dim); color: var(--cyan); font-size: 12px; font-weight: 600; flex: 0 0 auto; }
+.guide-bar-title { font-size: 14px; color: var(--ink-strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.guide-bar-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.guide-bar-actions .icon-btn { min-width: 34px; padding: 7px 10px; font-size: 16px; line-height: 1; }
 .footer { max-width: 1632px; margin: 32px auto 0; padding: 22px 32px 30px; color: var(--faint); font-size: 12px; line-height: 1.8; }
 .footer p { max-width: 110ch; margin-bottom: 4px; }
 .noscript { margin: 20px; color: var(--red); }
@@ -541,6 +563,7 @@ body[data-presentation="true"] .btn.mobile-nav-toggle { display: none; }
   .chip .value { font-size: 16px; }
   .topbar-actions { gap: 7px; }
   .lab-layout { grid-template-columns: 240px minmax(0, 1fr); gap: 18px; }
+  .res-param-bar { grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); }
   .split-2 { grid-template-columns: 1fr; }
   .physical-layout { grid-template-columns: 1fr; }
   .physical-explain { border-left: 0; border-top: 1px solid var(--line); }
@@ -560,6 +583,8 @@ body[data-presentation="true"] .btn.mobile-nav-toggle { display: none; }
   .control-actions { grid-template-columns: 1fr; }
   .lab-layout { grid-template-columns: 230px minmax(0, 1fr); }
   .topbar-actions .btn { font-size: 12px; padding: 8px 10px; }
+  .guide-bar-host { left: 0; }
+  .app-toast { left: 50%; max-width: min(460px, calc(100vw - 32px)); }
 }
 @media (max-width: 700px) {
   .topbar { padding: 20px 16px 24px; flex-wrap: wrap; align-items: start; }
@@ -620,6 +645,13 @@ body[data-presentation="true"] .btn.mobile-nav-toggle { display: none; }
   .modal { padding: 22px; }
   .modal-head h2 { font-size: 20px; }
   .guide-actions .btn { padding-left: 10px; padding-right: 10px; }
+  .app-toast { top: 12px; left: 12px; right: 12px; transform: none; max-width: none; }
+  .guide-bar-host { bottom: 10px; padding: 0 10px; }
+  .guide-bar { padding: 10px 12px; gap: 8px; }
+  .guide-bar-info { flex-basis: 100%; }
+  .guide-bar-actions { width: 100%; justify-content: flex-end; }
+  .guide-bar-actions .btn.small { padding: 6px 9px; font-size: 12px; }
+  .res-param-bar { grid-template-columns: 1fr 1fr; padding: 10px 12px; gap: 8px 12px; }
   .footer { padding: 8px 16px 24px; font-size: 11px; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1001,8 +1033,25 @@ THE SOFTWARE.
   <footer class="footer"><p>谱线参考 NIST Atomic Spectra Database。白炽灯采用 2856 K 普朗克近似，LED 与荧光灯为教学近似模型。</p><p>仿真光谱与光路由物理模型计算；装置外观为示意。平台用于课程教学，性能指标不代表真实仪器性能。</p></footer>
 </div>
 
+<div id="appToast" class="app-toast" role="status" aria-live="polite" aria-atomic="true"></div>
+
 <div class="modal-backdrop hidden" id="guideModal" role="dialog" aria-modal="true" aria-labelledby="guideTitle">
-  <div class="modal"><div class="modal-head"><h2 id="guideTitle">5 分钟走完平台</h2><button type="button" class="modal-close" id="guideClose" aria-label="关闭">×</button></div><div class="guide-dots" id="guideDots"></div><h3 class="guide-step-title" id="guideStepTitle"></h3><p class="guide-step-text" id="guideStepText"></p><div class="guide-actions"><button type="button" class="btn" id="guidePrev">上一步</button><button type="button" class="btn primary" id="guideApply">执行这一步</button><button type="button" class="btn" id="guideNext">下一步</button></div><p class="guide-foot" id="guideFoot"></p></div>
+  <div class="modal"><div class="modal-head"><h2 id="guideTitle">5 分钟走完平台</h2><button type="button" class="modal-close" id="guideClose" aria-label="关闭">×</button></div><div class="guide-dots" id="guideDots"></div><h3 class="guide-step-title" id="guideStepTitle"></h3><p class="guide-step-text" id="guideStepText"></p><div class="guide-actions"><button type="button" class="btn" id="guidePrev">上一步</button><button type="button" class="btn ghost hidden" id="guideRestart">重新开始</button><button type="button" class="btn primary" id="guideApply">执行这一步</button><button type="button" class="btn" id="guideNext">下一步</button></div><p class="guide-foot" id="guideFoot"></p></div>
+</div>
+<div class="guide-bar-host hidden" id="guideBar" role="region" aria-label="演示向导控制栏">
+  <div class="guide-bar">
+    <div class="guide-bar-info">
+      <span class="guide-bar-step mono" id="guideBarStep"></span>
+      <strong class="guide-bar-title" id="guideBarTitle"></strong>
+    </div>
+    <div class="guide-bar-actions">
+      <button type="button" class="btn small" id="guideBarPrev">上一步</button>
+      <button type="button" class="btn small primary" id="guideBarRun">重新执行</button>
+      <button type="button" class="btn small" id="guideBarNext">下一步</button>
+      <button type="button" class="btn small" id="guideBarExpand">展开说明</button>
+      <button type="button" class="btn small icon-btn" id="guideBarClose" aria-label="关闭向导">×</button>
+    </div>
+  </div>
 </div>
 <noscript><p class="noscript">本实验室需要启用 JavaScript 才能运行。</p></noscript>
 <script>
@@ -1976,6 +2025,91 @@ THE SOFTWARE.
 
   const S = global.SPEC = global.SPEC || {};
 
+  const MAX_PARAM_CACHE = 8;
+  const MAX_VEC_CACHE = 8;
+  const templateCache = new Map();
+  const continuumIds = new WeakMap();
+  let nextContinuumId = 1;
+
+  function paramCacheKey(p) {
+    return [
+      p.linesPerMm,
+      p.illumWidthMm,
+      p.slitWidthMm,
+      p.distanceMm,
+      p.detectorWidthMm,
+      p.samples,
+      p.centerNm,
+      p.includeSecondOrder ? 1 : 0
+    ].join('|');
+  }
+
+  function sourceCacheKey(src) {
+    if (!src) return '';
+    let contId = 0;
+    if (typeof src.continuum === 'function') {
+      contId = continuumIds.get(src.continuum);
+      if (!contId) {
+        contId = nextContinuumId++;
+        continuumIds.set(src.continuum, contId);
+      }
+    }
+    const lines = Array.isArray(src.lines) ? src.lines : [];
+    let lineSig = '';
+    for (let i = 0; i < lines.length; i++) {
+      if (i > 0) lineSig += ',';
+      lineSig += lines[i].nm + ':' + lines[i].I;
+    }
+    return (src.id || '') + '|' + contId + '|' + lineSig;
+  }
+
+  function getCachedTemplateEntry(p, src) {
+    const pKey = paramCacheKey(p);
+    let srcMap = templateCache.get(pKey);
+    if (!srcMap) {
+      if (templateCache.size >= MAX_PARAM_CACHE) {
+        const oldestKey = templateCache.keys().next().value;
+        templateCache.delete(oldestKey);
+      }
+      srcMap = new Map();
+      templateCache.set(pKey, srcMap);
+    }
+    const sKey = sourceCacheKey(src);
+    let entry = srcMap.get(sKey);
+    if (!entry) {
+      const p0 = Object.assign({}, p, { noise: 0 });
+      const tpl = S.physics.computeDetector(p0, src, { seed: 11 });
+      entry = { tpl: tpl, vecs: new Map() };
+      srcMap.set(sKey, entry);
+    }
+    return entry;
+  }
+
+  function getCachedRefVec(entry, domain, step) {
+    const vKey = domain.lo + '|' + domain.hi + '|' + step;
+    let vec = entry.vecs.get(vKey);
+    if (!vec) {
+      if (entry.vecs.size >= MAX_VEC_CACHE) {
+        const oldestKey = entry.vecs.keys().next().value;
+        entry.vecs.delete(oldestKey);
+      }
+      vec = gridVector(entry.tpl, domain, step);
+      entry.vecs.set(vKey, vec);
+    }
+    return vec;
+  }
+
+  function getReferenceTemplate(p, src) {
+    const tpl = getCachedTemplateEntry(p, src).tpl;
+    return Object.assign({}, tpl, {
+      yMm: tpl.yMm.slice(),
+      lambdaNm: tpl.lambdaNm.slice(),
+      intensity: tpl.intensity.slice(),
+      peaks: tpl.peaks.slice(),
+      markers: tpl.markers.slice()
+    });
+  }
+
   function validRange(xs) {
     let start = 0;
     const n = xs.length;
@@ -2108,12 +2242,11 @@ THE SOFTWARE.
       return { scores: [], best: null, reject: true, reason: '探测器无有效波长范围', domain: null, evidence: [] };
     }
     const measuredVec = gridVector(det, domain, 1);
-    const p0 = Object.assign({}, p, { noise: 0 });
     const scores = [];
     for (let i = 0; i < srcs.length; i++) {
       const src = srcs[i];
-      const tpl = S.physics.computeDetector(p0, src, { seed: 11 });
-      const refVec = gridVector(tpl, domain, 1);
+      const entry = getCachedTemplateEntry(p, src);
+      const refVec = getCachedRefVec(entry, domain, 1);
       const cmp = compareVectors(measuredVec, refVec);
       const ps = peakScoreFor(det, src, p, domain);
       const peakPart = ps.score == null ? 0.5 : ps.score;
@@ -2214,6 +2347,7 @@ THE SOFTWARE.
     domainOf: domainOf,
     gridVector: gridVector,
     compareVectors: compareVectors,
+    getReferenceTemplate: getReferenceTemplate,
     recognize: recognize,
     makeUnknown: makeUnknown,
     runBlindTest: runBlindTest
@@ -2232,11 +2366,18 @@ THE SOFTWARE.
   const MONO = '"Cascadia Mono", Consolas, monospace';
   const SANS = '"Microsoft YaHei UI", "Segoe UI", sans-serif';
 
-  function prepare(canvas) {
-    const dpr = Math.min(global.devicePixelRatio || 1, 2.5);
-    const cssW = Math.max(1, canvas.clientWidth || canvas.parentElement.clientWidth || 600);
-    const cssH = Math.max(1, canvas.clientHeight || 200);
-    const w = Math.round(cssW), h = Math.round(cssH);
+  function prepare(canvas, size) {
+    const dpr = (size && Number.isFinite(size.dpr) && size.dpr > 0)
+      ? size.dpr
+      : Math.min(global.devicePixelRatio || 1, 2.5);
+    const parentW = canvas.parentElement ? canvas.parentElement.clientWidth : 0;
+    const cssW = (size && Number.isFinite(size.w) && size.w > 0)
+      ? size.w
+      : Math.max(1, canvas.clientWidth || parentW || 600);
+    const cssH = (size && Number.isFinite(size.h) && size.h > 0)
+      ? size.h
+      : Math.max(1, canvas.clientHeight || 200);
+    const w = Math.max(1, Math.round(cssW)), h = Math.max(1, Math.round(cssH));
     const pw = Math.round(w * dpr), ph = Math.round(h * dpr);
     if (canvas.width !== pw || canvas.height !== ph) {
       canvas.width = pw;
@@ -2272,9 +2413,41 @@ THE SOFTWARE.
     return Number(v).toFixed(dec);
   }
 
+  function drawCursor(ctx, geom, cursor) {
+    if (!ctx || !geom || !cursor || !Number.isFinite(cursor.x)) return;
+    const X = geom.px(cursor.x);
+    if (X < geom.left || X > geom.right) return;
+    const pw = Math.max(10, geom.right - geom.left);
+    const ph = Math.max(10, geom.bottom - geom.top);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(geom.left, geom.top, pw, ph);
+    ctx.clip();
+    ctx.save();
+    ctx.strokeStyle = 'rgba(95,200,220,0.6)';
+    ctx.setLineDash([3, 4]);
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(X, geom.top);
+    ctx.lineTo(X, geom.bottom);
+    ctx.stroke();
+    ctx.restore();
+    if (Number.isFinite(cursor.y)) {
+      const Y = geom.py(cursor.y);
+      ctx.beginPath();
+      ctx.fillStyle = '#269db8';
+      ctx.strokeStyle = '#0e1116';
+      ctx.lineWidth = 1.5;
+      ctx.arc(X, Y, 3.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   function lineChart(canvas, opts) {
     opts = opts || {};
-    const prep = prepare(canvas);
+    const prep = prepare(canvas, opts.size);
     const ctx = prep.ctx, W = prep.w, H = prep.h;
     const series = opts.series || [];
     const markers = opts.markers || [];
@@ -2446,38 +2619,19 @@ THE SOFTWARE.
       }
     }
 
-    if (opts.cursor && Number.isFinite(opts.cursor.x)) {
-      const X = px(opts.cursor.x);
-      if (X >= left && X <= right) {
-        ctx.save();
-        ctx.strokeStyle = 'rgba(95,200,220,0.6)';
-        ctx.setLineDash([3, 4]);
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(X, top);
-        ctx.lineTo(X, bottom);
-        ctx.stroke();
-        ctx.restore();
-        if (Number.isFinite(opts.cursor.y)) {
-          const Y = py(opts.cursor.y);
-          ctx.beginPath();
-          ctx.fillStyle = '#269db8';
-          ctx.strokeStyle = '#0e1116';
-          ctx.lineWidth = 1.5;
-          ctx.arc(X, Y, 3.6, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-        }
-      }
-    }
-
     ctx.restore();
 
-    return {
+    const geom = {
       w: W, h: H, left: left, right: right, top: top, bottom: bottom,
       xMin: xMin, xMax: xMax, yMin: yMin, yMax: yMax,
       px: px, py: py, fromPx: fromPx
     };
+
+    if (opts.cursor) {
+      drawCursor(ctx, geom, opts.cursor);
+    }
+
+    return geom;
   }
 
   function sparkline(canvas, xs, ys, opts) {
@@ -2524,7 +2678,7 @@ THE SOFTWARE.
     return i;
   }
 
-  S.plot = { strongestPixel, prepare: prepare, lineChart: lineChart, sparkline: sparkline, niceTicks: niceTicks };
+  S.plot = { strongestPixel, prepare: prepare, lineChart: lineChart, drawCursor: drawCursor, sparkline: sparkline, niceTicks: niceTicks };
 })(typeof window !== 'undefined' ? window : globalThis);
 
 </script>
@@ -2750,6 +2904,54 @@ THE SOFTWARE.
         '<div class="stat-value' + cls + '">' + it[1] + '</div></div>';
     }).join('');
   }
+  const TABLE_WRAP_LABELS = {
+    compareTable: '方案 A / B 对比指标表',
+    grTable: '光栅各级衍射光斑数据表',
+    wgTable: 'AR 衍射光波导三色耦合数据表',
+    resTable: '双谱线分辨参数组合对比表',
+    recEvidence: '识别谱峰匹配证据表',
+    blTable: '隐藏光源盲测结果表',
+    valTable: '模型验证理论与仿真对照表',
+    engTask1: '任务一 · 可见光光谱仪设计方案对比表',
+    engTask2: '任务二 · 相邻谱线分辨设计对比表'
+  };
+
+  function nearestHeadingText(el) {
+    const stop = typeof document !== 'undefined' ? document.body : null;
+    for (let cur = el; cur && cur !== stop; cur = cur.parentElement) {
+      for (let prev = cur.previousElementSibling; prev; prev = prev.previousElementSibling) {
+        if (/^H[23]$/.test(prev.tagName)) {
+          const text = (prev.textContent || '').trim();
+          if (text) return text;
+        }
+        if (prev.querySelectorAll) {
+          const nested = prev.querySelectorAll('h2, h3');
+          if (nested.length) {
+            const text = (nested[nested.length - 1].textContent || '').trim();
+            if (text) return text;
+          }
+        }
+      }
+    }
+    return '';
+  }
+
+  function enhanceScrollableTables(root) {
+    const scope = root || (typeof document !== 'undefined' ? document : null);
+    if (!scope) return;
+    const nodes = scope.matches && scope.matches('.table-wrap')
+      ? [scope]
+      : (scope.querySelectorAll ? Array.prototype.slice.call(scope.querySelectorAll('.table-wrap')) : []);
+    nodes.forEach(function (el) {
+      if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '0');
+      if (!el.hasAttribute('role')) el.setAttribute('role', 'region');
+      if (!(el.getAttribute('aria-label') || '').trim()) {
+        const label = (el.id && TABLE_WRAP_LABELS[el.id]) || nearestHeadingText(el) || '可滚动数据表';
+        el.setAttribute('aria-label', label);
+      }
+    });
+  }
+
   function tableHTML(headers, rows) {
     const head = '<thead><tr>' + headers.map(function (h) {
       const label = typeof h === 'string' ? h : h.label;
@@ -2877,6 +3079,28 @@ THE SOFTWARE.
     </div>
     <div class="lab-plot">
       <div class="plot-head"><span>双线光谱（当前仪器）</span><span class="head-tools"><span class="mono" id="resMeta">—</span><button type="button" class="png-btn" data-png="resCanvas" data-png-name="双线光谱">PNG</button></span></div>
+      <div class="res-param-bar" id="resParamBar" role="group" aria-label="分辨本领实时仪器参数">
+        <div class="res-param-item">
+          <div class="field-head"><label for="resLinesPerMm">刻线密度</label><output id="resLinesPerMmOut">600 条/mm</output></div>
+          <input type="range" id="resLinesPerMm" min="300" max="1000" step="10" value="600">
+        </div>
+        <div class="res-param-item">
+          <div class="field-head"><label for="resIllumWidthMm">照明宽度</label><output id="resIllumWidthMmOut">20 mm</output></div>
+          <input type="range" id="resIllumWidthMm" min="5" max="30" step="1" value="20">
+        </div>
+        <div class="res-param-item">
+          <div class="field-head"><label for="resSlitWidthMm">入射狭缝</label><output id="resSlitWidthMmOut">0.10 mm</output></div>
+          <input type="range" id="resSlitWidthMm" min="0.05" max="1.00" step="0.01" value="0.10">
+        </div>
+        <div class="res-param-item">
+          <div class="field-head"><label for="resDistanceMm">探测距 L</label><output id="resDistanceMmOut">200 mm</output></div>
+          <input type="range" id="resDistanceMm" min="100" max="300" step="5" value="200">
+        </div>
+        <div class="res-param-item">
+          <div class="field-head"><label for="resDetectorWidthMm">探测器宽</label><output id="resDetectorWidthMmOut">60 mm</output></div>
+          <input type="range" id="resDetectorWidthMm" min="10" max="200" step="1" value="60">
+        </div>
+      </div>
       <canvas id="resCanvas" class="res-canvas" role="img" aria-label="当前仪器双线分辨光谱曲线">双谱线在当前仪器参数下的合成光强分布曲线。</canvas>
       <div class="stat-grid" id="resStats"></div>
       <div class="table-wrap" id="resTable"></div>
@@ -2990,6 +3214,9 @@ THE SOFTWARE.
      'grLam', 'grLpm', 'grL', 'grLamOut', 'grLpmOut', 'grLOut',
      'grCanvas', 'grTable', 'grMeta', 'grMulti', 'grLegend',
      'resPair', 'resCustom', 'resLam1', 'resLam2', 'resRefresh', 'resOptimize',
+     'resParamBar', 'resLinesPerMm', 'resLinesPerMmOut', 'resIllumWidthMm', 'resIllumWidthMmOut',
+     'resSlitWidthMm', 'resSlitWidthMmOut', 'resDistanceMm', 'resDistanceMmOut',
+     'resDetectorWidthMm', 'resDetectorWidthMmOut',
      'resCanvas', 'resStats', 'resTable', 'resMeta', 'resMsg',
      'dbGrid', 'recGenerate', 'recIdentify', 'recWide', 'recState', 'recCanvas', 'recChartTitle', 'recMeta', 'recReject', 'recScores', 'recEvidence',
      'blCount', 'blSeed', 'blRun', 'blExport', 'blState', 'blSummary', 'blTable',
@@ -3044,6 +3271,7 @@ THE SOFTWARE.
     $('wgFov').textContent = result.fov > 0 ? `三色共同视场 ${deg(result.fov)}（${deg(result.lo)} 至 ${deg(result.hi)}）` : '当前镜片没有三色共同视场';
     $('wgCritical').textContent = `全反射临界角 ${deg(result.critical)}`;
     $('wgTable').innerHTML = tableHTML(['波长', '介质内角度', '导通入射角范围', '环境光出射角'], result.rows.map(r => [r.nm + ' nm', deg(r.theta), r.lo < r.hi ? `${deg(r.lo)} 至 ${deg(r.hi)}` : '无', deg(r.exit)]));
+    enhanceScrollableTables($('wgTable'));
     const exits = result.rows.map(r => r.exit).filter(x => x != null);
     $('wgRainbow').textContent = exits.length > 1 ? `当前有 ${exits.length} 种颜色出射，最外两束相差 ${deg(Math.max(...exits) - Math.min(...exits))}。` : `当前有 ${exits.length} 种颜色出射，不能形成多色角分离。`;
   }
@@ -3075,6 +3303,16 @@ THE SOFTWARE.
     refs.resLam2.addEventListener('input', refreshRes);
     refs.resRefresh.addEventListener('click', refreshRes);
     refs.resOptimize.addEventListener('click', optimizeRes);
+    RES_PARAM_BINDINGS.forEach(function (item) {
+      const el = refs[item.id];
+      if (!el) return;
+      el.addEventListener('input', function () {
+        if (!app) return;
+        const patch = {};
+        patch[item.key] = Number(el.value);
+        app.applyConfig({ params: patch });
+      });
+    });
     refs.recGenerate.addEventListener('click', generateUnknown);
     refs.recIdentify.addEventListener('click', identifyUnknown);
     refs.recWide.addEventListener('click', function () {
@@ -3229,6 +3467,7 @@ THE SOFTWARE.
       ['级次 m', '合法性', '理论角 θ / °', '理论位置 x / mm', '实测位置 x / mm', '实测角 / °', '相对误差', '状态'],
       rows
     );
+    enhanceScrollableTables(refs.grTable);
     refs.grMeta.textContent = 'λ=' + lam + ' nm · ' + lpm + ' 条/mm · L=' + L + ' mm';
 
     const lams = [430, 546, 650];
@@ -3271,6 +3510,27 @@ THE SOFTWARE.
     if (v === '589') return [589.00, 589.59];
     const parts = v.split('/');
     return [Number(parts[0]), Number(parts[1])];
+  }
+
+  const RES_PARAM_BINDINGS = [
+    { id: 'resLinesPerMm', key: 'linesPerMm', fmt: function (v) { return Math.round(v) + ' 条/mm'; } },
+    { id: 'resIllumWidthMm', key: 'illumWidthMm', fmt: function (v) { return Math.round(v) + ' mm'; } },
+    { id: 'resSlitWidthMm', key: 'slitWidthMm', fmt: function (v) { return Number(v).toFixed(2) + ' mm'; } },
+    { id: 'resDistanceMm', key: 'distanceMm', fmt: function (v) { return Math.round(v) + ' mm'; } },
+    { id: 'resDetectorWidthMm', key: 'detectorWidthMm', fmt: function (v) { return Math.round(v) + ' mm'; } }
+  ];
+
+  function syncResControls() {
+    if (!app || !app.state || !app.state.params) return;
+    const params = app.state.params;
+    RES_PARAM_BINDINGS.forEach(function (item) {
+      const el = refs[item.id];
+      const out = refs[item.id + 'Out'];
+      const val = params[item.key];
+      if (el && val != null) el.value = val;
+      if (out && val != null) out.textContent = item.fmt(val);
+    });
+    if (refs.resParamBar && app.paintRanges) app.paintRanges(refs.resParamBar);
   }
 
   function refreshRes() {
@@ -3364,6 +3624,7 @@ THE SOFTWARE.
       ['参数组合', '刻线密度', '狭缝 / mm', '探测器宽 / mm', 'FWHM / nm', '采样 / nm', '双线覆盖', '判定', '谷深比'],
       rows
     );
+    enhanceScrollableTables(refs.resTable);
   }
 
   function resCombos(l1, l2, currentP) {
@@ -3541,9 +3802,7 @@ THE SOFTWARE.
     if (recogState.result && recogState.result.best) {
       const src = S.sources.get(recogState.result.best.id);
       if (src) {
-        const p = unk.p;
-        const p0 = Object.assign({}, p, { noise: 0 });
-        const tpl = P.computeDetector(p0, src, { seed: 11 });
+        const tpl = R.getReferenceTemplate(unk.p, src);
         series.push({ x: tpl.lambdaNm, y: tpl.intensity, color: '#c08b21', width: 1.3, dash: [5, 4], alpha: 0.9 });
       }
     }
@@ -3592,6 +3851,7 @@ THE SOFTWARE.
       ['实测峰 / nm', '参考线 / nm', '偏差 / nm', '相对强度'],
       rows
     );
+    enhanceScrollableTables(refs.recEvidence);
   }
 
   function runBlindTest() {
@@ -3662,6 +3922,7 @@ THE SOFTWARE.
       ['#', '真实光源', '识别结果', '匹配度', '判定'],
       rows
     );
+    enhanceScrollableTables(refs.blTable);
   }
 
   /* ---------------- 模型验证 ---------------- */
@@ -3691,6 +3952,7 @@ THE SOFTWARE.
       ['分组', '对比项', '理论值', '仿真值', '单位', '相对误差', '判定'],
       rows
     );
+    enhanceScrollableTables(refs.valTable);
     const c = v.conditions;
     refs.valConditions.textContent = '基准工况：' + c.linesPerMm + ' 条/mm，照明宽度 ' +
       c.illumWidthMm + ' mm，狭缝 ' + c.slitWidthMm.toFixed(2) + ' mm，L = ' +
@@ -3792,6 +4054,8 @@ THE SOFTWARE.
       ['组合', '刻线密度', '狭缝 / mm', '探测器宽 / mm', '覆盖范围 / nm', '相对光通量', 'FWHM / nm', '判定', '谷深比'],
       rows2
     );
+    enhanceScrollableTables(refs.engTask1);
+    enhanceScrollableTables(refs.engTask2);
   }
 
   function engTask2Data() {
@@ -3818,8 +4082,13 @@ THE SOFTWARE.
 
   function loadDesign(id) {
     const d = ENG_DESIGNS.filter(function (x) { return x.id === id; })[0];
-    if (!d) return;
+    if (!d || !app) return;
     app.applyConfig({ params: Object.assign({}, d.params) });
+    if (app.setView) app.setView('bench');
+    if (app.showStatus) {
+      app.showStatus('已载入' + d.name + '（' + d.params.linesPerMm + ' 条/mm · 狭缝 ' +
+        d.params.slitWidthMm.toFixed(2) + ' mm），已切换至光谱实验台');
+    }
   }
 
   function runEngBlind() {
@@ -3878,8 +4147,10 @@ THE SOFTWARE.
     buildPanels();
     collectRefs();
     bindAll();
+    syncResControls();
     buildDB();
     buildEng();
+    enhanceScrollableTables(document);
     if (S.physicalDemo) S.physicalDemo.init(appApi);
   };
   L.activate = function (id) {
@@ -3888,7 +4159,7 @@ THE SOFTWARE.
     else if (id === 'waveguide') runWaveguide();
     else if (id === 'ds') runDS();
     else if (id === 'grating') runGrating();
-    else if (id === 'resolution') refreshRes();
+    else if (id === 'resolution') { syncResControls(); refreshRes(); }
     else if (id === 'recognition') {
       drawDB();
       drawRecChart();
@@ -3905,6 +4176,7 @@ THE SOFTWARE.
     } else if (name === 'blind') runBlindTest();
   };
   L.onInstrumentChange = function () {
+    syncResControls();
     if (activeId === 'resolution') refreshRes();
   };
   L.onResize = function () {
@@ -3915,6 +4187,7 @@ THE SOFTWARE.
     else if (activeId === 'recognition') { recogState.dbDrawn = false; drawDB(); drawRecChart(); }
   };
 
+  L.enhanceScrollableTables = enhanceScrollableTables;
   L.formatValidationCSV = formatValidationCSV;
   S.labs = L;
 })(typeof window !== 'undefined' ? window : globalThis);
@@ -4589,7 +4862,35 @@ THE SOFTWARE.
   let view = null;
   let chartGeom = null;
   let rafId = 0;
+  let cursorRafId = 0;
   let resizeTimer = 0;
+
+  const detectorBase = { canvas: null, view: null, showTheory: null, theme: null, w: 0, h: 0, dpr: 0 };
+  const chartBase = { canvas: null, view: null, showTheory: null, theme: null, w: 0, h: 0, dpr: 0, geom: null };
+
+  function currentTheme() {
+    return document.documentElement.getAttribute('data-theme') || 'light';
+  }
+
+  function invalidateCanvasCaches() {
+    detectorBase.view = null;
+    chartBase.view = null;
+  }
+
+  function cancelCursorRefresh() {
+    if (cursorRafId) {
+      cancelAnimationFrame(cursorRafId);
+      cursorRafId = 0;
+    }
+  }
+
+  function scheduleCursorRefresh() {
+    if (cursorRafId) return;
+    cursorRafId = requestAnimationFrame(function () {
+      cursorRafId = 0;
+      refreshCursorViews();
+    });
+  }
 
   /* ---------------- 数据与渲染上下文 ---------------- */
 
@@ -4624,6 +4925,8 @@ THE SOFTWARE.
   }
 
   function render() {
+    cancelCursorRefresh();
+    invalidateCanvasCaches();
     view = makeView();
     updateSourceUI();
     updateChips();
@@ -4673,9 +4976,12 @@ THE SOFTWARE.
     return (document.body.dataset.view || 'bench') === 'bench';
   }
 
-  function isGuideOpen() {
-    const modal = $('guideModal');
-    return !!modal && !modal.classList.contains('hidden');
+  function isGuideModalOpen() {
+    return guideMode === 'modal';
+  }
+
+  function isGuideActive() {
+    return guideMode !== 'closed';
   }
 
   function isElementVisible(el) {
@@ -4687,6 +4993,7 @@ THE SOFTWARE.
   }
 
   function getGuideFocusable(modal) {
+    if (!modal) return [];
     return Array.from(modal.querySelectorAll(
       'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
     )).filter(isElementVisible);
@@ -4708,7 +5015,7 @@ THE SOFTWARE.
     document.body.dataset.navOpen = String(open && drawer);
     $('navToggle').setAttribute('aria-expanded', String(open && drawer));
     $('navToggle').setAttribute('aria-label', open && drawer ? '关闭实验导航' : '展开实验导航');
-    if (isGuideOpen()) {
+    if (isGuideModalOpen()) {
       setGuideBackgroundInert(true);
       return;
     }
@@ -4755,7 +5062,7 @@ THE SOFTWARE.
       else b.removeAttribute('aria-current');
     });
     window.scrollTo(0, 0);
-    if (wasMobileNav && !isGuideOpen()) $('workspaceTitle').focus({ preventScroll: true });
+    if (wasMobileNav && !isGuideModalOpen()) $('workspaceTitle').focus({ preventScroll: true });
     $('backToBench').hidden = id === 'bench';
     if (id === 'bench') {
       if (S.labs) S.labs.activate('bench');
@@ -4781,6 +5088,7 @@ THE SOFTWARE.
 
   function applyTheme(theme) {
     document.documentElement.setAttribute('data-theme', theme);
+    invalidateCanvasCaches();
     $('themeLabel').textContent = theme === 'light' ? '深色' : '浅色';
     $('themeIco').textContent = theme === 'light' ? '◑' : '◐';
     $('themeBtn').setAttribute('aria-label', theme === 'light' ? '切换到深色主题' : '切换到浅色主题');
@@ -4826,105 +5134,133 @@ THE SOFTWARE.
   function drawDetectorImage() {
     const canvas = $('detectorCanvas');
     const prep = S.plot.prepare(canvas);
-    const c = prep.ctx, w = prep.w, h = prep.h;
+    const c = prep.ctx, w = prep.w, h = prep.h, dpr = prep.dpr;
     const p = view.p, det = view.det;
     const W = p.detectorWidthMm;
     const axisH = 19;
     const imgH = Math.max(20, h - axisH);
+    const theme = currentTheme();
+    const cacheHit = detectorBase.canvas &&
+      detectorBase.view === view &&
+      detectorBase.showTheory === state.showTheory &&
+      detectorBase.theme === theme &&
+      detectorBase.w === w &&
+      detectorBase.h === h &&
+      detectorBase.dpr === dpr &&
+      detectorBase.canvas.width === canvas.width &&
+      detectorBase.canvas.height === canvas.height;
 
-    c.fillStyle = '#0e1116';
-    c.fillRect(0, 0, w, h);
+    if (!cacheHit) {
+      if (!detectorBase.canvas) detectorBase.canvas = document.createElement('canvas');
+      const basePrep = S.plot.prepare(detectorBase.canvas, { w: w, h: h, dpr: dpr });
+      const bc = basePrep.ctx;
 
-    for (let x = 0; x < w; x++) {
-      const pixel = S.plot.strongestPixel(det.intensity, x, w);
-      const lam = det.lambdaNm[pixel], I = det.intensity[pixel];
-      let r = 8, g = 11, b = 15;
-      if (Number.isFinite(lam) && lam >= 350 && lam <= 820) {
-        const rgb = S.sources.wavelengthToRGB(lam);
-        r = rgb.r; g = rgb.g; b = rgb.b;
+      bc.fillStyle = '#0e1116';
+      bc.fillRect(0, 0, w, h);
+
+      for (let x = 0; x < w; x++) {
+        const pixel = S.plot.strongestPixel(det.intensity, x, w);
+        const lam = det.lambdaNm[pixel], I = det.intensity[pixel];
+        let r = 8, g = 11, b = 15;
+        if (Number.isFinite(lam) && lam >= 350 && lam <= 820) {
+          const rgb = S.sources.wavelengthToRGB(lam);
+          r = rgb.r; g = rgb.g; b = rgb.b;
+        }
+        const br = Math.pow(Math.max(0, Math.min(1, I)), 0.72);
+        bc.fillStyle = 'rgb(' + Math.round(r * br) + ',' + Math.round(g * br) + ',' + Math.round(b * br) + ')';
+        bc.fillRect(x, 0, 1, imgH);
       }
-      const br = Math.pow(Math.max(0, Math.min(1, I)), 0.72);
-      c.fillStyle = 'rgb(' + Math.round(r * br) + ',' + Math.round(g * br) + ',' + Math.round(b * br) + ')';
-      c.fillRect(x, 0, 1, imgH);
+
+      const grad = bc.createLinearGradient(0, 0, 0, imgH);
+      grad.addColorStop(0, 'rgba(14,17,22,0.55)');
+      grad.addColorStop(0.45, 'rgba(14,17,22,0)');
+      grad.addColorStop(1, 'rgba(14,17,22,0.55)');
+      bc.fillStyle = grad;
+      bc.fillRect(0, 0, w, imgH);
+
+      // 探测器中心
+      bc.strokeStyle = 'rgba(255,255,255,0.12)';
+      bc.lineWidth = 1;
+      bc.beginPath();
+      bc.moveTo(w / 2 + 0.5, 0);
+      bc.lineTo(w / 2 + 0.5, imgH);
+      bc.stroke();
+      bc.fillStyle = 'rgba(152,161,172,0.6)';
+      bc.font = '9px "Cascadia Mono", Consolas, monospace';
+      bc.textAlign = 'left';
+      bc.textBaseline = 'top';
+      bc.fillText('λc', w / 2 + 4, 2);
+
+      // 坐标轴
+      let lo = Infinity, hi = -Infinity;
+      for (let i = 0; i < det.lambdaNm.length; i++) {
+        const lam = det.lambdaNm[i];
+        if (Number.isFinite(lam)) { lo = Math.min(lo, lam); hi = Math.max(hi, lam); }
+      }
+      lo = Math.max(300, lo);
+      hi = Math.min(1100, hi);
+      const ticks = S.plot.niceTicks(lo, hi, 6);
+      bc.font = '9px "Cascadia Mono", Consolas, monospace';
+      bc.textBaseline = 'top';
+      bc.textAlign = 'center';
+      for (let i = 0; i < ticks.length; i++) {
+        const lam = ticks[i];
+        if (lam < lo - 0.5 || lam > hi + 0.5) continue;
+        const y = P.yForLambda(p, lam, 1);
+        if (y == null || Math.abs(y) > W / 2) continue;
+        const x = (y / W + 0.5) * w;
+        bc.strokeStyle = 'rgba(255,255,255,0.22)';
+        bc.beginPath();
+        bc.moveTo(x + 0.5, imgH);
+        bc.lineTo(x + 0.5, imgH + 4);
+        bc.stroke();
+        bc.fillStyle = '#7f8894';
+        bc.fillText(Math.round(lam) + '', x, imgH + 5);
+      }
+      bc.fillStyle = '#5f6773';
+      bc.textAlign = 'right';
+      bc.fillText('nm', w - 2, imgH + 5);
+
+      // 谱峰标注
+      const peaks = det.peaks.slice().filter(function (pk) {
+        return pk.intensity >= 0.08 && pk.x >= lo && pk.x <= hi;
+      }).sort(function (a, b) { return b.intensity - a.intensity; });
+      const used = [];
+      for (let i = 0; i < peaks.length && used.length < 6; i++) {
+        const pk = peaks[i];
+        const y = P.yForLambda(p, pk.x, 1);
+        if (y == null || Math.abs(y) > W / 2) continue;
+        const x = (y / W + 0.5) * w;
+        if (used.some(function (u) { return Math.abs(u - x) < 46; })) continue;
+        used.push(x);
+        bc.strokeStyle = 'rgba(232,227,215,0.38)';
+        bc.beginPath();
+        bc.moveTo(x + 0.5, 0);
+        bc.lineTo(x + 0.5, 6);
+        bc.stroke();
+        const label = pk.x.toFixed(1);
+        bc.font = '9px "Cascadia Mono", Consolas, monospace';
+        const tw = bc.measureText(label).width;
+        bc.fillStyle = 'rgba(14,17,22,0.68)';
+        bc.fillRect(x - tw / 2 - 2, 1, tw + 4, 11);
+        bc.fillStyle = 'rgba(232,227,215,0.9)';
+        bc.textAlign = 'center';
+        bc.textBaseline = 'top';
+        bc.fillText(label, x, 2);
+      }
+
+      detectorBase.view = view;
+      detectorBase.showTheory = state.showTheory;
+      detectorBase.theme = theme;
+      detectorBase.w = w;
+      detectorBase.h = h;
+      detectorBase.dpr = dpr;
     }
 
-    const grad = c.createLinearGradient(0, 0, 0, imgH);
-    grad.addColorStop(0, 'rgba(14,17,22,0.55)');
-    grad.addColorStop(0.45, 'rgba(14,17,22,0)');
-    grad.addColorStop(1, 'rgba(14,17,22,0.55)');
-    c.fillStyle = grad;
-    c.fillRect(0, 0, w, imgH);
-
-    // 探测器中心
-    c.strokeStyle = 'rgba(255,255,255,0.12)';
-    c.lineWidth = 1;
-    c.beginPath();
-    c.moveTo(w / 2 + 0.5, 0);
-    c.lineTo(w / 2 + 0.5, imgH);
-    c.stroke();
-    c.fillStyle = 'rgba(152,161,172,0.6)';
-    c.font = '9px "Cascadia Mono", Consolas, monospace';
-    c.textAlign = 'left';
-    c.textBaseline = 'top';
-    c.fillText('λc', w / 2 + 4, 2);
-
-    // 坐标轴
-    let lo = Infinity, hi = -Infinity;
-    for (let i = 0; i < det.lambdaNm.length; i++) {
-      const lam = det.lambdaNm[i];
-      if (Number.isFinite(lam)) { lo = Math.min(lo, lam); hi = Math.max(hi, lam); }
-    }
-    lo = Math.max(300, lo);
-    hi = Math.min(1100, hi);
-    const ticks = S.plot.niceTicks(lo, hi, 6);
-    c.font = '9px "Cascadia Mono", Consolas, monospace';
-    c.textBaseline = 'top';
-    c.textAlign = 'center';
-    for (let i = 0; i < ticks.length; i++) {
-      const lam = ticks[i];
-      if (lam < lo - 0.5 || lam > hi + 0.5) continue;
-      const y = P.yForLambda(p, lam, 1);
-      if (y == null || Math.abs(y) > W / 2) continue;
-      const x = (y / W + 0.5) * w;
-      c.strokeStyle = 'rgba(255,255,255,0.22)';
-      c.beginPath();
-      c.moveTo(x + 0.5, imgH);
-      c.lineTo(x + 0.5, imgH + 4);
-      c.stroke();
-      c.fillStyle = '#7f8894';
-      c.fillText(Math.round(lam) + '', x, imgH + 5);
-    }
-    c.fillStyle = '#5f6773';
-    c.textAlign = 'right';
-    c.fillText('nm', w - 2, imgH + 5);
-
-    // 谱峰标注
-    const peaks = det.peaks.slice().filter(function (pk) {
-      return pk.intensity >= 0.08 && pk.x >= lo && pk.x <= hi;
-    }).sort(function (a, b) { return b.intensity - a.intensity; });
-    const used = [];
-    for (let i = 0; i < peaks.length && used.length < 6; i++) {
-      const pk = peaks[i];
-      const y = P.yForLambda(p, pk.x, 1);
-      if (y == null || Math.abs(y) > W / 2) continue;
-      const x = (y / W + 0.5) * w;
-      if (used.some(function (u) { return Math.abs(u - x) < 46; })) continue;
-      used.push(x);
-      c.strokeStyle = 'rgba(232,227,215,0.38)';
-      c.beginPath();
-      c.moveTo(x + 0.5, 0);
-      c.lineTo(x + 0.5, 6);
-      c.stroke();
-      const label = pk.x.toFixed(1);
-      c.font = '9px "Cascadia Mono", Consolas, monospace';
-      const tw = c.measureText(label).width;
-      c.fillStyle = 'rgba(14,17,22,0.68)';
-      c.fillRect(x - tw / 2 - 2, 1, tw + 4, 11);
-      c.fillStyle = 'rgba(232,227,215,0.9)';
-      c.textAlign = 'center';
-      c.textBaseline = 'top';
-      c.fillText(label, x, 2);
-    }
+    c.save();
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.drawImage(detectorBase.canvas, 0, 0);
+    c.restore();
 
     // 光标
     const lamC = state.cursor.lambda;
@@ -4956,52 +5292,84 @@ THE SOFTWARE.
 
   function drawChart() {
     const canvas = $('chartCanvas');
+    const prep = S.plot.prepare(canvas);
+    const c = prep.ctx, w = prep.w, h = prep.h, dpr = prep.dpr;
     const det = view.det;
-    let lo = Infinity, hi = -Infinity;
-    for (let i = 0; i < det.lambdaNm.length; i++) {
-      const lam = det.lambdaNm[i];
-      if (Number.isFinite(lam)) { lo = Math.min(lo, lam); hi = Math.max(hi, lam); }
+    const theme = currentTheme();
+    const cacheHit = chartBase.canvas &&
+      chartBase.geom &&
+      chartBase.view === view &&
+      chartBase.showTheory === state.showTheory &&
+      chartBase.theme === theme &&
+      chartBase.w === w &&
+      chartBase.h === h &&
+      chartBase.dpr === dpr &&
+      chartBase.canvas.width === canvas.width &&
+      chartBase.canvas.height === canvas.height;
+
+    if (!cacheHit) {
+      let lo = Infinity, hi = -Infinity;
+      for (let i = 0; i < det.lambdaNm.length; i++) {
+        const lam = det.lambdaNm[i];
+        if (Number.isFinite(lam)) { lo = Math.min(lo, lam); hi = Math.max(hi, lam); }
+      }
+      lo = Math.max(300, lo);
+      hi = Math.min(1100, hi);
+      if (!(hi > lo)) { lo = 380; hi = 780; }
+
+      const markers = state.showTheory ? det.markers.map(function (m) {
+        return { x: m.nm };
+      }) : [];
+      let displayPeaks = det.peaks.filter(function (pk) {
+        return pk.intensity >= 0.05 && pk.x >= lo && pk.x <= hi;
+      });
+      // 连续背景上的密集局部极大会遮住曲线，只稀疏显示标记；原始数据与峰检测结果保留。
+      if (typeof view.source.continuum === 'function') {
+        const spacingNm = (hi - lo) * 24 / Math.max(1, w - 88);
+        const selected = [];
+        displayPeaks.sort(function (a, b) { return b.intensity - a.intensity; }).forEach(function (pk) {
+          if (selected.length < 8 && selected.every(function (other) { return Math.abs(other.x - pk.x) >= spacingNm; })) selected.push(pk);
+        });
+        displayPeaks = selected;
+      }
+      const points = displayPeaks.map(function (pk) {
+        return { x: pk.x, y: pk.intensity };
+      });
+
+      if (!chartBase.canvas) chartBase.canvas = document.createElement('canvas');
+      chartBase.geom = S.plot.lineChart(chartBase.canvas, {
+        size: { w: w, h: h, dpr: dpr },
+        series: [{ x: det.lambdaNm, y: det.intensity, color: '#269db8', width: 2, glow: 6 }],
+        xMin: lo, xMax: hi, yMin: 0, yMax: 1.05,
+        xLabel: '波长 λ / nm',
+        yLabel: '归一化强度',
+        xTickCount: 6,
+        markers: markers,
+        points: points,
+        cursor: null
+      });
+      chartBase.view = view;
+      chartBase.showTheory = state.showTheory;
+      chartBase.theme = theme;
+      chartBase.w = w;
+      chartBase.h = h;
+      chartBase.dpr = dpr;
+      $('chartMeta').textContent = 'λ ' + Math.round(lo) + '–' + Math.round(hi) + ' nm · ' + view.p.samples + ' 点';
     }
-    lo = Math.max(300, lo);
-    hi = Math.min(1100, hi);
-    if (!(hi > lo)) { lo = 380; hi = 780; }
+
+    chartGeom = chartBase.geom;
+    c.save();
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.drawImage(chartBase.canvas, 0, 0);
+    c.restore();
 
     const cursor = state.cursor.lambda;
-    let cursorY = NaN;
     if (Number.isFinite(cursor)) {
+      let cursorY = NaN;
       const iv = S.recognize.interpDetector(det, cursor);
       if (iv != null) cursorY = iv;
+      S.plot.drawCursor(c, chartGeom, { x: cursor, y: cursorY });
     }
-    const markers = state.showTheory ? det.markers.map(function (m) {
-      return { x: m.nm };
-    }) : [];
-    let displayPeaks = det.peaks.filter(function (pk) {
-      return pk.intensity >= 0.05 && pk.x >= lo && pk.x <= hi;
-    });
-    // 连续背景上的密集局部极大会遮住曲线，只稀疏显示标记；原始数据与峰检测结果保留。
-    if (typeof view.source.continuum === 'function') {
-      const spacingNm = (hi - lo) * 24 / Math.max(1, canvas.clientWidth - 88);
-      const selected = [];
-      displayPeaks.sort(function (a, b) { return b.intensity - a.intensity; }).forEach(function (pk) {
-        if (selected.length < 8 && selected.every(function (other) { return Math.abs(other.x - pk.x) >= spacingNm; })) selected.push(pk);
-      });
-      displayPeaks = selected;
-    }
-    const points = displayPeaks.map(function (pk) {
-      return { x: pk.x, y: pk.intensity };
-    });
-
-    chartGeom = S.plot.lineChart(canvas, {
-      series: [{ x: det.lambdaNm, y: det.intensity, color: '#269db8', width: 2, glow: 6 }],
-      xMin: lo, xMax: hi, yMin: 0, yMax: 1.05,
-      xLabel: '波长 λ / nm',
-      yLabel: '归一化强度',
-      xTickCount: 6,
-      markers: markers,
-      points: points,
-      cursor: Number.isFinite(cursor) ? { x: cursor, y: cursorY } : null
-    });
-    $('chartMeta').textContent = 'λ ' + Math.round(lo) + '–' + Math.round(hi) + ' nm · ' + view.p.samples + ' 点';
   }
 
   /* ---------------- 查询与读数 ---------------- */
@@ -5045,9 +5413,12 @@ THE SOFTWARE.
   }
 
   function refreshCursorViews() {
+    cancelCursorRefresh();
     if (!view) return;
-    drawChart();
-    drawDetectorImage();
+    if (isBenchView()) {
+      drawChart();
+      drawDetectorImage();
+    }
     updateReadout();
   }
 
@@ -5061,7 +5432,7 @@ THE SOFTWARE.
       const X = e.clientX - rect.left;
       if (X < chartGeom.left || X > chartGeom.right) return;
       state.cursor.lambda = chartGeom.fromPx(X);
-      refreshCursorViews();
+      scheduleCursorRefresh();
     });
     chart.addEventListener('mouseleave', function () {
       if (state.cursor.pinned) return;
@@ -5100,7 +5471,7 @@ THE SOFTWARE.
       const lam = detLambda(e);
       if (lam == null) return;
       state.cursor.lambda = lam;
-      refreshCursorViews();
+      scheduleCursorRefresh();
     });
     detCanvas.addEventListener('mouseleave', function () {
       if (state.cursor.pinned) return;
@@ -5122,6 +5493,7 @@ THE SOFTWARE.
   }
 
   function doQuery() {
+    cancelCursorRefresh();
     const v = parseFloat($('queryInput').value);
     if (!Number.isFinite(v)) {
       $('queryResult').textContent = '请输入有效波长（nm）。';
@@ -5276,41 +5648,55 @@ THE SOFTWARE.
     });
     $('themeBtn').addEventListener('click', toggleTheme);
     $('guideBtn').addEventListener('click', openGuide);
-    $('guideClose').addEventListener('click', closeGuide);
+    $('guideClose').addEventListener('click', function () { closeGuide(false); });
     $('guidePrev').addEventListener('click', function () {
       if (guideIndex > 0) { guideIndex--; renderGuide(); }
     });
+    $('guideRestart').addEventListener('click', function () {
+      guideIndex = 0;
+      guideCompleted = false;
+      renderGuide();
+    });
     $('guideNext').addEventListener('click', function () {
       if (guideIndex < GUIDE_STEPS.length - 1) { guideIndex++; renderGuide(); }
-      else closeGuide();
+      else closeGuide(true);
     });
     $('guideApply').addEventListener('click', function () {
       if (GUIDE_STEPS[guideIndex]) GUIDE_STEPS[guideIndex].run();
+      collapseGuideToBar();
     });
-    $('guideModal').addEventListener('click', function (e) {
-      if (e.target === this) closeGuide();
-    });
-    $('guideModal').addEventListener('keydown', function (e) {
-      if (e.key !== 'Tab' || e.altKey || e.ctrlKey || e.metaKey || !isGuideOpen()) return;
-      const focusables = getGuideFocusable(this);
-      if (!focusables.length) return;
-      const first = focusables[0];
-      const last = focusables[focusables.length - 1];
-      const active = document.activeElement;
-      if (e.shiftKey) {
-        if (active === first || !this.contains(active)) {
-          e.preventDefault();
-          last.focus();
-        }
-      } else if (active === last || !this.contains(active)) {
-        e.preventDefault();
-        first.focus();
+    $('guideBarPrev').addEventListener('click', function () {
+      if (guideIndex > 0) {
+        guideIndex--;
+        renderGuide();
+        if (GUIDE_STEPS[guideIndex]) GUIDE_STEPS[guideIndex].run();
       }
     });
+    $('guideBarRun').addEventListener('click', function () {
+      if (GUIDE_STEPS[guideIndex]) GUIDE_STEPS[guideIndex].run();
+    });
+    $('guideBarNext').addEventListener('click', function () {
+      if (guideIndex < GUIDE_STEPS.length - 1) {
+        guideIndex++;
+        renderGuide();
+        if (GUIDE_STEPS[guideIndex]) GUIDE_STEPS[guideIndex].run();
+      } else {
+        closeGuide(true);
+      }
+    });
+    $('guideBarExpand').addEventListener('click', openGuide);
+    $('guideBarClose').addEventListener('click', function () { closeGuide(false); });
+    $('guideModal').addEventListener('click', function (e) {
+      if (e.target === this) closeGuide(false);
+    });
     document.addEventListener('keydown', function (e) {
+      if (e.key === 'Tab' && !e.altKey && !e.ctrlKey && !e.metaKey && isGuideModalOpen()) {
+        trapGuideFocus(e);
+        return;
+      }
       if (e.key !== 'Escape') return;
-      if (isGuideOpen()) {
-        closeGuide();
+      if (isGuideActive()) {
+        closeGuide(false);
         return;
       }
       if (document.body.dataset.presentation === 'true') setPresentation(false);
@@ -5414,6 +5800,7 @@ THE SOFTWARE.
   }
 
   function resetAll() {
+    cancelCursorRefresh();
     state.sourceId = DEFAULTS.sourceId;
     state.params = Object.assign({}, DEFAULTS.params);
     state.noisePct = DEFAULTS.noisePct;
@@ -5566,6 +5953,7 @@ THE SOFTWARE.
 
   function buildCompareTable() {
     const box = $('compareTable');
+    if (S.labs && S.labs.enhanceScrollableTables) S.labs.enhanceScrollableTables(box);
     const a = compare.A ? buildView(compare.A) : null;
     const b = compare.B ? buildView(compare.B) : null;
     if (!a && !b) { box.innerHTML = ''; return; }
@@ -5591,9 +5979,30 @@ THE SOFTWARE.
       }).join('') + '</tbody></table>';
   }
 
+  /* ---------------- 状态提示 Toast ---------------- */
+
+  let toastTimer = 0;
+
+  function showStatus(message, durationMs) {
+    const el = $('appToast');
+    if (!el) return;
+    clearTimeout(toastTimer);
+    el.textContent = message || '';
+    if (!message) return;
+    const ms = durationMs == null ? 3600 : durationMs;
+    if (ms > 0) {
+      toastTimer = setTimeout(function () {
+        el.textContent = '';
+        toastTimer = 0;
+      }, ms);
+    }
+  }
+
   /* ---------------- 演示向导 ---------------- */
 
+  let guideMode = 'closed'; // 'closed' | 'modal' | 'bar'
   let guideIndex = 0;
+  let guideCompleted = false;
   let guideReturnFocus = null;
   let GUIDE_STEPS = [];
 
@@ -5652,43 +6061,94 @@ THE SOFTWARE.
     ];
   }
 
+  function trapGuideFocus(e) {
+    const modal = $('guideModal');
+    const items = getGuideFocusable(modal);
+    if (!items.length) return;
+    const first = items[0], last = items[items.length - 1];
+    const active = document.activeElement;
+    if (e.shiftKey) {
+      if (active === first || !modal.contains(active)) {
+        e.preventDefault();
+        last.focus();
+      }
+    } else if (active === last || !modal.contains(active)) {
+      e.preventDefault();
+      first.focus();
+    }
+  }
+
   function renderGuide() {
     const step = GUIDE_STEPS[guideIndex];
+    const isFirst = guideIndex === 0;
+    const isLast = guideIndex === GUIDE_STEPS.length - 1;
     $('guideDots').innerHTML = GUIDE_STEPS.map(function (_, i) {
       return '<i class="' + (i === guideIndex ? 'active' : '') + '"></i>';
     }).join('');
     $('guideStepTitle').textContent = (guideIndex + 1) + '. ' + step.title;
     $('guideStepText').textContent = step.text;
     const prevBtn = $('guidePrev');
-    const disablePrev = guideIndex === 0;
-    if (disablePrev && document.activeElement === prevBtn) {
+    const restartBtn = $('guideRestart');
+    const barPrevBtn = $('guideBarPrev');
+    if (isFirst && document.activeElement === prevBtn) {
       $('guideNext').focus();
     }
-    prevBtn.disabled = disablePrev;
-    $('guideNext').textContent = guideIndex === GUIDE_STEPS.length - 1 ? '完成' : '下一步';
+    if (isFirst && document.activeElement === restartBtn) {
+      $('guideApply').focus();
+    }
+    if (isFirst && document.activeElement === barPrevBtn) {
+      $('guideBarNext').focus();
+    }
+    prevBtn.disabled = isFirst;
+    restartBtn.classList.toggle('hidden', isFirst);
+    $('guideNext').textContent = isLast ? '完成' : '下一步';
     $('guideFoot').textContent = '第 ' + (guideIndex + 1) + ' / ' + GUIDE_STEPS.length +
-      ' 步 · 点"执行这一步"会自动切换页面并设好参数';
+      ' 步 · 点"执行这一步"会折叠为底部控制栏，方便直接观察画面变化';
+    $('guideBarStep').textContent = (guideIndex + 1) + ' / ' + GUIDE_STEPS.length;
+    $('guideBarTitle').textContent = step.title;
+    barPrevBtn.disabled = isFirst;
+    $('guideBarNext').textContent = isLast ? '完成' : '下一步';
   }
 
   function openGuide() {
     const modal = $('guideModal');
-    if (!isGuideOpen()) {
+    const bar = $('guideBar');
+    if (guideCompleted) {
+      guideIndex = 0;
+      guideCompleted = false;
+    }
+    if (!isGuideActive()) {
       const active = document.activeElement;
-      guideReturnFocus = (active && active instanceof HTMLElement && active !== document.body && !modal.contains(active))
+      guideReturnFocus = (active && active instanceof HTMLElement && active !== document.body && !modal.contains(active) && !bar.contains(active))
         ? active
         : $('guideBtn');
     }
-    guideIndex = 0;
+    guideMode = 'modal';
+    bar.classList.add('hidden');
     renderGuide();
     modal.classList.remove('hidden');
     setGuideBackgroundInert(true);
     $('guideClose').focus();
   }
 
-  function closeGuide() {
-    const modal = $('guideModal');
-    if (modal.classList.contains('hidden')) return;
-    modal.classList.add('hidden');
+  function collapseGuideToBar() {
+    guideMode = 'bar';
+    $('guideModal').classList.add('hidden');
+    renderGuide();
+    $('guideBar').classList.remove('hidden');
+    setNavOpen(document.body.dataset.navOpen === 'true');
+    $('guideBarNext').focus();
+  }
+
+  function closeGuide(completed) {
+    if (!isGuideActive()) return;
+    guideMode = 'closed';
+    $('guideModal').classList.add('hidden');
+    $('guideBar').classList.add('hidden');
+    if (completed) {
+      guideCompleted = true;
+      guideIndex = 0;
+    }
     setNavOpen(document.body.dataset.navOpen === 'true');
     const target = guideReturnFocus;
     guideReturnFocus = null;
@@ -5741,7 +6201,9 @@ THE SOFTWARE.
     reset: resetAll,
     paintRanges: paintAllRanges,
     esc: esc,
-    scheduleRender: scheduleRender
+    scheduleRender: scheduleRender,
+    setView: setView,
+    showStatus: showStatus
   };
 
   function init() {
@@ -5753,6 +6215,7 @@ THE SOFTWARE.
     applyTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light');
     render();
     if (S.labs) S.labs.init(appApi);
+    if (S.labs && S.labs.enhanceScrollableTables) S.labs.enhanceScrollableTables($('compareTable'));
     paintAllRanges();
     updateCompare();
     const initial = (location.hash || '').replace('#', '');
@@ -5761,6 +6224,7 @@ THE SOFTWARE.
       setNavOpen(document.body.dataset.navOpen === 'true');
       clearTimeout(resizeTimer);
       resizeTimer = setTimeout(function () {
+        invalidateCanvasCaches();
         render();
         if (S.labs && S.labs.onResize) S.labs.onResize();
       }, 160);
