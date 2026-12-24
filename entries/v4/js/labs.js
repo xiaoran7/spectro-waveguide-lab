@@ -55,6 +55,54 @@
         '<div class="stat-value' + cls + '">' + it[1] + '</div></div>';
     }).join('');
   }
+  const TABLE_WRAP_LABELS = {
+    compareTable: '方案 A / B 对比指标表',
+    grTable: '光栅各级衍射光斑数据表',
+    wgTable: 'AR 衍射光波导三色耦合数据表',
+    resTable: '双谱线分辨参数组合对比表',
+    recEvidence: '识别谱峰匹配证据表',
+    blTable: '隐藏光源盲测结果表',
+    valTable: '模型验证理论与仿真对照表',
+    engTask1: '任务一 · 可见光光谱仪设计方案对比表',
+    engTask2: '任务二 · 相邻谱线分辨设计对比表'
+  };
+
+  function nearestHeadingText(el) {
+    const stop = typeof document !== 'undefined' ? document.body : null;
+    for (let cur = el; cur && cur !== stop; cur = cur.parentElement) {
+      for (let prev = cur.previousElementSibling; prev; prev = prev.previousElementSibling) {
+        if (/^H[23]$/.test(prev.tagName)) {
+          const text = (prev.textContent || '').trim();
+          if (text) return text;
+        }
+        if (prev.querySelectorAll) {
+          const nested = prev.querySelectorAll('h2, h3');
+          if (nested.length) {
+            const text = (nested[nested.length - 1].textContent || '').trim();
+            if (text) return text;
+          }
+        }
+      }
+    }
+    return '';
+  }
+
+  function enhanceScrollableTables(root) {
+    const scope = root || (typeof document !== 'undefined' ? document : null);
+    if (!scope) return;
+    const nodes = scope.matches && scope.matches('.table-wrap')
+      ? [scope]
+      : (scope.querySelectorAll ? Array.prototype.slice.call(scope.querySelectorAll('.table-wrap')) : []);
+    nodes.forEach(function (el) {
+      if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '0');
+      if (!el.hasAttribute('role')) el.setAttribute('role', 'region');
+      if (!(el.getAttribute('aria-label') || '').trim()) {
+        const label = (el.id && TABLE_WRAP_LABELS[el.id]) || nearestHeadingText(el) || '可滚动数据表';
+        el.setAttribute('aria-label', label);
+      }
+    });
+  }
+
   function tableHTML(headers, rows) {
     const head = '<thead><tr>' + headers.map(function (h) {
       const label = typeof h === 'string' ? h : h.label;
@@ -182,6 +230,28 @@
     </div>
     <div class="lab-plot">
       <div class="plot-head"><span>双线光谱（当前仪器）</span><span class="head-tools"><span class="mono" id="resMeta">—</span><button type="button" class="png-btn" data-png="resCanvas" data-png-name="双线光谱">PNG</button></span></div>
+      <div class="res-param-bar" id="resParamBar" role="group" aria-label="分辨本领实时仪器参数">
+        <div class="res-param-item">
+          <div class="field-head"><label for="resLinesPerMm">刻线密度</label><output id="resLinesPerMmOut">600 条/mm</output></div>
+          <input type="range" id="resLinesPerMm" min="300" max="1000" step="10" value="600">
+        </div>
+        <div class="res-param-item">
+          <div class="field-head"><label for="resIllumWidthMm">照明宽度</label><output id="resIllumWidthMmOut">20 mm</output></div>
+          <input type="range" id="resIllumWidthMm" min="5" max="30" step="1" value="20">
+        </div>
+        <div class="res-param-item">
+          <div class="field-head"><label for="resSlitWidthMm">入射狭缝</label><output id="resSlitWidthMmOut">0.10 mm</output></div>
+          <input type="range" id="resSlitWidthMm" min="0.05" max="1.00" step="0.01" value="0.10">
+        </div>
+        <div class="res-param-item">
+          <div class="field-head"><label for="resDistanceMm">探测距 L</label><output id="resDistanceMmOut">200 mm</output></div>
+          <input type="range" id="resDistanceMm" min="100" max="300" step="5" value="200">
+        </div>
+        <div class="res-param-item">
+          <div class="field-head"><label for="resDetectorWidthMm">探测器宽</label><output id="resDetectorWidthMmOut">60 mm</output></div>
+          <input type="range" id="resDetectorWidthMm" min="10" max="200" step="1" value="60">
+        </div>
+      </div>
       <canvas id="resCanvas" class="res-canvas" role="img" aria-label="当前仪器双线分辨光谱曲线">双谱线在当前仪器参数下的合成光强分布曲线。</canvas>
       <div class="stat-grid" id="resStats"></div>
       <div class="table-wrap" id="resTable"></div>
@@ -295,6 +365,9 @@
      'grLam', 'grLpm', 'grL', 'grLamOut', 'grLpmOut', 'grLOut',
      'grCanvas', 'grTable', 'grMeta', 'grMulti', 'grLegend',
      'resPair', 'resCustom', 'resLam1', 'resLam2', 'resRefresh', 'resOptimize',
+     'resParamBar', 'resLinesPerMm', 'resLinesPerMmOut', 'resIllumWidthMm', 'resIllumWidthMmOut',
+     'resSlitWidthMm', 'resSlitWidthMmOut', 'resDistanceMm', 'resDistanceMmOut',
+     'resDetectorWidthMm', 'resDetectorWidthMmOut',
      'resCanvas', 'resStats', 'resTable', 'resMeta', 'resMsg',
      'dbGrid', 'recGenerate', 'recIdentify', 'recWide', 'recState', 'recCanvas', 'recChartTitle', 'recMeta', 'recReject', 'recScores', 'recEvidence',
      'blCount', 'blSeed', 'blRun', 'blExport', 'blState', 'blSummary', 'blTable',
@@ -349,6 +422,7 @@
     $('wgFov').textContent = result.fov > 0 ? `三色共同视场 ${deg(result.fov)}（${deg(result.lo)} 至 ${deg(result.hi)}）` : '当前镜片没有三色共同视场';
     $('wgCritical').textContent = `全反射临界角 ${deg(result.critical)}`;
     $('wgTable').innerHTML = tableHTML(['波长', '介质内角度', '导通入射角范围', '环境光出射角'], result.rows.map(r => [r.nm + ' nm', deg(r.theta), r.lo < r.hi ? `${deg(r.lo)} 至 ${deg(r.hi)}` : '无', deg(r.exit)]));
+    enhanceScrollableTables($('wgTable'));
     const exits = result.rows.map(r => r.exit).filter(x => x != null);
     $('wgRainbow').textContent = exits.length > 1 ? `当前有 ${exits.length} 种颜色出射，最外两束相差 ${deg(Math.max(...exits) - Math.min(...exits))}。` : `当前有 ${exits.length} 种颜色出射，不能形成多色角分离。`;
   }
@@ -380,6 +454,16 @@
     refs.resLam2.addEventListener('input', refreshRes);
     refs.resRefresh.addEventListener('click', refreshRes);
     refs.resOptimize.addEventListener('click', optimizeRes);
+    RES_PARAM_BINDINGS.forEach(function (item) {
+      const el = refs[item.id];
+      if (!el) return;
+      el.addEventListener('input', function () {
+        if (!app) return;
+        const patch = {};
+        patch[item.key] = Number(el.value);
+        app.applyConfig({ params: patch });
+      });
+    });
     refs.recGenerate.addEventListener('click', generateUnknown);
     refs.recIdentify.addEventListener('click', identifyUnknown);
     refs.recWide.addEventListener('click', function () {
@@ -534,6 +618,7 @@
       ['级次 m', '合法性', '理论角 θ / °', '理论位置 x / mm', '实测位置 x / mm', '实测角 / °', '相对误差', '状态'],
       rows
     );
+    enhanceScrollableTables(refs.grTable);
     refs.grMeta.textContent = 'λ=' + lam + ' nm · ' + lpm + ' 条/mm · L=' + L + ' mm';
 
     const lams = [430, 546, 650];
@@ -576,6 +661,27 @@
     if (v === '589') return [589.00, 589.59];
     const parts = v.split('/');
     return [Number(parts[0]), Number(parts[1])];
+  }
+
+  const RES_PARAM_BINDINGS = [
+    { id: 'resLinesPerMm', key: 'linesPerMm', fmt: function (v) { return Math.round(v) + ' 条/mm'; } },
+    { id: 'resIllumWidthMm', key: 'illumWidthMm', fmt: function (v) { return Math.round(v) + ' mm'; } },
+    { id: 'resSlitWidthMm', key: 'slitWidthMm', fmt: function (v) { return Number(v).toFixed(2) + ' mm'; } },
+    { id: 'resDistanceMm', key: 'distanceMm', fmt: function (v) { return Math.round(v) + ' mm'; } },
+    { id: 'resDetectorWidthMm', key: 'detectorWidthMm', fmt: function (v) { return Math.round(v) + ' mm'; } }
+  ];
+
+  function syncResControls() {
+    if (!app || !app.state || !app.state.params) return;
+    const params = app.state.params;
+    RES_PARAM_BINDINGS.forEach(function (item) {
+      const el = refs[item.id];
+      const out = refs[item.id + 'Out'];
+      const val = params[item.key];
+      if (el && val != null) el.value = val;
+      if (out && val != null) out.textContent = item.fmt(val);
+    });
+    if (refs.resParamBar && app.paintRanges) app.paintRanges(refs.resParamBar);
   }
 
   function refreshRes() {
@@ -669,6 +775,7 @@
       ['参数组合', '刻线密度', '狭缝 / mm', '探测器宽 / mm', 'FWHM / nm', '采样 / nm', '双线覆盖', '判定', '谷深比'],
       rows
     );
+    enhanceScrollableTables(refs.resTable);
   }
 
   function resCombos(l1, l2, currentP) {
@@ -846,9 +953,7 @@
     if (recogState.result && recogState.result.best) {
       const src = S.sources.get(recogState.result.best.id);
       if (src) {
-        const p = unk.p;
-        const p0 = Object.assign({}, p, { noise: 0 });
-        const tpl = P.computeDetector(p0, src, { seed: 11 });
+        const tpl = R.getReferenceTemplate(unk.p, src);
         series.push({ x: tpl.lambdaNm, y: tpl.intensity, color: '#c08b21', width: 1.3, dash: [5, 4], alpha: 0.9 });
       }
     }
@@ -897,6 +1002,7 @@
       ['实测峰 / nm', '参考线 / nm', '偏差 / nm', '相对强度'],
       rows
     );
+    enhanceScrollableTables(refs.recEvidence);
   }
 
   function runBlindTest() {
@@ -967,6 +1073,7 @@
       ['#', '真实光源', '识别结果', '匹配度', '判定'],
       rows
     );
+    enhanceScrollableTables(refs.blTable);
   }
 
   /* ---------------- 模型验证 ---------------- */
@@ -996,6 +1103,7 @@
       ['分组', '对比项', '理论值', '仿真值', '单位', '相对误差', '判定'],
       rows
     );
+    enhanceScrollableTables(refs.valTable);
     const c = v.conditions;
     refs.valConditions.textContent = '基准工况：' + c.linesPerMm + ' 条/mm，照明宽度 ' +
       c.illumWidthMm + ' mm，狭缝 ' + c.slitWidthMm.toFixed(2) + ' mm，L = ' +
@@ -1097,6 +1205,8 @@
       ['组合', '刻线密度', '狭缝 / mm', '探测器宽 / mm', '覆盖范围 / nm', '相对光通量', 'FWHM / nm', '判定', '谷深比'],
       rows2
     );
+    enhanceScrollableTables(refs.engTask1);
+    enhanceScrollableTables(refs.engTask2);
   }
 
   function engTask2Data() {
@@ -1123,8 +1233,13 @@
 
   function loadDesign(id) {
     const d = ENG_DESIGNS.filter(function (x) { return x.id === id; })[0];
-    if (!d) return;
+    if (!d || !app) return;
     app.applyConfig({ params: Object.assign({}, d.params) });
+    if (app.setView) app.setView('bench');
+    if (app.showStatus) {
+      app.showStatus('已载入' + d.name + '（' + d.params.linesPerMm + ' 条/mm · 狭缝 ' +
+        d.params.slitWidthMm.toFixed(2) + ' mm），已切换至光谱实验台');
+    }
   }
 
   function runEngBlind() {
@@ -1183,8 +1298,10 @@
     buildPanels();
     collectRefs();
     bindAll();
+    syncResControls();
     buildDB();
     buildEng();
+    enhanceScrollableTables(document);
     if (S.physicalDemo) S.physicalDemo.init(appApi);
   };
   L.activate = function (id) {
@@ -1193,7 +1310,7 @@
     else if (id === 'waveguide') runWaveguide();
     else if (id === 'ds') runDS();
     else if (id === 'grating') runGrating();
-    else if (id === 'resolution') refreshRes();
+    else if (id === 'resolution') { syncResControls(); refreshRes(); }
     else if (id === 'recognition') {
       drawDB();
       drawRecChart();
@@ -1210,6 +1327,7 @@
     } else if (name === 'blind') runBlindTest();
   };
   L.onInstrumentChange = function () {
+    syncResControls();
     if (activeId === 'resolution') refreshRes();
   };
   L.onResize = function () {
@@ -1220,6 +1338,7 @@
     else if (activeId === 'recognition') { recogState.dbDrawn = false; drawDB(); drawRecChart(); }
   };
 
+  L.enhanceScrollableTables = enhanceScrollableTables;
   L.formatValidationCSV = formatValidationCSV;
   S.labs = L;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -17,32 +17,6 @@ def number(raw,key,default,lo,hi):
     if not math.isfinite(v) or not lo<=v<=hi: raise ValueError(f'{key}需在{lo}—{hi}之间')
     return v
 
-# Numerical CDF of a normalized local sinc^2 line, truncated to +-20 zeros.
-_STEP=0.005
-_GRID=[-20+i*_STEP for i in range(8001)]
-_VAL=[(math.sin(math.pi*t)/(math.pi*t))**2 if t else 1 for t in _GRID]
-_CDF=[0.0]
-for _i in range(1,len(_GRID)):
-    _CDF.append(_CDF[-1]+(_VAL[_i-1]+_VAL[_i])*_STEP/2)
-_AREA=_CDF[-1]
-_CDF=[v/_AREA for v in _CDF]
-_ICDF=[0.0]
-for _i in range(1,len(_CDF)):
-    _ICDF.append(_ICDF[-1]+(_CDF[_i-1]+_CDF[_i])*_STEP/2)
-
-def cdf(t):
-    if t<=-20: return 0.0
-    if t>=20: return 1.0
-    a=(t+20)/_STEP; i=int(a); r=a-i
-    return _CDF[i]*(1-r)+_CDF[i+1]*r
-
-def integrated_cdf(t):
-    if t<=-20: return 0.0
-    if t>=20: return _ICDF[-1]+t-20
-    a=(t+20)/_STEP; i=int(a); r=a-i
-    # Integrate the piecewise-linear CDF locally.
-    return _ICDF[i]+_STEP*(_CDF[i]*r+(_CDF[i+1]-_CDF[i])*r*r/2)
-
 @lru_cache(maxsize=12)
 def _kernel_tables(half,step):
     n=math.ceil(2*half/step); step=2*half/n

@@ -361,3 +361,251 @@ export function createBiconvexLensGeometry(radius = 0.62, maxHalfThickness = 0.1
   geo.rotateZ(-Math.PI / 2);
   return geo;
 }
+
+export interface CameraGoal {
+  pos: THREE.Vector3;
+  target: THREE.Vector3;
+}
+
+export const CAMERA_GLIDE_LERP = 0.11;
+export const CAMERA_GLIDE_SNAP_EPSILON = 0.025;
+
+/** Steps camera position and controls target toward `goal`, snapping to `null` within `snapThreshold`. */
+export function stepCameraPresetGlide(
+  camera: THREE.Camera,
+  controls: { target: THREE.Vector3 },
+  goal: CameraGoal | null,
+  lerpFactor = CAMERA_GLIDE_LERP,
+  snapThreshold = CAMERA_GLIDE_SNAP_EPSILON
+): { active: boolean; nextGoal: CameraGoal | null } {
+  if (!goal) return { active: false, nextGoal: null };
+  camera.position.lerp(goal.pos, lerpFactor);
+  controls.target.lerp(goal.target, lerpFactor);
+  if (
+    camera.position.distanceTo(goal.pos) < snapThreshold &&
+    controls.target.distanceTo(goal.target) < snapThreshold
+  ) {
+    camera.position.copy(goal.pos);
+    controls.target.copy(goal.target);
+    return { active: true, nextGoal: null };
+  }
+  return { active: true, nextGoal: goal };
+}
+
+/** Projects a 3D anchor into clamped popover coordinates inside the viewport container. */
+export function computePopoverPosition(
+  worldPos: THREE.Vector3,
+  camera: THREE.Camera,
+  container: HTMLElement,
+  canvasHeight: number,
+  bottomMargin = 210,
+  cardWidth = 248
+): { left: number; top: number } | null {
+  const w = container.clientWidth || 860;
+  const pt = projectWorldToScreen(worldPos, camera, w, canvasHeight);
+  if (!pt) return null;
+  return {
+    left: Math.max(12, Math.min(w - cardWidth - 12, pt.x - cardWidth / 2)),
+    top: Math.max(54, Math.min(canvasHeight - bottomMargin, pt.y + 10))
+  };
+}
+
+/** Projects 3D world anchor points to viewport pins and hides pins outside safe screen bounds. */
+export function updateProjectedFloatingPins<TKey extends string>(options: {
+  container: HTMLElement;
+  camera: THREE.Camera;
+  canvasHeight: number;
+  anchors: Record<TKey, THREE.Vector3>;
+  pinElements: Record<TKey, HTMLElement | null>;
+  showPins: boolean;
+  isPinVisible?: (key: TKey) => boolean;
+}): void {
+  const { container, camera, canvasHeight, anchors, pinElements, showPins, isPinVisible } = options;
+  const w = container.clientWidth || 860;
+  (Object.keys(anchors) as TKey[]).forEach((key) => {
+    const el = pinElements[key];
+    if (!el) return;
+    const hidden = !showPins || (isPinVisible && !isPinVisible(key));
+    const pt = hidden ? null : projectWorldToScreen(anchors[key], camera, w, canvasHeight);
+    if (!pt || pt.x < 28 || pt.x > w - 28 || pt.y < 52 || pt.y > canvasHeight - 42) {
+      el.style.opacity = "0";
+      el.style.pointerEvents = "none";
+      return;
+    }
+    el.style.opacity = "1";
+    el.style.pointerEvents = "auto";
+    el.style.left = `${pt.x.toFixed(1)}px`;
+    el.style.top = `${pt.y.toFixed(1)}px`;
+  });
+}
+
+/** Returns whether the user prefers reduced motion. */
+export function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+}
+
+export interface PulseMeshItem {
+  mesh: { visible: boolean };
+}
+
+/** Delegates optical pulse updates when motion is active, or hides visible pulse meshes otherwise. */
+export function stepOpticalPulses<TPulse extends PulseMeshItem>(
+  pulses: readonly TPulse[],
+  motionEnabled: boolean,
+  onAnimate: (pulses: readonly TPulse[]) => void,
+  reducedMotion: boolean = prefersReducedMotion()
+): boolean {
+  if (motionEnabled && !reducedMotion) {
+    onAnimate(pulses);
+    return true;
+  }
+  if (pulses.some((p) => p.mesh.visible)) {
+    for (const p of pulses) p.mesh.visible = false;
+    return true;
+  }
+  return false;
+}
+
+export interface ViewportControlsLike {
+  target: THREE.Vector3;
+  update: () => boolean;
+  dispose: () => void;
+  addEventListener: (type: "start" | "change", listener: () => void) => void;
+  removeEventListener: (type: "start" | "change", listener: () => void) => void;
+}
+
+export interface ViewportInputHandlers {
+  onPointerDown: (ev: PointerEvent) => void;
+  onPointerMove: (ev: PointerEvent) => void;
+  onPointerUp: (ev: PointerEvent) => void;
+  onKeyDown: (ev: KeyboardEvent) => void;
+}
+
+/** Wires OrbitControls, pointer/keyboard listeners, and ResizeObserver, returning a teardown callback. */
+export function bindViewportListeners(
+  options: ViewportInputHandlers & {
+    container: HTMLElement;
+    domElement: HTMLElement;
+    studio: Pick<StudioRendererBundle, "resize">;
+    canvasHeight: number;
+    controls: Pick<ViewportControlsLike, "addEventListener" | "removeEventListener">;
+    onControlStart: () => void;
+    onControlChange: () => void;
+    onResize: () => void;
+  }
+): () => void {
+  const { container, domElement, studio, canvasHeight, controls, onControlStart, onControlChange, onResize } = options;
+  const domEvents: ReadonlyArray<readonly [string, EventListener]> = [
+    ["pointerdown", options.onPointerDown as EventListener],
+    ["pointermove", options.onPointerMove as EventListener],
+    ["pointerup", options.onPointerUp as EventListener],
+    ["pointercancel", options.onPointerUp as EventListener],
+    ["keydown", options.onKeyDown as EventListener]
+  ];
+  controls.addEventListener("start", onControlStart);
+  controls.addEventListener("change", onControlChange);
+  for (const [ev, fn] of domEvents) domElement.addEventListener(ev, fn);
+
+  const resizeObserver = new ResizeObserver(() => {
+    studio.resize(container.clientWidth || 860, canvasHeight);
+    onResize();
+  });
+  resizeObserver.observe(container);
+
+  return () => {
+    resizeObserver.disconnect();
+    controls.removeEventListener("start", onControlStart);
+    controls.removeEventListener("change", onControlChange);
+    for (const [ev, fn] of domEvents) domElement.removeEventListener(ev, fn);
+  };
+}
+
+/** Mounts shared 3D viewport listeners, ResizeObserver, RAF loop, and cleanup for a studio canvas. */
+export function mountStudioViewport<
+  TKey extends string,
+  TState extends {
+    camera: THREE.Camera;
+    controls: ViewportControlsLike;
+    camGoal: CameraGoal | null;
+    pulses: readonly PulseMeshItem[];
+    needsRender: boolean;
+  }
+>(
+  options: ViewportInputHandlers & {
+    container: HTMLElement;
+    studio: StudioRendererBundle;
+    controls: ViewportControlsLike;
+    canvasHeight: number;
+    descId: string;
+    getState: () => TState | null;
+    getPinAnchors: (st: TState) => Record<TKey, THREE.Vector3>;
+    pinElements: Record<TKey, HTMLElement | null>;
+    getShowPins: () => boolean;
+    isPinVisible?: (key: TKey) => boolean;
+    getMotionEnabled: () => boolean;
+    onAnimatePulses: (pulses: TState["pulses"]) => void;
+    onStep?: (st: TState) => boolean;
+    onDispose: () => void;
+  }
+): () => void {
+  const { container, studio, controls, canvasHeight, descId, getState } = options;
+  const domEl = studio.renderer.domElement;
+  domEl.tabIndex = 0;
+  domEl.setAttribute("role", "application");
+  domEl.setAttribute("aria-describedby", descId);
+  domEl.classList.add("accessible-canvas", "accessible-canvas-interactive");
+
+  const markDirty = () => {
+    const st = getState();
+    if (st) st.needsRender = true;
+  };
+  const unbind = bindViewportListeners({
+    ...options,
+    domElement: domEl,
+    onControlStart: () => { const st = getState(); if (st) { st.camGoal = null; st.needsRender = true; } },
+    onControlChange: markDirty,
+    onResize: markDirty
+  });
+
+  let rafId = 0;
+  const prefersReduced = prefersReducedMotion();
+  const tick = () => {
+    rafId = requestAnimationFrame(tick);
+    if (document.hidden) return;
+    const st = getState();
+    if (!st) return;
+
+    let activeFrame = st.needsRender;
+    const glide = stepCameraPresetGlide(st.camera, st.controls, st.camGoal);
+    st.camGoal = glide.nextGoal;
+    const stepped = options.onStep?.(st) ?? false;
+    const damped = controls.update();
+    if (glide.active || stepped || damped) activeFrame = true;
+    if (stepOpticalPulses(st.pulses, options.getMotionEnabled(), options.onAnimatePulses, prefersReduced)) {
+      activeFrame = true;
+    }
+
+    if (activeFrame) {
+      st.needsRender = false;
+      studio.composer.render();
+      updateProjectedFloatingPins({
+        container, camera: st.camera, canvasHeight,
+        anchors: options.getPinAnchors(st), pinElements: options.pinElements,
+        showPins: options.getShowPins(), isPinVisible: options.isPinVisible
+      });
+    }
+  };
+  tick();
+
+  return () => {
+    cancelAnimationFrame(rafId);
+    unbind();
+    controls.dispose();
+    options.onDispose();
+    studio.dispose();
+  };
+}

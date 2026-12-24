@@ -44,7 +44,35 @@
   let view = null;
   let chartGeom = null;
   let rafId = 0;
+  let cursorRafId = 0;
   let resizeTimer = 0;
+
+  const detectorBase = { canvas: null, view: null, showTheory: null, theme: null, w: 0, h: 0, dpr: 0 };
+  const chartBase = { canvas: null, view: null, showTheory: null, theme: null, w: 0, h: 0, dpr: 0, geom: null };
+
+  function currentTheme() {
+    return document.documentElement.getAttribute('data-theme') || 'light';
+  }
+
+  function invalidateCanvasCaches() {
+    detectorBase.view = null;
+    chartBase.view = null;
+  }
+
+  function cancelCursorRefresh() {
+    if (cursorRafId) {
+      cancelAnimationFrame(cursorRafId);
+      cursorRafId = 0;
+    }
+  }
+
+  function scheduleCursorRefresh() {
+    if (cursorRafId) return;
+    cursorRafId = requestAnimationFrame(function () {
+      cursorRafId = 0;
+      refreshCursorViews();
+    });
+  }
 
   /* ---------------- 数据与渲染上下文 ---------------- */
 
@@ -79,6 +107,8 @@
   }
 
   function render() {
+    cancelCursorRefresh();
+    invalidateCanvasCaches();
     view = makeView();
     updateSourceUI();
     updateChips();
@@ -128,11 +158,53 @@
     return (document.body.dataset.view || 'bench') === 'bench';
   }
 
+  function isGuideModalOpen() {
+    return guideMode === 'modal';
+  }
+
+  function isGuideActive() {
+    return guideMode !== 'closed';
+  }
+
+  function isElementVisible(el) {
+    if (!el || !el.isConnected) return false;
+    if (el.hidden || el.closest('[hidden], .hidden, [inert]')) return false;
+    const style = window.getComputedStyle(el);
+    if (style.display === 'none' || style.visibility === 'hidden') return false;
+    return el.getClientRects().length > 0;
+  }
+
+  function getGuideFocusable(modal) {
+    if (!modal) return [];
+    return Array.from(modal.querySelectorAll(
+      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+    )).filter(isElementVisible);
+  }
+
+  function setGuideBackgroundInert(inert) {
+    const skipLink = document.querySelector('.skip-link');
+    const mainNav = $('mainNav');
+    const navBackdrop = $('navBackdrop');
+    const appShell = document.querySelector('.app-shell');
+    if (skipLink) skipLink.inert = inert;
+    if (mainNav) mainNav.inert = inert;
+    if (navBackdrop) navBackdrop.inert = inert;
+    if (appShell) appShell.inert = inert;
+  }
+
   function setNavOpen(open) {
     const drawer = window.matchMedia('(max-width: 1000px)').matches;
     document.body.dataset.navOpen = String(open && drawer);
     $('navToggle').setAttribute('aria-expanded', String(open && drawer));
     $('navToggle').setAttribute('aria-label', open && drawer ? '关闭实验导航' : '展开实验导航');
+    if (isGuideModalOpen()) {
+      setGuideBackgroundInert(true);
+      return;
+    }
+    const skipLink = document.querySelector('.skip-link');
+    const navBackdrop = $('navBackdrop');
+    if (skipLink) skipLink.inert = false;
+    if (navBackdrop) navBackdrop.inert = false;
     $('mainNav').inert = drawer && !open;
     document.querySelector('.app-shell').inert = drawer && open;
   }
@@ -172,7 +244,7 @@
       else b.removeAttribute('aria-current');
     });
     window.scrollTo(0, 0);
-    if (wasMobileNav) $('workspaceTitle').focus({ preventScroll: true });
+    if (wasMobileNav && !isGuideModalOpen()) $('workspaceTitle').focus({ preventScroll: true });
     $('backToBench').hidden = id === 'bench';
     if (id === 'bench') {
       if (S.labs) S.labs.activate('bench');
@@ -198,6 +270,7 @@
 
   function applyTheme(theme) {
     document.documentElement.setAttribute('data-theme', theme);
+    invalidateCanvasCaches();
     $('themeLabel').textContent = theme === 'light' ? '深色' : '浅色';
     $('themeIco').textContent = theme === 'light' ? '◑' : '◐';
     $('themeBtn').setAttribute('aria-label', theme === 'light' ? '切换到深色主题' : '切换到浅色主题');
@@ -243,105 +316,133 @@
   function drawDetectorImage() {
     const canvas = $('detectorCanvas');
     const prep = S.plot.prepare(canvas);
-    const c = prep.ctx, w = prep.w, h = prep.h;
+    const c = prep.ctx, w = prep.w, h = prep.h, dpr = prep.dpr;
     const p = view.p, det = view.det;
     const W = p.detectorWidthMm;
     const axisH = 19;
     const imgH = Math.max(20, h - axisH);
+    const theme = currentTheme();
+    const cacheHit = detectorBase.canvas &&
+      detectorBase.view === view &&
+      detectorBase.showTheory === state.showTheory &&
+      detectorBase.theme === theme &&
+      detectorBase.w === w &&
+      detectorBase.h === h &&
+      detectorBase.dpr === dpr &&
+      detectorBase.canvas.width === canvas.width &&
+      detectorBase.canvas.height === canvas.height;
 
-    c.fillStyle = '#0e1116';
-    c.fillRect(0, 0, w, h);
+    if (!cacheHit) {
+      if (!detectorBase.canvas) detectorBase.canvas = document.createElement('canvas');
+      const basePrep = S.plot.prepare(detectorBase.canvas, { w: w, h: h, dpr: dpr });
+      const bc = basePrep.ctx;
 
-    for (let x = 0; x < w; x++) {
-      const pixel = S.plot.strongestPixel(det.intensity, x, w);
-      const lam = det.lambdaNm[pixel], I = det.intensity[pixel];
-      let r = 8, g = 11, b = 15;
-      if (Number.isFinite(lam) && lam >= 350 && lam <= 820) {
-        const rgb = S.sources.wavelengthToRGB(lam);
-        r = rgb.r; g = rgb.g; b = rgb.b;
+      bc.fillStyle = '#0e1116';
+      bc.fillRect(0, 0, w, h);
+
+      for (let x = 0; x < w; x++) {
+        const pixel = S.plot.strongestPixel(det.intensity, x, w);
+        const lam = det.lambdaNm[pixel], I = det.intensity[pixel];
+        let r = 8, g = 11, b = 15;
+        if (Number.isFinite(lam) && lam >= 350 && lam <= 820) {
+          const rgb = S.sources.wavelengthToRGB(lam);
+          r = rgb.r; g = rgb.g; b = rgb.b;
+        }
+        const br = Math.pow(Math.max(0, Math.min(1, I)), 0.72);
+        bc.fillStyle = 'rgb(' + Math.round(r * br) + ',' + Math.round(g * br) + ',' + Math.round(b * br) + ')';
+        bc.fillRect(x, 0, 1, imgH);
       }
-      const br = Math.pow(Math.max(0, Math.min(1, I)), 0.72);
-      c.fillStyle = 'rgb(' + Math.round(r * br) + ',' + Math.round(g * br) + ',' + Math.round(b * br) + ')';
-      c.fillRect(x, 0, 1, imgH);
+
+      const grad = bc.createLinearGradient(0, 0, 0, imgH);
+      grad.addColorStop(0, 'rgba(14,17,22,0.55)');
+      grad.addColorStop(0.45, 'rgba(14,17,22,0)');
+      grad.addColorStop(1, 'rgba(14,17,22,0.55)');
+      bc.fillStyle = grad;
+      bc.fillRect(0, 0, w, imgH);
+
+      // 探测器中心
+      bc.strokeStyle = 'rgba(255,255,255,0.12)';
+      bc.lineWidth = 1;
+      bc.beginPath();
+      bc.moveTo(w / 2 + 0.5, 0);
+      bc.lineTo(w / 2 + 0.5, imgH);
+      bc.stroke();
+      bc.fillStyle = 'rgba(152,161,172,0.6)';
+      bc.font = '9px "Cascadia Mono", Consolas, monospace';
+      bc.textAlign = 'left';
+      bc.textBaseline = 'top';
+      bc.fillText('λc', w / 2 + 4, 2);
+
+      // 坐标轴
+      let lo = Infinity, hi = -Infinity;
+      for (let i = 0; i < det.lambdaNm.length; i++) {
+        const lam = det.lambdaNm[i];
+        if (Number.isFinite(lam)) { lo = Math.min(lo, lam); hi = Math.max(hi, lam); }
+      }
+      lo = Math.max(300, lo);
+      hi = Math.min(1100, hi);
+      const ticks = S.plot.niceTicks(lo, hi, 6);
+      bc.font = '9px "Cascadia Mono", Consolas, monospace';
+      bc.textBaseline = 'top';
+      bc.textAlign = 'center';
+      for (let i = 0; i < ticks.length; i++) {
+        const lam = ticks[i];
+        if (lam < lo - 0.5 || lam > hi + 0.5) continue;
+        const y = P.yForLambda(p, lam, 1);
+        if (y == null || Math.abs(y) > W / 2) continue;
+        const x = (y / W + 0.5) * w;
+        bc.strokeStyle = 'rgba(255,255,255,0.22)';
+        bc.beginPath();
+        bc.moveTo(x + 0.5, imgH);
+        bc.lineTo(x + 0.5, imgH + 4);
+        bc.stroke();
+        bc.fillStyle = '#7f8894';
+        bc.fillText(Math.round(lam) + '', x, imgH + 5);
+      }
+      bc.fillStyle = '#5f6773';
+      bc.textAlign = 'right';
+      bc.fillText('nm', w - 2, imgH + 5);
+
+      // 谱峰标注
+      const peaks = det.peaks.slice().filter(function (pk) {
+        return pk.intensity >= 0.08 && pk.x >= lo && pk.x <= hi;
+      }).sort(function (a, b) { return b.intensity - a.intensity; });
+      const used = [];
+      for (let i = 0; i < peaks.length && used.length < 6; i++) {
+        const pk = peaks[i];
+        const y = P.yForLambda(p, pk.x, 1);
+        if (y == null || Math.abs(y) > W / 2) continue;
+        const x = (y / W + 0.5) * w;
+        if (used.some(function (u) { return Math.abs(u - x) < 46; })) continue;
+        used.push(x);
+        bc.strokeStyle = 'rgba(232,227,215,0.38)';
+        bc.beginPath();
+        bc.moveTo(x + 0.5, 0);
+        bc.lineTo(x + 0.5, 6);
+        bc.stroke();
+        const label = pk.x.toFixed(1);
+        bc.font = '9px "Cascadia Mono", Consolas, monospace';
+        const tw = bc.measureText(label).width;
+        bc.fillStyle = 'rgba(14,17,22,0.68)';
+        bc.fillRect(x - tw / 2 - 2, 1, tw + 4, 11);
+        bc.fillStyle = 'rgba(232,227,215,0.9)';
+        bc.textAlign = 'center';
+        bc.textBaseline = 'top';
+        bc.fillText(label, x, 2);
+      }
+
+      detectorBase.view = view;
+      detectorBase.showTheory = state.showTheory;
+      detectorBase.theme = theme;
+      detectorBase.w = w;
+      detectorBase.h = h;
+      detectorBase.dpr = dpr;
     }
 
-    const grad = c.createLinearGradient(0, 0, 0, imgH);
-    grad.addColorStop(0, 'rgba(14,17,22,0.55)');
-    grad.addColorStop(0.45, 'rgba(14,17,22,0)');
-    grad.addColorStop(1, 'rgba(14,17,22,0.55)');
-    c.fillStyle = grad;
-    c.fillRect(0, 0, w, imgH);
-
-    // 探测器中心
-    c.strokeStyle = 'rgba(255,255,255,0.12)';
-    c.lineWidth = 1;
-    c.beginPath();
-    c.moveTo(w / 2 + 0.5, 0);
-    c.lineTo(w / 2 + 0.5, imgH);
-    c.stroke();
-    c.fillStyle = 'rgba(152,161,172,0.6)';
-    c.font = '9px "Cascadia Mono", Consolas, monospace';
-    c.textAlign = 'left';
-    c.textBaseline = 'top';
-    c.fillText('λc', w / 2 + 4, 2);
-
-    // 坐标轴
-    let lo = Infinity, hi = -Infinity;
-    for (let i = 0; i < det.lambdaNm.length; i++) {
-      const lam = det.lambdaNm[i];
-      if (Number.isFinite(lam)) { lo = Math.min(lo, lam); hi = Math.max(hi, lam); }
-    }
-    lo = Math.max(300, lo);
-    hi = Math.min(1100, hi);
-    const ticks = S.plot.niceTicks(lo, hi, 6);
-    c.font = '9px "Cascadia Mono", Consolas, monospace';
-    c.textBaseline = 'top';
-    c.textAlign = 'center';
-    for (let i = 0; i < ticks.length; i++) {
-      const lam = ticks[i];
-      if (lam < lo - 0.5 || lam > hi + 0.5) continue;
-      const y = P.yForLambda(p, lam, 1);
-      if (y == null || Math.abs(y) > W / 2) continue;
-      const x = (y / W + 0.5) * w;
-      c.strokeStyle = 'rgba(255,255,255,0.22)';
-      c.beginPath();
-      c.moveTo(x + 0.5, imgH);
-      c.lineTo(x + 0.5, imgH + 4);
-      c.stroke();
-      c.fillStyle = '#7f8894';
-      c.fillText(Math.round(lam) + '', x, imgH + 5);
-    }
-    c.fillStyle = '#5f6773';
-    c.textAlign = 'right';
-    c.fillText('nm', w - 2, imgH + 5);
-
-    // 谱峰标注
-    const peaks = det.peaks.slice().filter(function (pk) {
-      return pk.intensity >= 0.08 && pk.x >= lo && pk.x <= hi;
-    }).sort(function (a, b) { return b.intensity - a.intensity; });
-    const used = [];
-    for (let i = 0; i < peaks.length && used.length < 6; i++) {
-      const pk = peaks[i];
-      const y = P.yForLambda(p, pk.x, 1);
-      if (y == null || Math.abs(y) > W / 2) continue;
-      const x = (y / W + 0.5) * w;
-      if (used.some(function (u) { return Math.abs(u - x) < 46; })) continue;
-      used.push(x);
-      c.strokeStyle = 'rgba(232,227,215,0.38)';
-      c.beginPath();
-      c.moveTo(x + 0.5, 0);
-      c.lineTo(x + 0.5, 6);
-      c.stroke();
-      const label = pk.x.toFixed(1);
-      c.font = '9px "Cascadia Mono", Consolas, monospace';
-      const tw = c.measureText(label).width;
-      c.fillStyle = 'rgba(14,17,22,0.68)';
-      c.fillRect(x - tw / 2 - 2, 1, tw + 4, 11);
-      c.fillStyle = 'rgba(232,227,215,0.9)';
-      c.textAlign = 'center';
-      c.textBaseline = 'top';
-      c.fillText(label, x, 2);
-    }
+    c.save();
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.drawImage(detectorBase.canvas, 0, 0);
+    c.restore();
 
     // 光标
     const lamC = state.cursor.lambda;
@@ -373,52 +474,84 @@
 
   function drawChart() {
     const canvas = $('chartCanvas');
+    const prep = S.plot.prepare(canvas);
+    const c = prep.ctx, w = prep.w, h = prep.h, dpr = prep.dpr;
     const det = view.det;
-    let lo = Infinity, hi = -Infinity;
-    for (let i = 0; i < det.lambdaNm.length; i++) {
-      const lam = det.lambdaNm[i];
-      if (Number.isFinite(lam)) { lo = Math.min(lo, lam); hi = Math.max(hi, lam); }
+    const theme = currentTheme();
+    const cacheHit = chartBase.canvas &&
+      chartBase.geom &&
+      chartBase.view === view &&
+      chartBase.showTheory === state.showTheory &&
+      chartBase.theme === theme &&
+      chartBase.w === w &&
+      chartBase.h === h &&
+      chartBase.dpr === dpr &&
+      chartBase.canvas.width === canvas.width &&
+      chartBase.canvas.height === canvas.height;
+
+    if (!cacheHit) {
+      let lo = Infinity, hi = -Infinity;
+      for (let i = 0; i < det.lambdaNm.length; i++) {
+        const lam = det.lambdaNm[i];
+        if (Number.isFinite(lam)) { lo = Math.min(lo, lam); hi = Math.max(hi, lam); }
+      }
+      lo = Math.max(300, lo);
+      hi = Math.min(1100, hi);
+      if (!(hi > lo)) { lo = 380; hi = 780; }
+
+      const markers = state.showTheory ? det.markers.map(function (m) {
+        return { x: m.nm };
+      }) : [];
+      let displayPeaks = det.peaks.filter(function (pk) {
+        return pk.intensity >= 0.05 && pk.x >= lo && pk.x <= hi;
+      });
+      // 连续背景上的密集局部极大会遮住曲线，只稀疏显示标记；原始数据与峰检测结果保留。
+      if (typeof view.source.continuum === 'function') {
+        const spacingNm = (hi - lo) * 24 / Math.max(1, w - 88);
+        const selected = [];
+        displayPeaks.sort(function (a, b) { return b.intensity - a.intensity; }).forEach(function (pk) {
+          if (selected.length < 8 && selected.every(function (other) { return Math.abs(other.x - pk.x) >= spacingNm; })) selected.push(pk);
+        });
+        displayPeaks = selected;
+      }
+      const points = displayPeaks.map(function (pk) {
+        return { x: pk.x, y: pk.intensity };
+      });
+
+      if (!chartBase.canvas) chartBase.canvas = document.createElement('canvas');
+      chartBase.geom = S.plot.lineChart(chartBase.canvas, {
+        size: { w: w, h: h, dpr: dpr },
+        series: [{ x: det.lambdaNm, y: det.intensity, color: '#269db8', width: 2, glow: 6 }],
+        xMin: lo, xMax: hi, yMin: 0, yMax: 1.05,
+        xLabel: '波长 λ / nm',
+        yLabel: '归一化强度',
+        xTickCount: 6,
+        markers: markers,
+        points: points,
+        cursor: null
+      });
+      chartBase.view = view;
+      chartBase.showTheory = state.showTheory;
+      chartBase.theme = theme;
+      chartBase.w = w;
+      chartBase.h = h;
+      chartBase.dpr = dpr;
+      $('chartMeta').textContent = 'λ ' + Math.round(lo) + '–' + Math.round(hi) + ' nm · ' + view.p.samples + ' 点';
     }
-    lo = Math.max(300, lo);
-    hi = Math.min(1100, hi);
-    if (!(hi > lo)) { lo = 380; hi = 780; }
+
+    chartGeom = chartBase.geom;
+    c.save();
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.drawImage(chartBase.canvas, 0, 0);
+    c.restore();
 
     const cursor = state.cursor.lambda;
-    let cursorY = NaN;
     if (Number.isFinite(cursor)) {
+      let cursorY = NaN;
       const iv = S.recognize.interpDetector(det, cursor);
       if (iv != null) cursorY = iv;
+      S.plot.drawCursor(c, chartGeom, { x: cursor, y: cursorY });
     }
-    const markers = state.showTheory ? det.markers.map(function (m) {
-      return { x: m.nm };
-    }) : [];
-    let displayPeaks = det.peaks.filter(function (pk) {
-      return pk.intensity >= 0.05 && pk.x >= lo && pk.x <= hi;
-    });
-    // 连续背景上的密集局部极大会遮住曲线，只稀疏显示标记；原始数据与峰检测结果保留。
-    if (typeof view.source.continuum === 'function') {
-      const spacingNm = (hi - lo) * 24 / Math.max(1, canvas.clientWidth - 88);
-      const selected = [];
-      displayPeaks.sort(function (a, b) { return b.intensity - a.intensity; }).forEach(function (pk) {
-        if (selected.length < 8 && selected.every(function (other) { return Math.abs(other.x - pk.x) >= spacingNm; })) selected.push(pk);
-      });
-      displayPeaks = selected;
-    }
-    const points = displayPeaks.map(function (pk) {
-      return { x: pk.x, y: pk.intensity };
-    });
-
-    chartGeom = S.plot.lineChart(canvas, {
-      series: [{ x: det.lambdaNm, y: det.intensity, color: '#269db8', width: 2, glow: 6 }],
-      xMin: lo, xMax: hi, yMin: 0, yMax: 1.05,
-      xLabel: '波长 λ / nm',
-      yLabel: '归一化强度',
-      xTickCount: 6,
-      markers: markers,
-      points: points,
-      cursor: Number.isFinite(cursor) ? { x: cursor, y: cursorY } : null
-    });
-    $('chartMeta').textContent = 'λ ' + Math.round(lo) + '–' + Math.round(hi) + ' nm · ' + view.p.samples + ' 点';
   }
 
   /* ---------------- 查询与读数 ---------------- */
@@ -462,9 +595,12 @@
   }
 
   function refreshCursorViews() {
+    cancelCursorRefresh();
     if (!view) return;
-    drawChart();
-    drawDetectorImage();
+    if (isBenchView()) {
+      drawChart();
+      drawDetectorImage();
+    }
     updateReadout();
   }
 
@@ -478,7 +614,7 @@
       const X = e.clientX - rect.left;
       if (X < chartGeom.left || X > chartGeom.right) return;
       state.cursor.lambda = chartGeom.fromPx(X);
-      refreshCursorViews();
+      scheduleCursorRefresh();
     });
     chart.addEventListener('mouseleave', function () {
       if (state.cursor.pinned) return;
@@ -517,7 +653,7 @@
       const lam = detLambda(e);
       if (lam == null) return;
       state.cursor.lambda = lam;
-      refreshCursorViews();
+      scheduleCursorRefresh();
     });
     detCanvas.addEventListener('mouseleave', function () {
       if (state.cursor.pinned) return;
@@ -539,6 +675,7 @@
   }
 
   function doQuery() {
+    cancelCursorRefresh();
     const v = parseFloat($('queryInput').value);
     if (!Number.isFinite(v)) {
       $('queryResult').textContent = '请输入有效波长（nm）。';
@@ -693,24 +830,58 @@
     });
     $('themeBtn').addEventListener('click', toggleTheme);
     $('guideBtn').addEventListener('click', openGuide);
-    $('guideClose').addEventListener('click', closeGuide);
+    $('guideClose').addEventListener('click', function () { closeGuide(false); });
     $('guidePrev').addEventListener('click', function () {
       if (guideIndex > 0) { guideIndex--; renderGuide(); }
     });
+    $('guideRestart').addEventListener('click', function () {
+      guideIndex = 0;
+      guideCompleted = false;
+      renderGuide();
+    });
     $('guideNext').addEventListener('click', function () {
       if (guideIndex < GUIDE_STEPS.length - 1) { guideIndex++; renderGuide(); }
-      else closeGuide();
+      else closeGuide(true);
     });
     $('guideApply').addEventListener('click', function () {
       if (GUIDE_STEPS[guideIndex]) GUIDE_STEPS[guideIndex].run();
+      collapseGuideToBar();
     });
+    $('guideBarPrev').addEventListener('click', function () {
+      if (guideIndex > 0) {
+        guideIndex--;
+        renderGuide();
+        if (GUIDE_STEPS[guideIndex]) GUIDE_STEPS[guideIndex].run();
+      }
+    });
+    $('guideBarRun').addEventListener('click', function () {
+      if (GUIDE_STEPS[guideIndex]) GUIDE_STEPS[guideIndex].run();
+    });
+    $('guideBarNext').addEventListener('click', function () {
+      if (guideIndex < GUIDE_STEPS.length - 1) {
+        guideIndex++;
+        renderGuide();
+        if (GUIDE_STEPS[guideIndex]) GUIDE_STEPS[guideIndex].run();
+      } else {
+        closeGuide(true);
+      }
+    });
+    $('guideBarExpand').addEventListener('click', openGuide);
+    $('guideBarClose').addEventListener('click', function () { closeGuide(false); });
     $('guideModal').addEventListener('click', function (e) {
-      if (e.target === this) closeGuide();
+      if (e.target === this) closeGuide(false);
     });
     document.addEventListener('keydown', function (e) {
+      if (e.key === 'Tab' && !e.altKey && !e.ctrlKey && !e.metaKey && isGuideModalOpen()) {
+        trapGuideFocus(e);
+        return;
+      }
       if (e.key !== 'Escape') return;
+      if (isGuideActive()) {
+        closeGuide(false);
+        return;
+      }
       if (document.body.dataset.presentation === 'true') setPresentation(false);
-      if (!$('guideModal').classList.contains('hidden')) closeGuide();
       if (document.body.dataset.navOpen === 'true') { setNavOpen(false); $('navToggle').focus(); }
     });
 
@@ -811,6 +982,7 @@
   }
 
   function resetAll() {
+    cancelCursorRefresh();
     state.sourceId = DEFAULTS.sourceId;
     state.params = Object.assign({}, DEFAULTS.params);
     state.noisePct = DEFAULTS.noisePct;
@@ -963,6 +1135,7 @@
 
   function buildCompareTable() {
     const box = $('compareTable');
+    if (S.labs && S.labs.enhanceScrollableTables) S.labs.enhanceScrollableTables(box);
     const a = compare.A ? buildView(compare.A) : null;
     const b = compare.B ? buildView(compare.B) : null;
     if (!a && !b) { box.innerHTML = ''; return; }
@@ -988,9 +1161,31 @@
       }).join('') + '</tbody></table>';
   }
 
+  /* ---------------- 状态提示 Toast ---------------- */
+
+  let toastTimer = 0;
+
+  function showStatus(message, durationMs) {
+    const el = $('appToast');
+    if (!el) return;
+    clearTimeout(toastTimer);
+    el.textContent = message || '';
+    if (!message) return;
+    const ms = durationMs == null ? 3600 : durationMs;
+    if (ms > 0) {
+      toastTimer = setTimeout(function () {
+        el.textContent = '';
+        toastTimer = 0;
+      }, ms);
+    }
+  }
+
   /* ---------------- 演示向导 ---------------- */
 
+  let guideMode = 'closed'; // 'closed' | 'modal' | 'bar'
   let guideIndex = 0;
+  let guideCompleted = false;
+  let guideReturnFocus = null;
   let GUIDE_STEPS = [];
 
   function buildGuide() {
@@ -1048,27 +1243,103 @@
     ];
   }
 
+  function trapGuideFocus(e) {
+    const modal = $('guideModal');
+    const items = getGuideFocusable(modal);
+    if (!items.length) return;
+    const first = items[0], last = items[items.length - 1];
+    const active = document.activeElement;
+    if (e.shiftKey) {
+      if (active === first || !modal.contains(active)) {
+        e.preventDefault();
+        last.focus();
+      }
+    } else if (active === last || !modal.contains(active)) {
+      e.preventDefault();
+      first.focus();
+    }
+  }
+
   function renderGuide() {
     const step = GUIDE_STEPS[guideIndex];
+    const isFirst = guideIndex === 0;
+    const isLast = guideIndex === GUIDE_STEPS.length - 1;
     $('guideDots').innerHTML = GUIDE_STEPS.map(function (_, i) {
       return '<i class="' + (i === guideIndex ? 'active' : '') + '"></i>';
     }).join('');
     $('guideStepTitle').textContent = (guideIndex + 1) + '. ' + step.title;
     $('guideStepText').textContent = step.text;
-    $('guidePrev').disabled = guideIndex === 0;
-    $('guideNext').textContent = guideIndex === GUIDE_STEPS.length - 1 ? '完成' : '下一步';
+    const prevBtn = $('guidePrev');
+    const restartBtn = $('guideRestart');
+    const barPrevBtn = $('guideBarPrev');
+    if (isFirst && document.activeElement === prevBtn) {
+      $('guideNext').focus();
+    }
+    if (isFirst && document.activeElement === restartBtn) {
+      $('guideApply').focus();
+    }
+    if (isFirst && document.activeElement === barPrevBtn) {
+      $('guideBarNext').focus();
+    }
+    prevBtn.disabled = isFirst;
+    restartBtn.classList.toggle('hidden', isFirst);
+    $('guideNext').textContent = isLast ? '完成' : '下一步';
     $('guideFoot').textContent = '第 ' + (guideIndex + 1) + ' / ' + GUIDE_STEPS.length +
-      ' 步 · 点"执行这一步"会自动切换页面并设好参数';
+      ' 步 · 点"执行这一步"会折叠为底部控制栏，方便直接观察画面变化';
+    $('guideBarStep').textContent = (guideIndex + 1) + ' / ' + GUIDE_STEPS.length;
+    $('guideBarTitle').textContent = step.title;
+    barPrevBtn.disabled = isFirst;
+    $('guideBarNext').textContent = isLast ? '完成' : '下一步';
   }
 
   function openGuide() {
-    guideIndex = 0;
+    const modal = $('guideModal');
+    const bar = $('guideBar');
+    if (guideCompleted) {
+      guideIndex = 0;
+      guideCompleted = false;
+    }
+    if (!isGuideActive()) {
+      const active = document.activeElement;
+      guideReturnFocus = (active && active instanceof HTMLElement && active !== document.body && !modal.contains(active) && !bar.contains(active))
+        ? active
+        : $('guideBtn');
+    }
+    guideMode = 'modal';
+    bar.classList.add('hidden');
     renderGuide();
-    $('guideModal').classList.remove('hidden');
+    modal.classList.remove('hidden');
+    setGuideBackgroundInert(true);
+    $('guideClose').focus();
   }
 
-  function closeGuide() {
+  function collapseGuideToBar() {
+    guideMode = 'bar';
     $('guideModal').classList.add('hidden');
+    renderGuide();
+    $('guideBar').classList.remove('hidden');
+    setNavOpen(document.body.dataset.navOpen === 'true');
+    $('guideBarNext').focus();
+  }
+
+  function closeGuide(completed) {
+    if (!isGuideActive()) return;
+    guideMode = 'closed';
+    $('guideModal').classList.add('hidden');
+    $('guideBar').classList.add('hidden');
+    if (completed) {
+      guideCompleted = true;
+      guideIndex = 0;
+    }
+    setNavOpen(document.body.dataset.navOpen === 'true');
+    const target = guideReturnFocus;
+    guideReturnFocus = null;
+    if (target && isElementVisible(target) && !target.disabled) {
+      target.focus();
+    } else {
+      const fallback = $('workspaceTitle');
+      if (fallback) fallback.focus({ preventScroll: true });
+    }
   }
 
   /* ---------------- 初始化 ---------------- */
@@ -1112,7 +1383,9 @@
     reset: resetAll,
     paintRanges: paintAllRanges,
     esc: esc,
-    scheduleRender: scheduleRender
+    scheduleRender: scheduleRender,
+    setView: setView,
+    showStatus: showStatus
   };
 
   function init() {
@@ -1124,6 +1397,7 @@
     applyTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light');
     render();
     if (S.labs) S.labs.init(appApi);
+    if (S.labs && S.labs.enhanceScrollableTables) S.labs.enhanceScrollableTables($('compareTable'));
     paintAllRanges();
     updateCompare();
     const initial = (location.hash || '').replace('#', '');
@@ -1132,6 +1406,7 @@
       setNavOpen(document.body.dataset.navOpen === 'true');
       clearTimeout(resizeTimer);
       resizeTimer = setTimeout(function () {
+        invalidateCanvasCaches();
         render();
         if (S.labs && S.labs.onResize) S.labs.onResize();
       }, 160);
