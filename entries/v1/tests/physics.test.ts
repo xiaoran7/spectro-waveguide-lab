@@ -120,6 +120,98 @@ describe("2. Spectrometer Resolving Power & L-distance Trap Verification", () =>
     expect(rows[0].coversVisible380to780).toBe(true);
     expect(rows[2].resolvesSodiumD).toBe(true);
   });
+
+  it("inverts higher-order doublet detector positions using the active diffraction order", () => {
+    const resOrder1 = analyzeDoubletResolution(589.0, 589.6, STANDARD_CONFIG, 1);
+    const resOrder2 = analyzeDoubletResolution(589.0, 589.6, STANDARD_CONFIG, 2);
+
+    const peakOf = (samples: typeof resOrder2.samples) =>
+      samples.reduce((best, s) => (s.intensity > best.intensity ? s : best), samples[0]);
+
+    const peak1 = peakOf(resOrder1.samples);
+    const peak2 = peakOf(resOrder2.samples);
+
+    expect(peak1.invertedWavelengthNm).not.toBeNull();
+    expect(peak2.invertedWavelengthNm).not.toBeNull();
+    expect(Math.abs(peak1.invertedWavelengthNm! - 589.3)).toBeLessThan(0.5);
+    expect(Math.abs(peak2.invertedWavelengthNm! - 589.3)).toBeLessThan(0.5);
+  });
+
+  it("inverts single negative-order configs cleanly and keeps order 1 for multi-order or empty configs", () => {
+    const targetWl = 546.07;
+    const lineSource = {
+      id: "mono-green",
+      name: "546.07 nm Line",
+      shortName: "546 nm",
+      kind: "line" as const,
+      sourceRef: "Unit test",
+      inReferenceDb: false,
+      lines: [{ wavelengthNm: targetWl, intensity: 1.0 }]
+    };
+
+    const negPos = computeGratingLinePosition(
+      targetWl,
+      -2,
+      STANDARD_CONFIG.grooveDensityPerMm,
+      STANDARD_CONFIG.screenDistanceMm
+    );
+    expect(negPos.valid).toBe(true);
+    const negSim = simulateSpectrometer(lineSource, {
+      ...STANDARD_CONFIG,
+      detectorCenterMm: negPos.screenPositionMm!,
+      detectorWidthMm: 20,
+      detectorPixels: 401,
+      orders: [-2]
+    });
+    const negPeak = negSim.samples.reduce(
+      (best, s) => (s.intensity > best.intensity ? s : best),
+      negSim.samples[0]
+    );
+    expect(negPeak.invertedWavelengthNm).not.toBeNull();
+    expect(negPeak.invertedWavelengthNm!).toBeCloseTo(targetWl, 1);
+
+    // Multi-order configs containing 1 keep order 1 as the reference inversion scale
+    const multiSim = simulateSpectrometer(lineSource, {
+      ...STANDARD_CONFIG,
+      orders: [0, 1, 2]
+    });
+    const order1Sim = simulateSpectrometer(lineSource, {
+      ...STANDARD_CONFIG,
+      orders: [1]
+    });
+    for (let i = 0; i < multiSim.samples.length; i += 64) {
+      expect(multiSim.samples[i].invertedWavelengthNm).toBeCloseTo(
+        order1Sim.samples[i].invertedWavelengthNm!,
+        9
+      );
+    }
+
+    // Zero-only or empty orders fall back to order 1 instead of returning null everywhere
+    for (const fallbackOrders of [[0], []]) {
+      const fallbackSim = simulateSpectrometer(lineSource, {
+        ...STANDARD_CONFIG,
+        orders: fallbackOrders
+      });
+      const midSample = fallbackSim.samples[Math.floor(fallbackSim.samples.length / 2)];
+      expect(midSample.invertedWavelengthNm).not.toBeNull();
+      expect(midSample.invertedWavelengthNm!).toBeCloseTo(
+        order1Sim.samples[midSample.pixelIndex].invertedWavelengthNm!,
+        9
+      );
+    }
+
+    // Explicit inversionOrder option overrides config.orders
+    const overrideSim = simulateSpectrometer(
+      lineSource,
+      { ...STANDARD_CONFIG, orders: [0, 1, 2] },
+      { inversionOrder: 2 }
+    );
+    const midIdx = Math.floor(overrideSim.samples.length / 2);
+    expect(overrideSim.samples[midIdx].invertedWavelengthNm!).toBeCloseTo(
+      order1Sim.samples[midIdx].invertedWavelengthNm! / 2,
+      9
+    );
+  });
 });
 
 describe("3. Unknown Spectrum Blind Identification (No Label Leakage)", () => {
