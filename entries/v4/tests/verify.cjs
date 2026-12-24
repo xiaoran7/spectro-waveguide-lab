@@ -389,6 +389,41 @@ require('../js/labs.js');
   const appCheck = verifySyncFullscreenBehavior(appJs, 'js/app.js');
   const singleCheck = verifySyncFullscreenBehavior(singleHtml, '单文件.html');
   check('全屏按钮动态状态在 app.js 与单文件包中均满足 Label in Name', appCheck.ok && singleCheck.ok, appCheck.detail + '; ' + singleCheck.detail);
+
+  /* 17. 可滚动数据表无障碍辅助函数与焦点样式（WCAG 2.2 SC 2.1.1 / 2.4.7 / 4.1.2）。 */
+  const enhance = globalThis.SPEC.labs.enhanceScrollableTables;
+  function makeMockNode(id, initAttrs, prevSiblings) {
+    const attrs = new Map(Object.entries(initAttrs || {}));
+    return {
+      id,
+      parentElement: null,
+      previousElementSibling: prevSiblings || null,
+      matches(sel) { return sel === '.table-wrap'; },
+      hasAttribute(k) { return attrs.has(k); },
+      getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+      setAttribute(k, v) { attrs.set(k, String(v)); }
+    };
+  }
+  const v4Ids = ['compareTable', 'grTable', 'wgTable', 'resTable', 'recEvidence', 'blTable', 'valTable', 'engTask1', 'engTask2'];
+  const mappedNodes = v4Ids.map(id => makeMockNode(id));
+  const headingNode = { tagName: 'H3', textContent: '动态实验表标题', previousElementSibling: null };
+  const fallbackNode = makeMockNode('futureTable', {}, headingNode);
+  const customNode = makeMockNode('resTable', { 'aria-label': '自定义表名' });
+  const mockRoot = { querySelectorAll(sel) { return sel === '.table-wrap' ? [...mappedNodes, fallbackNode, customNode] : []; } };
+  enhance(mockRoot);
+  enhance(mockRoot);
+  check('v4 全部 9 个 .table-wrap 容器均注入 tabindex/role/中文 aria-label',
+    mappedNodes.every(n => n.getAttribute('tabindex') === '0' && n.getAttribute('role') === 'region' && Boolean(n.getAttribute('aria-label'))),
+    mappedNodes.map(n => n.id + '=' + n.getAttribute('aria-label')).join('; '));
+  check('enhanceScrollableTables 支持最近标题回退并幂等保留自定义标签',
+    fallbackNode.getAttribute('aria-label') === '动态实验表标题' &&
+    customNode.getAttribute('aria-label') === '自定义表名',
+    'fallback=' + fallbackNode.getAttribute('aria-label') + ', custom=' + customNode.getAttribute('aria-label'));
+
+  const stylesCss = fs.readFileSync(path.join(rootDir, 'styles.css'), 'utf8');
+  const focusRe = /\.table-wrap:focus-visible\s*\{[^}]*outline:[^}]*var\(--cyan\)/;
+  check('v4 styles.css 与单文件包均包含 .table-wrap:focus-visible 焦点样式',
+    focusRe.test(stylesCss) && focusRe.test(singleHtml));
 }
 
 /* 17. 参考谱模板缓存：调用次数、JSON 一致性、失效与防篡改。 */

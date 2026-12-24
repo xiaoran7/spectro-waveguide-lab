@@ -1059,6 +1059,7 @@
 
   function buildCompareTable() {
     const box = $('compareTable');
+    if (S.labs && S.labs.enhanceScrollableTables) S.labs.enhanceScrollableTables(box);
     const a = compare.A ? buildView(compare.A) : null;
     const b = compare.B ? buildView(compare.B) : null;
     if (!a && !b) { box.innerHTML = ''; return; }
@@ -1220,6 +1221,7 @@
     applyTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light');
     render();
     if (S.labs) S.labs.init(appApi);
+    if (S.labs && S.labs.enhanceScrollableTables) S.labs.enhanceScrollableTables($('compareTable'));
     paintAllRanges();
     updateCompare();
     const initial = (location.hash || '').replace('#', '');
