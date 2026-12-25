@@ -1010,6 +1010,10 @@ select {
     background-color 0.14s ease, color 0.14s ease;
 }
 
+.scene-pin[hidden] {
+  display: none;
+}
+
 .scene-pin:hover,
 .scene-pin.active {
   transform: translate(-50%, -106%) scale(1.04);

@@ -428,12 +428,28 @@ export function updateProjectedFloatingPins<TKey extends string>(options: {
     const hidden = !showPins || (isPinVisible && !isPinVisible(key));
     const pt = hidden ? null : projectWorldToScreen(anchors[key], camera, w, canvasHeight);
     if (!pt || pt.x < 28 || pt.x > w - 28 || pt.y < 52 || pt.y > canvasHeight - 42) {
-      el.style.opacity = "0";
-      el.style.pointerEvents = "none";
+      if (typeof document !== "undefined" && document.activeElement === el) {
+        const fallbackCanvas = container.querySelector<HTMLElement>(".accessible-canvas-interactive");
+        if (fallbackCanvas) {
+          fallbackCanvas.focus();
+        } else {
+          el.blur();
+        }
+      }
+      if (!el.hidden) el.hidden = true;
+      if (el instanceof HTMLButtonElement && !el.disabled) el.disabled = true;
+      if (el.tabIndex !== -1) el.tabIndex = -1;
+      if (el.getAttribute("aria-hidden") !== "true") el.setAttribute("aria-hidden", "true");
+      if (el.style.opacity !== "0") el.style.opacity = "0";
+      if (el.style.pointerEvents !== "none") el.style.pointerEvents = "none";
       return;
     }
-    el.style.opacity = "1";
-    el.style.pointerEvents = "auto";
+    if (el.hidden) el.hidden = false;
+    if (el instanceof HTMLButtonElement && el.disabled) el.disabled = false;
+    if (el.tabIndex !== 0) el.tabIndex = 0;
+    if (el.hasAttribute("aria-hidden")) el.removeAttribute("aria-hidden");
+    if (el.style.opacity !== "1") el.style.opacity = "1";
+    if (el.style.pointerEvents !== "auto") el.style.pointerEvents = "auto";
     el.style.left = `${pt.x.toFixed(1)}px`;
     el.style.top = `${pt.y.toFixed(1)}px`;
   });
