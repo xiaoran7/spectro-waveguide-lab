@@ -4811,6 +4811,7 @@ function createStudio(id){
  key.shadow.normalBias=.008;key.shadow.bias=-.0003;
  const rim=new T.DirectionalLight(0xb3dfff,1.75);rim.position.set(3,3,-5);
  scene.add(key,rim,new T.HemisphereLight(0xc9e5ff,0x1b2530,.53));
+ const labelVec=vector();
  studio.request=()=>{
   if(studio.frame)return;
   studio.frame=requestAnimationFrame(()=>{
@@ -4818,9 +4819,10 @@ function createStudio(id){
    if(!canvas.clientWidth||!canvas.clientHeight)return;
    renderer.render(scene,camera);
    for(const label of studio.labels){
-    const v=label.at.clone().project(camera);
-    label.el.hidden=Math.abs(v.x)>.95||Math.abs(v.y)>.91||v.z>1;
-    label.el.style.left=(v.x+1)*50+'%';label.el.style.top=(1-v.y)*50+'%';
+    if(label.active===false){label.el.hidden=true;continue}
+    labelVec.copy(label.at).project(camera);
+    label.el.hidden=Math.abs(labelVec.x)>.95||Math.abs(labelVec.y)>.91||labelVec.z>1;
+    label.el.style.left=(labelVec.x+1)*50+'%';label.el.style.top=(1-labelVec.y)*50+'%';
    }
   });
  };
@@ -4882,208 +4884,467 @@ function createStudio(id){
  studio.screenX=1.5;studio.preset('orbit');studio.resize();
  scenes.set(id,studio);return studio;
 }
-function rebuild(studio){
- if(studio.group){
-  studio.scene.remove(studio.group);
-  const resources=new Set();
-  studio.group.traverse(o=>{
-   if(o.geometry)resources.add(o.geometry);
-   if(o.material){resources.add(o.material);if(o.material.map)resources.add(o.material.map)}
-  });
-  resources.forEach(item=>item.dispose());
- }
- for(const tag of studio.labels)tag.el.remove();
- studio.labels=[];studio.handles=[];
+const UP=vector(0,1,0);
+const beamLayers=[[1,.95,T.NormalBlending],[2.4,.16,T.AdditiveBlending],[5,.049,T.AdditiveBlending]];
+function initScene(studio){
  const group=new T.Group();studio.scene.add(group);studio.group=group;
- const metal=(color,roughness=.33,metalness=.8)=>new T.MeshStandardMaterial({color,roughness,metalness});
+ studio.labels=[];studio.handles=[];
+ const metal=(col,roughness=.33,metalness=.8)=>new T.MeshStandardMaterial({color:col,roughness,metalness});
  const silver=metal(0x9daeba,.25),black=metal(0x273039,.38),brass=metal(0xd9a45b,.24);
- const luminous=(color,opacity=1)=>new T.MeshBasicMaterial({color,transparent:opacity<1,opacity,toneMapped:false,depthWrite:opacity===1});
- function mesh(geometry,material,x,y,z){
+ const luminous=(col,opacity=1)=>new T.MeshBasicMaterial({color:col,transparent:opacity<1,opacity,toneMapped:false,depthWrite:opacity===1});
+ const unitCylinder=new T.CylinderGeometry(1,1,1,8);
+ const unitSphere=new T.SphereGeometry(1,12,8);
+ const unitBox=new T.BoxGeometry(1,1,1);
+ function mesh(geometry,material,x,y,z,parent=group){
   const object=new T.Mesh(geometry,material);object.position.set(x,y,z);
   object.castShadow=object.receiveShadow=!material.transparent&&!material.isMeshBasicMaterial;
-  group.add(object);return object;
+  parent.add(object);return object;
  }
- function box(x,y,z,w,h,d,material,radius=0){
-  return mesh(radius?new T.RoundedBoxGeometry(w,h,d,2,radius):new T.BoxGeometry(w,h,d),material,x,y,z);
+ function box(x,y,z,w,h,d,material,radius=0,parent=group){
+  return mesh(radius?new T.RoundedBoxGeometry(w,h,d,2,radius):new T.BoxGeometry(w,h,d),material,x,y,z,parent);
  }
- function cylinder(x,y,z,r,h,material,horizontal=false){
-  const obj=mesh(new T.CylinderGeometry(r,r,h,48),material,x,y,z);
+ function cylinder(x,y,z,r,h,material,horizontal=false,parent=group){
+  const obj=mesh(new T.CylinderGeometry(r,r,h,48),material,x,y,z,parent);
   if(horizontal)obj.rotation.z=Math.PI/2;return obj;
  }
- function ring(x,y,z,r,t,material){
-  const obj=mesh(new T.TorusGeometry(r,t,12,64),material,x,y,z);
+ function ring(x,y,z,r,t,material,parent=group){
+  const obj=mesh(new T.TorusGeometry(r,t,12,64),material,x,y,z,parent);
   obj.rotation.y=Math.PI/2;return obj;
  }
- function beam(a,b,col,brightness=1,radius=.009){
-  const dir=b.clone().sub(a),length=dir.length();if(length<1e-7)return;
-  const center=a.clone().lerp(b,.5);
-  for(const [scale,alpha] of [[1,.95],[2.4,.16],[5,.049]]){
-   const material=luminous(col,Math.min(.99,brightness*alpha));
-   if(scale===1)material.color.multiplyScalar(.92);
-   material.blending=scale===1?T.NormalBlending:T.AdditiveBlending;
-   const tube=mesh(new T.CylinderGeometry(radius*scale,radius*scale,length,8),material,center.x,center.y,center.z);
-   tube.quaternion.setFromUnitVectors(vector(0,1,0),dir.clone().normalize());
-   tube.renderOrder=3;
-  }
- }
  function tag(at,text){
-  const el=ui('span',{class:'scene-tag'},text);studio.canvas.parentElement.append(el);studio.labels.push({el,at});
+  const el=ui('span',{class:'scene-tag'},text);studio.canvas.parentElement.append(el);
+  const label={el,at,active:true};studio.labels.push(label);return label;
  }
- return {mesh,box,cylinder,ring,beam,tag,metal,black,silver,brass,luminous,group};
+ function setTag(label,text,active=true,x,y,z){
+  label.active=active;
+  if(x!==undefined)label.at.set(x,y,z);
+  if(active&&label.el.textContent!==text)label.el.textContent=text;
+ }
+ return {group,mesh,box,cylinder,ring,tag,setTag,metal,black,silver,brass,luminous,unitCylinder,unitSphere,unitBox};
 }
-function makeBench(studio,lines,data,double){
- const {mesh,box,cylinder,ring,beam,tag,metal,black,silver,brass,luminous,group}=rebuild(studio);
- const y=1.05,sourceX=-2.46,screenX=p.L/100,gratingX=0;
- studio.screenX=screenX;
- const width=screenX+3.52,center=(screenX-2.65)/2;
- box(center,-.17,0,width,.28,3.5,black,.065);
- box(center,-.025,0,width-.025,.055,3.47,metal(0x293541,.57,.65),.024);
- const cols=Math.floor((width-.22)/.21),rows=16;
- const holes=new T.InstancedMesh(new T.CylinderGeometry(.024,.023,.006,12),metal(0x10151a,.74,.3),cols*rows);
- for(let i=0;i<cols;i++)for(let j=0;j<rows;j++){
-  holes.setMatrixAt(i*rows+j,new T.Matrix4().makeTranslation(center+(i-(cols-1)/2)*.21,.002,(j-7.5)*.21));
+function createBeamPool(group,unitCylinder){
+ const pool=[],dir=vector(),center=vector();
+ let used=0,active=0;
+ return {
+  begin(){used=0},
+  add(a,b,col,brightness=1,radius=.009){
+   dir.subVectors(b,a);const length=dir.length();if(length<1e-7)return;
+   dir.divideScalar(length);center.addVectors(a,b).multiplyScalar(.5);
+   let entry=pool[used];
+   if(!entry){
+    entry=beamLayers.map(([,alpha,blending])=>{
+     const mat=new T.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:alpha,toneMapped:false,depthWrite:false,blending});
+     const tube=new T.Mesh(unitCylinder,mat);tube.renderOrder=3;group.add(tube);return tube;
+    });
+    pool.push(entry);
+   }
+   for(let k=0;k<3;k++){
+    const [scale,alpha]=beamLayers[k],tube=entry[k],mat=tube.material;
+    tube.visible=true;tube.position.copy(center);
+    tube.quaternion.setFromUnitVectors(UP,dir);
+    tube.scale.set(radius*scale,length,radius*scale);
+    mat.color.set(col);if(k===0)mat.color.multiplyScalar(.92);
+    mat.opacity=Math.min(.99,brightness*alpha);
+   }
+   used++;
+  },
+  end(){
+   for(let i=used;i<active;i++)for(let k=0;k<3;k++)pool[i][k].visible=false;
+   active=used;
+  }
+ };
+}
+function createInstancedBeams(group,unitCylinder,initialCap=512){
+ const materials=beamLayers.map(([,alpha,blending])=>
+  new T.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:alpha,toneMapped:false,depthWrite:false,blending})
+ );
+ const dir=vector(),center=vector(),quat=new T.Quaternion(),scl=vector(),mat4=new T.Matrix4(),tint=new T.Color(),coreTint=new T.Color();
+ let cap=initialCap,count=0;
+ const makeMeshes=n=>materials.map(mat=>{
+  const im=new T.InstancedMesh(unitCylinder,mat,n);
+  im.renderOrder=3;im.frustumCulled=false;im.count=0;im.visible=false;group.add(im);return im;
+ });
+ let meshes=makeMeshes(cap);
+ function ensure(needed){
+  if(needed<=cap)return;
+  const nextCap=Math.max(needed,cap*2);
+  const next=makeMeshes(nextCap);
+  const prevMat=new T.Matrix4(),prevCol=new T.Color();
+  for(let k=0;k<3;k++){
+   for(let i=0;i<count;i++){
+    meshes[k].getMatrixAt(i,prevMat);next[k].setMatrixAt(i,prevMat);
+    if(meshes[k].instanceColor){meshes[k].getColorAt(i,prevCol);next[k].setColorAt(i,prevCol)}
+   }
+   group.remove(meshes[k]);meshes[k].dispose();
+  }
+  meshes=next;cap=nextCap;
  }
- group.add(holes);
+ return {
+  begin(){count=0},
+  add(a,b,col,radius=.012){
+   dir.subVectors(b,a);const length=dir.length();if(length<1e-7)return;
+   dir.divideScalar(length);center.addVectors(a,b).multiplyScalar(.5);
+   quat.setFromUnitVectors(UP,dir);
+   ensure(count+1);
+   tint.set(col);coreTint.copy(tint).multiplyScalar(.92);
+   for(let k=0;k<3;k++){
+    const r=radius*beamLayers[k][0];
+    scl.set(r,length,r);mat4.compose(center,quat,scl);
+    meshes[k].setMatrixAt(count,mat4);
+    meshes[k].setColorAt(count,k===0?coreTint:tint);
+   }
+   count++;
+  },
+  end(){
+   for(let k=0;k<3;k++){
+    const im=meshes[k];im.count=count;im.visible=count>0;
+    if(count>0){im.instanceMatrix.needsUpdate=true;if(im.instanceColor)im.instanceColor.needsUpdate=true}
+   }
+  }
+ };
+}
+function createInstancedReflections(group,unitSphere,initialCap=512){
+ const coreMat=new T.MeshBasicMaterial({color:0xefffff,toneMapped:false});
+ const haloMat=new T.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.32,toneMapped:false,depthWrite:false});
+ const mat4=new T.Matrix4(),quat=new T.Quaternion(),sclCore=vector(.026,.026,.026),sclHalo=vector(.056,.056,.056),tint=new T.Color();
+ let cap=initialCap,count=0;
+ const makePair=n=>{
+  const core=new T.InstancedMesh(unitSphere,coreMat,n);
+  const halo=new T.InstancedMesh(unitSphere,haloMat,n);
+  core.frustumCulled=false;halo.frustumCulled=false;
+  core.count=0;halo.count=0;core.visible=false;halo.visible=false;
+  group.add(core,halo);return {core,halo};
+ };
+ let pair=makePair(cap);
+ function ensure(needed){
+  if(needed<=cap)return;
+  const nextCap=Math.max(needed,cap*2);
+  const next=makePair(nextCap);
+  const prevMat=new T.Matrix4(),prevCol=new T.Color();
+  for(let i=0;i<count;i++){
+   pair.core.getMatrixAt(i,prevMat);next.core.setMatrixAt(i,prevMat);
+   pair.halo.getMatrixAt(i,prevMat);next.halo.setMatrixAt(i,prevMat);
+   if(pair.halo.instanceColor){pair.halo.getColorAt(i,prevCol);next.halo.setColorAt(i,prevCol)}
+  }
+  group.remove(pair.core,pair.halo);pair.core.dispose();pair.halo.dispose();
+  pair=next;cap=nextCap;
+ }
+ return {
+  begin(){count=0},
+  add(pt,col){
+   ensure(count+1);
+   mat4.compose(pt,quat,sclCore);pair.core.setMatrixAt(count,mat4);
+   mat4.compose(pt,quat,sclHalo);pair.halo.setMatrixAt(count,mat4);
+   pair.halo.setColorAt(count,tint.set(col));
+   count++;
+  },
+  end(){
+   pair.core.count=count;pair.core.visible=count>0;
+   pair.halo.count=count;pair.halo.visible=count>0;
+   if(count>0){
+    pair.core.instanceMatrix.needsUpdate=true;
+    pair.halo.instanceMatrix.needsUpdate=true;
+    if(pair.halo.instanceColor)pair.halo.instanceColor.needsUpdate=true;
+   }
+  }
+ };
+}
+function initBench(studio){
+ const s=initScene(studio);
+ const {group,mesh,box,cylinder,ring,tag,setTag,metal,black,silver,brass,luminous,unitCylinder,unitBox}=s;
+ const y=1.05,sourceX=-2.46,baseWidth=5.02;
+ const breadBase=box(0,-.17,0,baseWidth,.28,3.5,black,.065);
+ const breadTop=box(0,-.025,0,baseWidth-.025,.055,3.47,metal(0x293541,.57,.65),.024);
+ const holes=new T.InstancedMesh(new T.CylinderGeometry(.024,.023,.006,12),metal(0x10151a,.74,.3),640);
+ holes.frustumCulled=false;holes.count=0;group.add(holes);
+ const rails=[];
  for(const z of [-.16,.16]){
-  box(center,.055,z,width-.38,.104,.13,silver,.018);
-  box(center,.109,z,width-.42,.01,.032,black);
+  rails.push([
+   box(0,.055,z,baseWidth-.38,.104,.13,silver,.018),
+   mesh(unitBox,black,0,.109,z)
+  ]);
+  rails.at(-1)[1].scale.set(baseWidth-.42,.01,.032);
  }
- for(let i=0;i<Math.floor((width-.49)/.05);i++){
-  box(center-width/2+.25+i*.05,.112,.203,.006,.007,i%5===0?.05:.022,black);
- }
- function stand(x){
-  box(x,.165,0,.38,.13,.54,black,.022);
-  box(x,.233,0,.32,.028,.46,silver,.009);
-  for(const z of [-.18,.18])cylinder(x,.258,z,.032,.026,black);
-  cylinder(x,.40,0,.092,.32,black);
-  cylinder(x,.56,0,.096,.035,brass);
-  cylinder(x,.69,0,.053,.28,silver);
-  cylinder(x,.46,.097,.04,.096,silver).rotation.x=Math.PI/2;
+ const ticks=new T.InstancedMesh(new T.BoxGeometry(.006,.007,1),black,256);
+ ticks.castShadow=ticks.receiveShadow=true;ticks.frustumCulled=false;ticks.count=0;group.add(ticks);
+ function stand(x,parent=group){
+  box(x,.165,0,.38,.13,.54,black,.022,parent);
+  box(x,.233,0,.32,.028,.46,silver,.009,parent);
+  for(const z of [-.18,.18])cylinder(x,.258,z,.032,.026,black,false,parent);
+  cylinder(x,.40,0,.092,.32,black,false,parent);
+  cylinder(x,.56,0,.096,.035,brass,false,parent);
+  cylinder(x,.69,0,.053,.28,silver,false,parent);
+  cylinder(x,.46,.097,.04,.096,silver,false,parent).rotation.x=Math.PI/2;
  }
  stand(sourceX);cylinder(sourceX,y,0,.22,.63,black,true);
  for(let i=0;i<10;i++)cylinder(sourceX-.28+i*.05,y,0,.241,.021,black,true);
  for(const [dx,r,mat] of [[.22,.24,silver],[.255,.236,brass],[.285,.225,black]])cylinder(sourceX+dx,y,0,r,.034,mat,true);
  cylinder(sourceX+.32,y,0,.165,.025,luminous('#fff6d4'),true);
  const lamp=new T.PointLight(0xffe8c7,1.4,1.3);lamp.position.set(sourceX+.405,y,0);group.add(lamp);
- tag(vector(sourceX,1.49,0),'光源');
- function blades(x,gap){
-  for(const side of [-1,1])box(x,y,side*(.31+gap/2)/2,.041,.68,.31-gap/2,black,.006);
-  for(const sign of [-1,1])box(x,y+sign*.36,0,.094,.069,.68,silver,.01);
-  cylinder(x,y+.45,0,.064,.13,silver);
-  cylinder(x,y+.51,0,.076,.055,black);
- }
- if(!double){
-  stand(-1.58);blades(-1.58,.012+p.slit*.17);
-  tag(vector(-1.58,1.79,0),'狭缝 '+fmt(p.slit,2)+' mm');
-  stand(-.83);ring(-.83,y,0,.345,.046,black);
-  ring(-.87,y,0,.33,.009,brass);ring(-.79,y,0,.335,.014,silver);
-  const optic=new T.MeshPhysicalMaterial({color:0x9bdadf,metalness:0,roughness:.08,ior:1.51,transparent:true,opacity:.37,clearcoat:1,iridescence:.6,depthWrite:false});
-  const lens=mesh(new T.SphereGeometry(.33,48,32),optic,-.83,y,0);lens.scale.x=.20;
-  tag(vector(-.83,1.54,0),'准直镜');
- }
- stand(gratingX);
- const grating=new T.MeshPhysicalMaterial({color:0x91cad1,iridescence:1,roughness:.19,metalness:.45,transparent:true,opacity:.58,depthWrite:false});
- box(0,y,0,.028,.78,.62,grating);
+ const spectroGroup=new T.Group();group.add(spectroGroup);
+ stand(-1.58,spectroGroup);
+ const slitBladeGeo=new T.RoundedBoxGeometry(.041,.68,.30,2,.006);
+ const slitBlades=[-1,1].map(side=>mesh(slitBladeGeo,black,-1.58,y,side*.15,spectroGroup));
+ for(const sign of [-1,1])box(-1.58,y+sign*.36,0,.094,.069,.68,silver,.01,spectroGroup);
+ cylinder(-1.58,y+.45,0,.064,.13,silver,false,spectroGroup);
+ cylinder(-1.58,y+.51,0,.076,.055,black,false,spectroGroup);
+ stand(-.83,spectroGroup);ring(-.83,y,0,.345,.046,black,spectroGroup);
+ ring(-.87,y,0,.33,.009,brass,spectroGroup);ring(-.79,y,0,.335,.014,silver,spectroGroup);
+ const optic=new T.MeshPhysicalMaterial({color:0x9bdadf,metalness:0,roughness:.08,ior:1.51,transparent:true,opacity:.37,clearcoat:1,iridescence:.6,depthWrite:false});
+ const lens=mesh(new T.SphereGeometry(.33,48,32),optic,-.83,y,0,spectroGroup);lens.scale.x=.20;
+ stand(0);
+ const gratingMat=new T.MeshPhysicalMaterial({color:0x91cad1,iridescence:1,roughness:.19,metalness:.45,transparent:true,opacity:.58,depthWrite:false});
+ box(0,y,0,.028,.78,.62,gratingMat);
  for(const sign of [-1,1]){
   box(0,y+sign*.406,0,.105,.056,.72,black,.012);
   box(0,y,sign*.339,.105,.84,.046,silver,.009);
  }
- const pitch=double?.048+p.sep*.25:0;
- if(double){
-  for(const sign of [-1,1])box(0,y,sign*(.315+pitch/2)/2,.032,.78,.315-pitch/2-.009,black);
-  box(0,y,0,.032,.78,pitch-.016,black);
- }else{
-  const count=Math.round(p.g/20);
-  for(let i=0;i<count;i++)box(-.017,y,(i/(count-1)-.5)*.606,.005,.77,.0035,metal(0x95cfdc,.16));
- }
- tag(vector(0,1.70,0),double?'双缝':'光栅 '+p.g+' 条/mm');
- const rays=double?[]:lines.flatMap(([l,w])=>orderSet(maxOrder).map(m=>({l,w,m,hit:position(l,p,m)}))).filter(r=>r.hit);
- const limit=Math.max(90,...rays.map(r=>Math.abs(r.hit.x)),Math.abs(windowX(p)),Math.abs(windowX(p)+p.D));
- const scale=1.55/limit;
- const left=double?-1.34:windowX(p)*scale,right=double?1.34:(windowX(p)+p.D)*scale;
- box(screenX,.162,0,.17,.12,.5,black,.018);
- box(screenX+.041,.31,0,.086,.21,.13,silver,.01);
- const carrier=box(screenX+.065,y,0,.12,1.32,3.32,black,.038);
+ const doubleGroup=new T.Group();group.add(doubleGroup);
+ const doubleOuter=[-1,1].map(()=>{const m=mesh(unitBox,black,0,y,0,doubleGroup);m.scale.set(.032,.78,.2);return m});
+ const doubleMid=mesh(unitBox,black,0,y,0,doubleGroup);doubleMid.scale.set(.032,.78,.05);
+ const grooves=new T.InstancedMesh(new T.BoxGeometry(.005,.77,.0035),metal(0x95cfdc,.16),128);
+ grooves.castShadow=grooves.receiveShadow=true;grooves.frustumCulled=false;grooves.count=0;group.add(grooves);
+ const screenGroup=new T.Group();group.add(screenGroup);
+ box(0,.162,0,.17,.12,.5,black,.018,screenGroup);
+ box(.041,.31,0,.086,.21,.13,silver,.01,screenGroup);
+ const carrier=box(.065,y,0,.12,1.32,3.32,black,.038,screenGroup);
  studio.handles.push(carrier);
- box(screenX-.002,y,0,.015,1.19,3.18,metal(0x344351,.62,.28));
+ box(-.002,y,0,.015,1.19,3.18,metal(0x344351,.62,.28),0,screenGroup);
  const image=document.createElement('canvas');image.width=1536;image.height=128;
- const ctx=image.getContext('2d'),max=Math.max(1e-10,...data.map(v=>v.y));
- ctx.fillStyle='#020811';ctx.fillRect(0,0,image.width,image.height);
- data.forEach((v,i)=>{
-  ctx.fillStyle=color(double?p.lambda:v.l??0);ctx.globalAlpha=Math.sqrt(v.y/max);
-  ctx.fillRect(i/data.length*image.width,0,Math.max(1.2,image.width/data.length),128);
- });
+ const ctx=image.getContext('2d');
  const texture=new T.CanvasTexture(image);texture.colorSpace=T.SRGBColorSpace;
- const screen=mesh(new T.PlaneGeometry(right-left,1.1),new T.MeshBasicMaterial({map:texture,toneMapped:false}),screenX-.012,y,(left+right)/2);
+ const screen=mesh(new T.PlaneGeometry(1,1.1),new T.MeshBasicMaterial({map:texture,toneMapped:false}),-.012,y,0,screenGroup);
  screen.rotation.y=-Math.PI/2;studio.handles.push(screen);
- for(const z of [left,right])box(screenX-.015,y,z,.01,1.12,.012,luminous('#a7e2df'));
- tag(vector(screenX,1.89,0),'观察屏 '+p.L+' mm');
- const incident=double?color(p.lambda):lines.length===1?color(lines[0][0]):'#fff1ce';
- beam(vector(sourceX+.33,y,0),vector(0,y,0),incident,.87,.014);
- if(double){
-  for(const side of [-1,1])for(const z of [-1,-.5,0,.5,1])beam(vector(.02,y,side*pitch/2),vector(screenX-.02,y,z),incident,.33);
+ const winMat=luminous('#a7e2df');
+ const winGeo=new T.BoxGeometry(.01,1.12,.012);
+ const winLeft=mesh(winGeo,winMat,-.015,y,-1,screenGroup);
+ const winRight=mesh(winGeo,winMat,-.015,y,1,screenGroup);
+ const outMarkers=new T.InstancedMesh(new T.BoxGeometry(.01,.36,.012),new T.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.62,toneMapped:false,depthWrite:false}),256);
+ outMarkers.frustumCulled=false;outMarkers.count=0;outMarkers.visible=false;group.add(outMarkers);
+ const labels={
+  source:tag(vector(sourceX,1.49,0),'光源'),
+  slit:tag(vector(-1.58,1.79,0),''),
+  lens:tag(vector(-.83,1.54,0),'准直镜'),
+  grating:tag(vector(0,1.70,0),''),
+  screen:tag(vector(1.5,1.89,0),'')
+ };
+ const beams=createBeamPool(group,unitCylinder);
+ return {
+  baseWidth,breadBase,breadTop,holes,rails,ticks,spectroGroup,slitBlades,doubleGroup,doubleOuter,doubleMid,grooves,
+  screenGroup,image,ctx,texture,screen,winLeft,winRight,outMarkers,labels,setTag,beams,
+  mat4:new T.Matrix4(),tint:new T.Color(),va:vector(),vb:vector(),
+  lastWidth:NaN,lastSlit:NaN,lastSep:NaN,lastG:NaN
+ };
+}
+function makeBench(studio,lines,data,double){
+ const st=studio.bench||(studio.bench=initBench(studio));
+ const y=1.05,sourceX=-2.46,screenX=p.L/100;
+ studio.screenX=screenX;
+ const width=screenX+3.52,center=(screenX-2.65)/2;
+ if(st.lastWidth!==width){
+  st.lastWidth=width;
+  st.breadBase.position.x=center;st.breadBase.scale.x=width/st.baseWidth;
+  st.breadTop.position.x=center;st.breadTop.scale.x=(width-.025)/(st.baseWidth-.025);
+  for(const [bar,slot] of st.rails){
+   bar.position.x=center;bar.scale.x=(width-.38)/(st.baseWidth-.38);
+   slot.position.x=center;slot.scale.x=width-.42;
+  }
+  const cols=Math.floor((width-.22)/.21),rows=16;
+  let idx=0;
+  for(let i=0;i<cols;i++)for(let j=0;j<rows;j++){
+   st.mat4.makeTranslation(center+(i-(cols-1)/2)*.21,.002,(j-7.5)*.21);
+   st.holes.setMatrixAt(idx++,st.mat4);
+  }
+  st.holes.count=idx;st.holes.instanceMatrix.needsUpdate=true;
+  const tickCount=Math.floor((width-.49)/.05);
+  for(let i=0;i<tickCount;i++){
+   st.mat4.makeScale(1,1,i%5===0?.05:.022);
+   st.mat4.setPosition(center-width/2+.25+i*.05,.112,.203);
+   st.ticks.setMatrixAt(i,st.mat4);
+  }
+  st.ticks.count=tickCount;st.ticks.instanceMatrix.needsUpdate=true;
+ }
+ st.spectroGroup.visible=!double;
+ st.doubleGroup.visible=double;
+ st.grooves.visible=!double;
+ const pitch=double?.048+p.sep*.25:0;
+ if(!double){
+  if(st.lastSlit!==p.slit){
+   st.lastSlit=p.slit;
+   const gap=.012+p.slit*.17;
+   for(let i=0;i<2;i++){
+    const side=i?1:-1;
+    st.slitBlades[i].position.z=side*(.31+gap/2)/2;
+    st.slitBlades[i].scale.z=(.31-gap/2)/.30;
+   }
+  }
+  if(st.lastG!==p.g){
+   st.lastG=p.g;
+   const count=Math.round(p.g/20);
+   for(let i=0;i<count;i++){
+    st.mat4.makeTranslation(-.017,y,(i/(count-1)-.5)*.606);
+    st.grooves.setMatrixAt(i,st.mat4);
+   }
+   st.grooves.count=count;st.grooves.instanceMatrix.needsUpdate=true;
+  }
+  st.setTag(st.labels.slit,'狭缝 '+fmt(p.slit,2)+' mm',true);
+  st.setTag(st.labels.lens,'准直镜',true);
+  st.setTag(st.labels.grating,'光栅 '+p.g+' 条/mm',true);
  }else{
-  beam(vector(.02,y,0),vector(screenX-.02,y,0),incident,.56);
+  if(st.lastSep!==p.sep){
+   st.lastSep=p.sep;
+   for(let i=0;i<2;i++){
+    const sign=i?1:-1;
+    st.doubleOuter[i].position.z=sign*(.315+pitch/2)/2;
+    st.doubleOuter[i].scale.z=Math.max(1e-4,.315-pitch/2-.009);
+   }
+   st.doubleMid.scale.z=Math.max(1e-4,pitch-.016);
+  }
+  st.setTag(st.labels.slit,'',false);
+  st.setTag(st.labels.lens,'',false);
+  st.setTag(st.labels.grating,'双缝',true);
+ }
+ const rays=double?[]:lines.flatMap(([l,w])=>orderSet(maxOrder).map(m=>({l,w,m,hit:position(l,p,m)}))).filter(r=>r.hit);
+ let maxRay=90;
+ for(let i=0;i<rays.length;i++){const ax=Math.abs(rays[i].hit.x);if(ax>maxRay)maxRay=ax}
+ const wx=windowX(p);
+ const limit=Math.max(maxRay,Math.abs(wx),Math.abs(wx+p.D));
+ const scale=1.55/limit;
+ const left=double?-1.34:wx*scale,right=double?1.34:(wx+p.D)*scale;
+ st.screenGroup.position.x=screenX;
+ let max=1e-10;
+ for(let i=0;i<data.length;i++)if(data[i].y>max)max=data[i].y;
+ const ctx=st.ctx,wImg=st.image.width,hImg=st.image.height,stepW=Math.max(1.2,wImg/data.length);
+ ctx.globalAlpha=1;ctx.fillStyle='#020811';ctx.fillRect(0,0,wImg,hImg);
+ if(double){
+  ctx.fillStyle=color(p.lambda);
+  for(let i=0;i<data.length;i++){
+   ctx.globalAlpha=Math.sqrt(data[i].y/max);
+   ctx.fillRect(i/data.length*wImg,0,stepW,hImg);
+  }
+ }else{
+  for(let i=0;i<data.length;i++){
+   const v=data[i];
+   ctx.fillStyle=color(v.l??0);ctx.globalAlpha=Math.sqrt(v.y/max);
+   ctx.fillRect(i/data.length*wImg,0,stepW,hImg);
+  }
+ }
+ ctx.globalAlpha=1;
+ st.texture.needsUpdate=true;
+ st.screen.position.z=(left+right)/2;
+ st.screen.scale.x=Math.max(1e-4,right-left);
+ st.winLeft.position.z=left;st.winRight.position.z=right;
+ st.setTag(st.labels.screen,'观察屏 '+p.L+' mm',true,screenX,1.89,0);
+ const incident=double?color(p.lambda):lines.length===1?color(lines[0][0]):'#fff1ce';
+ st.beams.begin();
+ st.beams.add(st.va.set(sourceX+.33,y,0),st.vb.set(0,y,0),incident,.87,.014);
+ let outCount=0;
+ if(double){
+  for(const side of [-1,1])for(const z of [-1,-.5,0,.5,1])st.beams.add(st.va.set(.02,y,side*pitch/2),st.vb.set(screenX-.02,y,z),incident,.33);
+ }else{
+  st.beams.add(st.va.set(.02,y,0),st.vb.set(screenX-.02,y,0),incident,.56);
   for(const ray of rays)if(ray.m!==0){
    const z=ray.hit.x*scale;
    const intensity=Math.min(1,Math.sqrt(ray.w*p.power));
-   beam(vector(.02,y,0),vector(screenX-.02,y,z),color(ray.l),.32+.62*intensity);
-   if(z<left||z>right)box(screenX-.018,y,z,.01,.36,.012,luminous(color(ray.l),.62));
+   const col=color(ray.l);
+   st.beams.add(st.va.set(.02,y,0),st.vb.set(screenX-.02,y,z),col,.32+.62*intensity);
+   if((z<left||z>right)&&outCount<256){
+    st.mat4.makeTranslation(screenX-.018,y,z);
+    st.outMarkers.setMatrixAt(outCount,st.mat4);
+    st.outMarkers.setColorAt(outCount,st.tint.set(col));
+    outCount++;
+   }
   }
  }
+ st.beams.end();
+ st.outMarkers.count=outCount;st.outMarkers.visible=outCount>0;
+ if(outCount>0){st.outMarkers.instanceMatrix.needsUpdate=true;if(st.outMarkers.instanceColor)st.outMarkers.instanceColor.needsUpdate=true}
+ studio.group.updateMatrixWorld(true);
  if(studio.active==='screen')studio.preset('screen');
 }
 
-function makeWave(studio,traces){
- const {mesh,box,beam,tag,metal,black,silver,luminous,group}=rebuild(studio);
- const sx=5.5/p.wgLength,sy=.75/p.wgThickness;
+function initWave(studio){
+ const s=initScene(studio);
+ const {group,mesh,box,tag,setTag,black,silver,luminous,unitCylinder,unitSphere}=s;
  const glass=new T.MeshPhysicalMaterial({color:0x4396b5,roughness:.12,transparent:true,opacity:.16,
   metalness:.12,ior:p.n,clearcoat:1,clearcoatRoughness:.08,iridescence:.36,
   side:T.DoubleSide,depthWrite:false,envMapIntensity:1.2});
  const plate=box(0,0,0,5.5,.75,2.46,glass,.085);
  const edge=new T.LineSegments(new T.EdgesGeometry(plate.geometry,16),new T.LineBasicMaterial({color:0x9fdef0,transparent:true,opacity:.24}));
  group.add(edge);
- for(const z of [-1.22,1.22])for(const h of [-.34,.34])box(0,h,z,5.39,.018,.016,luminous('#9bdaec',.57));
+ const edgeGlow=luminous('#9bdaec',.57);
+ const edgeGeo=new T.BoxGeometry(5.39,.018,.016);
+ for(const z of [-1.22,1.22])for(const h of [-.34,.34])mesh(edgeGeo,edgeGlow,0,h,z);
  const film=new T.MeshPhysicalMaterial({color:0xa6dbeb,iridescence:1,metalness:.48,roughness:.16,transparent:true,opacity:.32,depthWrite:false});
  box(0,.384,0,.48,.015,2.18,film,.006);
- for(let i=-15;i<=15;i++)box(i*.015,.396,0,.004,.005,2.16,silver);
+ const grooves=new T.InstancedMesh(new T.BoxGeometry(.004,.005,2.16),silver,31);
+ grooves.castShadow=grooves.receiveShadow=true;grooves.frustumCulled=false;
+ const m4=new T.Matrix4();
+ for(let i=-15;i<=15;i++){m4.makeTranslation(i*.015,.396,0);grooves.setMatrixAt(i+15,m4)}
+ grooves.instanceMatrix.needsUpdate=true;group.add(grooves);
+ const footBaseGeo=new T.RoundedBoxGeometry(.42,.23,.32,2,.045);
+ const footPadGeo=new T.RoundedBoxGeometry(.34,.046,.29,2,.012);
+ const footCylGeo=new T.CylinderGeometry(.11,.13,.10,24);
  for(const sign of [-1,1]){
   const x=sign*2.46;
   for(const z of [-1.10,1.10]){
-   box(x,-.51,z,.42,.23,.32,black,.045);
-   box(x,-.396,z,.34,.046,.29,silver,.012);
-   cylinderFoot(x,z);
+   mesh(footBaseGeo,black,x,-.51,z);
+   mesh(footPadGeo,silver,x,-.396,z);
+   mesh(footCylGeo,black,x,-.67,z);
   }
  }
- function cylinderFoot(x,z){mesh(new T.CylinderGeometry(.11,.13,.10,24),black,x,-.67,z)}
- tag(vector(0,.70,-1.06),'耦入光栅 · '+p.gap+' nm');
- tag(vector(-2.16,.54,-.87),'折射率 '+fmt(p.n,2));
- tag(vector(2.30,.58,-.87),'厚度 '+fmt(p.wgThickness,1)+' mm');
+ const visGeo=new T.SphereGeometry(.087,20,14);
+ const hitGeo=new T.SphereGeometry(.17,12,8);
+ const handles=waveChannels.map(([, ,col])=>{
+  const vis=mesh(visGeo,luminous(col),0,0,0);
+  const hit=mesh(hitGeo,luminous(col,0),0,0,0);
+  studio.handles.push(vis,hit);
+  return {vis,hit};
+ });
+ const labels={
+  grating:tag(vector(0,.70,-1.06),''),
+  index:tag(vector(-2.16,.54,-.87),''),
+  thickness:tag(vector(2.30,.58,-.87),'')
+ };
+ const beams=createInstancedBeams(group,unitCylinder,512);
+ const reflections=createInstancedReflections(group,unitSphere,512);
+ return {glass,handles,labels,setTag,beams,reflections,va:vector(),vb:vector(),vc:vector()};
+}
+function makeWave(studio,traces){
+ const st=studio.wave||(studio.wave=initWave(studio));
+ const sx=5.5/p.wgLength,sy=.75/p.wgThickness;
+ if(st.glass.ior!==p.n)st.glass.ior=p.n;
+ st.setTag(st.labels.grating,'耦入光栅 · '+p.gap+' nm',true);
+ st.setTag(st.labels.index,'折射率 '+fmt(p.n,2),true);
+ st.setTag(st.labels.thickness,'厚度 '+fmt(p.wgThickness,1)+' mm',true);
+ st.beams.begin();st.reflections.begin();
  traces.forEach((trace,i)=>{
   const col=waveChannels[i][2],z=(i-1)*.68;
-  const at=pt=>vector(pt.x*sx,pt.y*sy,z);
+  let hasHandle=false;
   for(const segment of trace.segments){
-   let a=at(segment.from),b=at(segment.to);
+   st.va.set(segment.from.x*sx,segment.from.y*sy,z);
+   st.vb.set(segment.to.x*sx,segment.to.y*sy,z);
    // Shorten the external display rays evenly in both axes to frame the slab.
-   if(segment.kind==='入射')a=b.clone().add(a.sub(b).clampLength(0,1.24));
-   if(segment.kind==='漏出')b=a.clone().add(b.sub(a).clampLength(0,1.24));
-   beam(a,b,col,1,.012);
+   if(segment.kind==='入射')st.va.sub(st.vb).clampLength(0,1.24).add(st.vb);
+   if(segment.kind==='漏出')st.vb.sub(st.va).clampLength(0,1.24).add(st.va);
+   st.beams.add(st.va,st.vb,col,.012);
    if(segment.kind==='入射'){
-    const handle=mesh(new T.SphereGeometry(.087,20,14),luminous(col),...a.toArray());
-    studio.handles.push(handle);
-    const hit=mesh(new T.SphereGeometry(.17,12,8),luminous(col,0),...a.toArray());
-    studio.handles.push(hit);
+    hasHandle=true;
+    st.handles[i].vis.position.copy(st.va);st.handles[i].vis.visible=true;
+    st.handles[i].hit.position.copy(st.va);st.handles[i].hit.visible=true;
    }
   }
+  if(!hasHandle){st.handles[i].vis.visible=false;st.handles[i].hit.visible=false}
   for(const point of trace.reflections){
-   const pt=at(point);
-   mesh(new T.SphereGeometry(.026,12,8),luminous('#efffff'),...pt.toArray());
-   mesh(new T.SphereGeometry(.056,12,8),luminous(col,.32),...pt.toArray());
+   st.vc.set(point.x*sx,point.y*sy,z);
+   st.reflections.add(st.vc,col);
   }
   if(trace.status==='截止'){
-   for(const sign of [-1,1])beam(vector(-.062,.41,z-sign*.062),vector(.062,.41,z+sign*.062),col,1,.012);
+   for(const sign of [-1,1])st.beams.add(st.va.set(-.062,.41,z-sign*.062),st.vb.set(.062,.41,z+sign*.062),col,.012);
   }
  });
+ st.beams.end();st.reflections.end();
+ studio.group.updateMatrixWorld(true);
 }
 function displayStudio(id,build){
  let studio=scenes.get(id);
@@ -5144,6 +5405,11 @@ function csv(name,headers,data){
 }
 $('export').onclick=()=>csv('curve.csv',['position_mm','wavelength_nm','relative_intensity','lines_per_mm','illuminated_mm','slit_mm','distance_mm','detector_mm','sample_count','source_wavelength_nm','double_slit_separation_mm','input_intensity','source_or_pair','detector_center_nm','slit_envelope','single_slit_mm','reference_y','reference_lambda_nm','reference_sep_mm','reference_L_mm','reference_power','reference_envelope','reference_aperture_mm'],
  current.map(v=>[v.x,v.l??'',v.y,p.g,p.width,p.slit,p.L,p.D,p.K,p.lambda,p.sep,p.power,mode===2?pairs[pair].join('/'):mode===1?(source==='mix'?JSON.stringify(parseMix(mixed)):source):titles[mode],p.center,p.envelope,p.aperture,...(mode===0&&baseline?[slitI(v.x,baseline),baseline.lambda,baseline.sep,baseline.L,baseline.power,baseline.envelope,baseline.aperture]:Array(7).fill(''))]));
+let renderFrame=0;
+function scheduleRender(){
+ if(renderFrame)return;
+ renderFrame=requestAnimationFrame(()=>{renderFrame=0;render()});
+}
 function setupControls(){
  const list=[(p.envelope?['lambda','power','sep','L','aperture']:['lambda','power','sep','L']),(source==='mono'?['lambda','power',...spectro]:['power',...spectro]),spectro,[...spectro].filter(k=>k!=='width'),spectro,['angle','gap','n','order','wgThickness','wgLength']][mode];
  $('paramTitle').textContent=mode===5?'波导参数':'仪器参数';
@@ -5161,7 +5427,7 @@ function setupControls(){
   const out=ui('output',{for:id},p[key]+' '+unit);
   const input=ui('input',{type:'range',id,min,max,step,value:p[key]});
   const fill=()=>input.style.setProperty('--range-fill',100*(Number(input.value)-min)/(max-min)+'%');
-  fill();input.oninput=()=>{p[key]=Number(input.value);out.textContent=p[key]+' '+unit;fill();rows=null;render()};
+  fill();input.oninput=()=>{p[key]=Number(input.value);out.textContent=p[key]+' '+unit;fill();rows=null;scheduleRender()};
   label.append(out);row.append(label,input);parent.append(row);
  }
  const reset=ui('button',{class:'reset'},'重置本页参数');
@@ -5346,6 +5612,7 @@ function monoPanel(parent){
  btn('fineCsv',()=>csv('grating.csv',['lambda_nm','g_mm_inv','L_mm','N','order','duty','u','angle_deg','x_mm','I_over_I0'],scan.map(d=>[p.lambda,p.g,p.L,n,scanOrder,duty,d.u,d.angle,d.x,d.y])));
 }
 function render(){
+ if(renderFrame){cancelAnimationFrame(renderFrame);renderFrame=0}
  $('difference')?.remove();$('doubleLegend')?.remove();$('compareTools')?.remove();
  const optics=$('optics'), results=$('results');
  optics.hidden=![0,1].includes(mode);results.hidden=false;$('chartCard').hidden=true;$('waveguideLab').hidden=mode!==5;
