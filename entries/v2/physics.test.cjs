@@ -5,8 +5,8 @@ const assert=require('node:assert/strict');
 const test=require('node:test');
 const source=readFileSync(join(__dirname,'index.html'),'utf8').split('<script>').at(-1);
 const engine=source.split('const $=id')[0];
-const {base,plans,pairs,position,wavelength,windowX,dispersion,widths,orderRows,gratingScan,profile,resolve,trial,validation,designVisible,traceWaveguide,features,identify,library}=
- new Function(engine+';return {base,plans,pairs,position,wavelength,windowX,dispersion,widths,orderRows,gratingScan,profile,resolve,trial,validation,designVisible,traceWaveguide,features,identify,library}')();
+const {base,plans,pairs,position,wavelength,windowX,dispersion,widths,orderRows,gratingScan,profile,resolve,trial,validation,designVisible,coupling,traceWaveguide,visibleCoverage,features,identify,library}=
+ new Function(engine+';return {base,plans,pairs,position,wavelength,windowX,dispersion,widths,orderRows,gratingScan,profile,resolve,trial,validation,designVisible,coupling,traceWaveguide,visibleCoverage,features,identify,library}')();
 test('±3 级对称，掠射截止，屏上位置与解析解一致',()=>{
  const q={...base,g:300};
  const rows=orderRows(500,q,3);
@@ -102,4 +102,64 @@ test('非法正域与倏逝输入安全返回 null 或空数组，保留 m=0 零
  assert.equal(resolve([500,2000],base),null);
  assert.equal(resolve([500,550],{...base,center:2000}),null);
  assert.equal(resolve([500,550],{...base,g:0}),null);
+});
+test('coupling 与 traceWaveguide 拦截零厚度、非有限值及非正域输入',()=>{
+ for(const bad of [
+  coupling(NaN,0,base),
+  coupling(0,0,base),
+  coupling(-532,0,base),
+  coupling(532,NaN,base),
+  coupling(532,0,{...base,gap:0}),
+  coupling(532,0,{...base,gap:-400}),
+  coupling(532,0,{...base,n:0}),
+  coupling(532,0,{...base,n:-1.8}),
+  coupling(532,0,{...base,n:NaN}),
+  coupling(532,0,{...base,order:NaN})
+ ]){
+  assert.equal(bad.status,'截止');
+  assert.equal(bad.s,null);
+ }
+ for(const params of [
+  {...base,wgThickness:0},
+  {...base,wgThickness:NaN},
+  {...base,wgThickness:-0.8},
+  {...base,wgLength:0},
+  {...base,wgLength:NaN},
+  {...base,angle:NaN},
+  {...base,n:-1.8}
+ ]){
+  const res=traceWaveguide(532,params);
+  assert.equal(res.status,'截止');
+  assert.equal(res.s,null);
+  assert.equal(res.reflections.length,0);
+  assert.equal(res.end,'入射光已截止');
+  for(const seg of res.segments){
+   assert.ok(Number.isFinite(seg.from.x)&&Number.isFinite(seg.from.y));
+   assert.ok(Number.isFinite(seg.to.x)&&Number.isFinite(seg.to.y));
+  }
+ }
+});
+test('gratingScan、orderRows、visibleCoverage 与降序 resolve 域保护',()=>{
+ assert.deepEqual(gratingScan({...base,width:0},1,.5),[]);
+ assert.deepEqual(gratingScan(base,1,NaN),[]);
+ assert.deepEqual(gratingScan(base,1,0),[]);
+ assert.deepEqual(gratingScan(base,1,-0.5),[]);
+ assert.deepEqual(gratingScan({...base,lambda:1000,g:1000},0,.5),[]);
+ const evanescentRows=orderRows(532,{...base,center:2000},1);
+ assert.equal(evanescentRows.length,3);
+ assert.ok(evanescentRows.every(r=>r.status==='窗外'));
+ const evanescentCutoffRows=orderRows(780,{...base,center:2000},3);
+ assert.equal(evanescentCutoffRows[0].status,'截止');
+ assert.equal(evanescentCutoffRows[3].status,'窗外');
+ assert.deepEqual(visibleCoverage({...base,center:2000}),{low:null,high:null,span:0,full:false});
+ assert.deepEqual(visibleCoverage({...base,g:0}),{low:null,high:null,span:0,full:false});
+ assert.deepEqual(visibleCoverage({...base,D:0}),{low:null,high:null,span:0,full:false});
+ const asc=resolve([500,550],base);
+ const desc=resolve([550,500],base);
+ assert.ok(asc&&desc);
+ assert.equal(desc.ok,true);
+ assert.equal(desc.inside,asc.inside);
+ assert.equal(desc.peakCount,asc.peakCount);
+ assert.ok(Math.abs(desc.pixels-asc.pixels)<1e-12);
+ assert.ok(Math.abs(desc.dip-asc.dip)<1e-12);
 });
