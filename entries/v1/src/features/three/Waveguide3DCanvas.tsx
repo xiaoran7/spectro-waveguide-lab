@@ -984,9 +984,9 @@ export function Waveguide3DCanvas({
           }}
           type="button"
           className={`scene-pin ${activePart === id ? "active" : ""}`}
-          aria-expanded={activePart === id}
           style={{ opacity: 0 }}
           onClick={() => openPopoverNearPart(id)}
+          aria-expanded={activePart === id}
         >
           <span className="scene-pin-dot" style={{ background: dotColor }} />
           <span>{text}</span>
