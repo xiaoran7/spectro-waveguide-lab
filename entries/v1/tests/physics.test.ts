@@ -849,4 +849,42 @@ describe("7. Waveguide HUD Bounds, Non-TIR Substrates & Non-Finite Physics Guard
     expect(planckRelativeIntensity(550, 0)).toBe(0);
     expect(planckRelativeIntensity(550, -3000)).toBe(0);
   });
+
+  it("rejects non-finite, non-positive, and overflowing Eye-Box HUD inputs with RangeError", () => {
+    const invalidHudConfigs: WaveguideConfig[] = [
+      { ...baseWg, order: Number.NaN },
+      { ...baseWg, order: Number.POSITIVE_INFINITY },
+      { ...baseWg, order: Number.NEGATIVE_INFINITY },
+      { ...baseWg, incidentAngleDeg: Number.NaN },
+      { ...baseWg, incidentAngleDeg: Number.POSITIVE_INFINITY },
+      { ...baseWg, gratingPeriodNm: Number.NaN },
+      { ...baseWg, gratingPeriodNm: Number.POSITIVE_INFINITY },
+      { ...baseWg, gratingPeriodNm: 0 },
+      { ...baseWg, gratingPeriodNm: -420 },
+      { ...baseWg, substrateRefractiveIndex: Number.NaN },
+      { ...baseWg, substrateRefractiveIndex: Number.POSITIVE_INFINITY },
+      { ...baseWg, substrateRefractiveIndex: 0 },
+      { ...baseWg, substrateRefractiveIndex: -1.8 },
+      // Extreme values that overflow derived dispersion metrics to Infinity
+      { ...baseWg, order: 1e308 },
+      { ...baseWg, gratingPeriodNm: 1e-308 }
+    ];
+
+    for (const cfg of invalidHudConfigs) {
+      expect(() => computeEyeBoxHudMetrics(cfg, "broadband-led")).toThrow(RangeError);
+    }
+
+    // Non-finite source band FWHM must also be rejected instead of producing NaN blur/score
+    expect(() =>
+      computeEyeBoxHudMetrics(baseWg, {
+        id: "bad-source",
+        name: "Invalid Band",
+        shortName: "Invalid",
+        kind: "continuous",
+        sourceRef: "Unit test",
+        inReferenceDb: false,
+        bands: [{ centerNm: 550, fwhmNm: Number.NaN, intensity: 1 }]
+      })
+    ).toThrow(RangeError);
+  });
 });

@@ -357,6 +357,57 @@ export function computeEyeBoxHudMetrics(
   presetOrSource: WaveguideLightPreset | SpectrumSource,
   channels: WaveguideChannelSpec[] = DEFAULT_WAVEGUIDE_CHANNELS
 ): EyeBoxHudMetrics {
+  if (
+    channels.length < 3 ||
+    !Number.isFinite(config.order) ||
+    !Number.isFinite(config.incidentAngleDeg) ||
+    !Number.isFinite(config.substrateRefractiveIndex) ||
+    config.substrateRefractiveIndex <= 0
+  ) {
+    throw new RangeError(
+      "computeEyeBoxHudMetrics requires finite order, incidentAngleDeg, positive substrateRefractiveIndex, and at least 3 channels"
+    );
+  }
+
+  const chB = channels[0].wavelengthNm;
+  const chG = channels[1].wavelengthNm;
+  const chR = channels[2].wavelengthNm;
+  if (
+    !Number.isFinite(chB) ||
+    chB <= 0 ||
+    !Number.isFinite(chG) ||
+    chG <= 0 ||
+    !Number.isFinite(chR) ||
+    chR <= 0
+  ) {
+    throw new RangeError("computeEyeBoxHudMetrics requires finite positive channel wavelengths");
+  }
+
+  const dB = effectiveWaveguidePeriodNm(chB, config, channels);
+  const dG = effectiveWaveguidePeriodNm(chG, config, channels);
+  const dR = effectiveWaveguidePeriodNm(chR, config, channels);
+  const nB = cauchyRefractiveIndex(config.substrateRefractiveIndex, chB, true);
+  const nG = cauchyRefractiveIndex(config.substrateRefractiveIndex, chG, true);
+  const nR = cauchyRefractiveIndex(config.substrateRefractiveIndex, chR, true);
+  if (
+    !Number.isFinite(dB) ||
+    dB <= 0 ||
+    !Number.isFinite(dG) ||
+    dG <= 0 ||
+    !Number.isFinite(dR) ||
+    dR <= 0 ||
+    !Number.isFinite(nB) ||
+    nB <= 0 ||
+    !Number.isFinite(nG) ||
+    nG <= 0 ||
+    !Number.isFinite(nR) ||
+    nR <= 0
+  ) {
+    throw new RangeError(
+      "computeEyeBoxHudMetrics requires finite positive effective grating periods and refractive indices"
+    );
+  }
+
   const fov = computeRgbFovWindows(config, channels, true);
   const rainbow = simulateRainbowEffect(presetOrSource, config, channels);
   const mapAngle = (deg: number) => Math.max(0, Math.min(1, (deg + 40) / 80));
@@ -366,14 +417,6 @@ export function computeEyeBoxHudMetrics(
       ? [mapAngle(ch.minAngleDeg), mapAngle(ch.maxAngleDeg)]
       : null;
 
-  const chB = channels[0].wavelengthNm;
-  const chG = channels[1].wavelengthNm;
-  const chR = channels[2].wavelengthNm;
-
-  const dB = effectiveWaveguidePeriodNm(chB, config, channels);
-  const dG = effectiveWaveguidePeriodNm(chG, config, channels);
-  const dR = effectiveWaveguidePeriodNm(chR, config, channels);
-
   const radToDeg = 180 / Math.PI;
   const cosI = Math.max(0.35, Math.cos((config.incidentAngleDeg * Math.PI) / 180));
   // Exact first-order angular dispersion of the grating coupler: d(theta)/d(lambda) = |m| / (d * cos(theta_i))
@@ -381,10 +424,6 @@ export function computeEyeBoxHudMetrics(
     ((Math.abs(config.order) * rainbow.effectiveFwhmNm) / (dG * cosI)) * radToDeg * 0.4;
 
   // Compute physical out-coupler chromatic mismatch caused by Cauchy index difference n(lambda) - n(green)
-  const nB = cauchyRefractiveIndex(config.substrateRefractiveIndex, chB, true);
-  const nG = cauchyRefractiveIndex(config.substrateRefractiveIndex, chG, true);
-  const nR = cauchyRefractiveIndex(config.substrateRefractiveIndex, chR, true);
-
   const redShiftDeg = config.multiLayerMode
     ? ((config.order * (rainbow.effectiveFwhmNm * 0.1)) / dR) * radToDeg
     : ((nR - nG) * Math.sin((Math.abs(config.incidentAngleDeg) + 12) * (Math.PI / 180)) +
@@ -404,6 +443,20 @@ export function computeEyeBoxHudMetrics(
     0,
     Math.min(100, Math.round((0.5 * fovScore + 0.5 * clarityScore) * 100))
   );
+
+  if (
+    !Number.isFinite(fov.commonFovDeg) ||
+    !Number.isFinite(rainbow.angularSpreadDeg) ||
+    !Number.isFinite(rainbow.effectiveFwhmNm) ||
+    rainbow.effectiveFwhmNm < 0 ||
+    !Number.isFinite(linewidthBlurDeg) ||
+    !Number.isFinite(redShiftDeg) ||
+    !Number.isFinite(blueShiftDeg) ||
+    !Number.isFinite(rainbowGlareFactor) ||
+    !Number.isFinite(visualQualityScore)
+  ) {
+    throw new RangeError("computeEyeBoxHudMetrics produced non-finite derived metrics");
+  }
 
   return {
     commonFovDeg: fov.commonFovDeg,
