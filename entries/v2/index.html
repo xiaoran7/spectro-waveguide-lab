@@ -5403,13 +5403,22 @@ function csv(name,headers,data){
  const url=URL.createObjectURL(new Blob(['\ufeff'+[headers,...data].map(row=>row.map(encode).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
  const a=ui('a',{href:url,download:name});a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
-$('export').onclick=()=>csv('curve.csv',['position_mm','wavelength_nm','relative_intensity','lines_per_mm','illuminated_mm','slit_mm','distance_mm','detector_mm','sample_count','source_wavelength_nm','double_slit_separation_mm','input_intensity','source_or_pair','detector_center_nm','slit_envelope','single_slit_mm','reference_y','reference_lambda_nm','reference_sep_mm','reference_L_mm','reference_power','reference_envelope','reference_aperture_mm'],
- current.map(v=>[v.x,v.l??'',v.y,p.g,p.width,p.slit,p.L,p.D,p.K,p.lambda,p.sep,p.power,mode===2?pairs[pair].join('/'):mode===1?(source==='mix'?JSON.stringify(parseMix(mixed)):source):titles[mode],p.center,p.envelope,p.aperture,...(mode===0&&baseline?[slitI(v.x,baseline),baseline.lambda,baseline.sep,baseline.L,baseline.power,baseline.envelope,baseline.aperture]:Array(7).fill(''))]));
-let renderFrame=0;
+let renderFrame=0, renderedParams={...p};
+function flushRender(){
+ if(!renderFrame)return false;
+ cancelAnimationFrame(renderFrame);renderFrame=0;render();return true;
+}
 function scheduleRender(){
  if(renderFrame)return;
  renderFrame=requestAnimationFrame(()=>{renderFrame=0;render()});
 }
+$('export').onclick=()=>{
+ flushRender();
+ if($('chartCard').hidden||!current.length)return;
+ const snap=renderedParams;
+ csv('curve.csv',['position_mm','wavelength_nm','relative_intensity','lines_per_mm','illuminated_mm','slit_mm','distance_mm','detector_mm','sample_count','source_wavelength_nm','double_slit_separation_mm','input_intensity','source_or_pair','detector_center_nm','slit_envelope','single_slit_mm','reference_y','reference_lambda_nm','reference_sep_mm','reference_L_mm','reference_power','reference_envelope','reference_aperture_mm'],
+  current.map(v=>[v.x,v.l??'',v.y,snap.g,snap.width,snap.slit,snap.L,snap.D,snap.K,snap.lambda,snap.sep,snap.power,mode===2?pairs[pair].join('/'):mode===1?(source==='mix'?JSON.stringify(parseMix(mixed)):source):titles[mode],snap.center,snap.envelope,snap.aperture,...(mode===0&&baseline?[slitI(v.x,baseline),baseline.lambda,baseline.sep,baseline.L,baseline.power,baseline.envelope,baseline.aperture]:Array(7).fill(''))]));
+};
 function setupControls(){
  const list=[(p.envelope?['lambda','power','sep','L','aperture']:['lambda','power','sep','L']),(source==='mono'?['lambda','power',...spectro]:['power',...spectro]),spectro,[...spectro].filter(k=>k!=='width'),spectro,['angle','gap','n','order','wgThickness','wgLength']][mode];
  $('paramTitle').textContent=mode===5?'波导参数':'仪器参数';
@@ -5512,14 +5521,24 @@ function parseMix(value){
  const list=value.trim().split(/[,，\n]+/).map(s=>s.trim().split(/[:：]/).map(Number));
  return list.length<=30&&list.every(v=>v.length===2&&v[0]>=380&&v[0]<=780&&v[1]>0&&v[1]<=10)?list:null;
 }
-const btn=(id,fn)=>{$(id).onclick=fn};
+const btn=(id,fn)=>{
+ const el=$(id);if(!el)return;
+ el.onclick=(...args)=>{
+  if(flushRender()){
+   const fresh=$(id);
+   if(fresh&&fresh!==el&&fresh.onclick)return fresh.onclick(...args);
+   if(!fresh)return;
+  }
+  return fn(...args);
+ };
+};
 function available(data){return data.filter(v=>v.l>0)}
 function instrumentReadout(values){
  $('benchMetrics').innerHTML=values.map(([label,value])=>'<div class="stage-metric"><span>'+label+'</span><b>'+value+'</b></div>').join('');
 }
 let mapCache;
-function resolutionMap(parent,v){
- const key=[...v,p.width,p.L,p.D,p.center,p.K,p.power].join('/');
+function resolutionMap(parent,v,snap=p){
+ const key=[...v,snap.width,snap.L,snap.D,snap.center,snap.K,snap.power].join('/');
  if(mapCache?.key!==key)mapCache={key,cells:[]};
  const gList=[300,400,500,600,700,800,900,1000],slits=[.05,.08,.10,.15,.20,.30,.50,1];
  const grid=ui('div',{class:'phase'});
@@ -5529,28 +5548,28 @@ function resolutionMap(parent,v){
   grid.append(ui('span',{},fmt(slit)));
   for(const g of gList){
    if(!mapCache.cells[data.length]){
-    const {ok,inside,pixels,dip}=resolve(v,{...p,g,slit});
+    const {ok,inside,pixels,dip}=resolve(v,{...snap,g,slit});
     mapCache.cells.push({ok,inside,pixels,dip});
    }
    const r=mapCache.cells[data.length];
    const status=r.ok?'可分辨':r.inside?'未分辨':'窗外';
    const label=g+' 条/mm，狭缝 '+slit+' mm，'+status+'，峰距 '+fmt(r.pixels,1)+' px，谷降 '+fmt(100*r.dip,1)+'%';
-   const b=ui('button',{title:label,'aria-label':label,'aria-pressed':String(g===p.g&&slit===p.slit),class:r.ok?'pass':r.inside?'merge':'outside'},r.ok?'✓':r.inside?'—':'×');
+   const b=ui('button',{title:label,'aria-label':label,'aria-pressed':String(g===snap.g&&slit===snap.slit),class:r.ok?'pass':r.inside?'merge':'outside'},r.ok?'✓':r.inside?'—':'×');
    b.onclick=()=>{p.g=g;p.slit=slit;rows=null;setupControls();render();$('chartCard').scrollIntoView({block:'center'})};
    grid.append(b);
-   data.push([v.join('/'),g,slit,p.width,p.L,p.D,p.center,p.K,r.pixels,r.dip,status]);
+   data.push([v.join('/'),g,slit,snap.width,snap.L,snap.D,snap.center,snap.K,r.pixels,r.dip,status]);
   }
  }
  parent.insertAdjacentHTML('beforeend','<h3 class="subhead">分辨参数图 · '+v.join(' / ')+' nm</h3><p>横轴为刻线密度（条/mm），纵轴为狭缝宽度（mm）。点击格子查看实测曲线。✓ 可分辨　— 未分辨　× 窗外</p>');
- const download=ui('button',{},'导出 64 组参数');
- download.onclick=()=>csv('resolution-map.csv',['pair_nm','lines_per_mm','slit_mm','illuminated_mm','distance_mm','detector_mm','center_nm','samples','separation_px','dip_fraction','status'],data);
+ const download=ui('button',{id:'resolutionMapCsv'},'导出 64 组参数');
  parent.append(grid,download);
+ btn('resolutionMapCsv',()=>csv('resolution-map.csv',['pair_nm','lines_per_mm','slit_mm','illuminated_mm','distance_mm','detector_mm','center_nm','samples','separation_px','dip_fraction','status'],data));
 }
 let noiseRun;
-function noisePanel(parent){
- const key=JSON.stringify([...spectro.map(k=>p[k]),p.power,p.seed]);
+function noisePanel(parent,snap=p){
+ const key=JSON.stringify([...spectro.map(k=>snap[k]),snap.power,snap.seed]);
  const panel=ui('div');
- const coverage=visibleCoverage(p);
+ const coverage=visibleCoverage(snap);
  if(!coverage.full){
   const alert=ui('p',{role:'status'},'当前窗口仅覆盖可见光的 '+fmt(coverage.span/4,1)+'%，部分参考峰可能丢失。 ');
   const reset=ui('button',{},'恢复均衡全波段采集');
@@ -5560,28 +5579,30 @@ function noisePanel(parent){
  panel.innerHTML='<h3 class="subhead">识别稳定性 · 五档噪声</h3><p>固定仪器和种子，每档用相同的 15 份已知光源与 5 份库外混合光。独立统计，不揭晓当前盲测。</p><button id="noiseRun">运行 100 次识别</button><div id="noiseData"></div>';
  parent.append(panel);
  function draw(){
+  const np=noiseRun.params;
   $('noiseData').innerHTML=table(['噪声','已知类正确率','库外拒识率'],noiseRun.data.map(([noise,hits,rejects])=>[fmt(noise*100,0)+'%',fmt(hits/15*100,1)+'% · '+hits+'/15',rejects*20+'% · '+rejects+'/5']))+'<button id="noiseCsv">导出噪声实验</button> <button id="noiseLogs">导出 100 次判定</button>';
-  btn('noiseLogs',()=>csv('noise-trials.csv',['noise','sample','prediction','best_score','next_score','cosine','peak_f1','seed','power','lines_per_mm','illuminated_mm','slit_mm','distance_mm','detector_mm','center_nm','samples'],noiseRun.logs.map(row=>[...row,p.seed,p.power,...spectro.map(k=>p[k])])));
-  btn('noiseCsv',()=>csv('noise.csv',['noise','correct_of_15','rejected_of_5','seed','power','lines_per_mm','illuminated_mm','slit_mm','distance_mm','detector_mm','center_nm','samples'],noiseRun.data.map(row=>[...row,p.seed,p.power,...spectro.map(k=>p[k])])));
+  btn('noiseLogs',()=>csv('noise-trials.csv',['noise','sample','prediction','best_score','next_score','cosine','peak_f1','seed','power','lines_per_mm','illuminated_mm','slit_mm','distance_mm','detector_mm','center_nm','samples'],noiseRun.logs.map(row=>[...row,np.seed,np.power,...spectro.map(k=>np[k])])));
+  btn('noiseCsv',()=>csv('noise.csv',['noise','correct_of_15','rejected_of_5','seed','power','lines_per_mm','illuminated_mm','slit_mm','distance_mm','detector_mm','center_nm','samples'],noiseRun.data.map(row=>[...row,np.seed,np.power,...spectro.map(k=>np[k])])));
  }
  btn('noiseRun',()=>{
+  const params={...p}, runKey=JSON.stringify([...spectro.map(k=>params[k]),params.power,params.seed]);
   const logs=[];
   const data=[0,.01,.05,.15,.30].map(noise=>{
-   const sample=trial({...p,noise},true);
+   const sample=trial({...params,noise},true);
    sample.forEach((r,i)=>logs.push([noise,i+1,r.key,r.score,r.ranks[1][1],r.ranks[0][2],r.ranks[0][3]]));
    return [noise,sample.filter(r=>r.actual!=='?'&&r.key===r.actual).length,sample.filter(r=>r.actual==='?'&&r.key==='?').length];
   });
-  noiseRun={key,data,logs};draw();
+  noiseRun={key:runKey,params,data,logs};draw();
  });
  if(noiseRun?.key===key)draw();
 }
 let maxOrder=1, scanOrder=1, duty=.25;
-function monoPanel(parent){
- const rows=orderRows(p.lambda,p,maxOrder);
- const scan=gratingScan(p,scanOrder,duty);
- const n=widths(p.lambda,p).n;
+function monoPanel(parent,snap=p){
+ const rows=orderRows(snap.lambda,snap,maxOrder);
+ const scan=gratingScan(snap,scanOrder,duty);
+ const n=widths(snap.lambda,snap).n;
  const panel=ui('section',{class:'fineScan'});
- panel.innerHTML='<h3 class="subhead">各级主极大 · '+p.lambda+' nm</h3>'+
+ panel.innerHTML='<h3 class="subhead">各级主极大 · '+snap.lambda+' nm</h3>'+
   table(['级次 m','角度 °','位置 mm','探测器'],rows.map(r=>[r.m,fmt(r.angle,3),fmt(r.x,3),r.status]))+
   '<h3 class="subhead">有限多缝衍射 · '+n+' 条刻线</h3>'+
   '<div class="tools"><label>放大级次 <select id="scanOrder">'+rows.map(r=>'<option value="'+r.m+'">'+r.m+' 级</option>').join('')+'</select></label>'+
@@ -5591,9 +5612,9 @@ function monoPanel(parent){
   '<button id="ordersCsv">导出各级位置</button> '+(scan.length?'<button id="fineCsv">导出局部衍射</button>':'');
  parent.append(panel);
  $('scanOrder').value=scanOrder;$('duty').value=duty;
- $('scanOrder').onchange=e=>{scanOrder=Number(e.target.value);render();$('scanOrder').focus()};
- $('duty').onchange=e=>{duty=Number(e.target.value);render();$('duty').focus()};
- btn('ordersCsv',()=>csv('orders.csv',['lambda_nm','g_mm_inv','L_mm','D_mm','center_nm','order','angle_deg','x_mm','status'],rows.map(r=>[p.lambda,p.g,p.L,p.D,p.center,r.m,r.angle??'',r.x??'',r.status])));
+ $('scanOrder').onchange=e=>{scanOrder=Number(e.target.value);render();$('scanOrder')?.focus()};
+ $('duty').onchange=e=>{duty=Number(e.target.value);render();$('duty')?.focus()};
+ btn('ordersCsv',()=>csv('orders.csv',['lambda_nm','g_mm_inv','L_mm','D_mm','center_nm','order','angle_deg','x_mm','status'],rows.map(r=>[snap.lambda,snap.g,snap.L,snap.D,snap.center,r.m,r.angle??'',r.x??'',r.status])));
  if(!scan.length)return;
  const {ctx,w,h}=surface('finePlot'),xx=u=>40+(u+6)*(w-56)/12,yy=y=>h-32-y*(h-60);
  const center=scan.find(v=>v.u===0);
@@ -5609,10 +5630,11 @@ function monoPanel(parent){
  }
  ctx.beginPath();ctx.strokeStyle='#7ce9dd';ctx.lineWidth=2;
  scan.forEach(({u,y},i)=>i?ctx.lineTo(xx(u),yy(y)):ctx.moveTo(xx(u),yy(y)));ctx.stroke();
- btn('fineCsv',()=>csv('grating.csv',['lambda_nm','g_mm_inv','L_mm','N','order','duty','u','angle_deg','x_mm','I_over_I0'],scan.map(d=>[p.lambda,p.g,p.L,n,scanOrder,duty,d.u,d.angle,d.x,d.y])));
+ btn('fineCsv',()=>csv('grating.csv',['lambda_nm','g_mm_inv','L_mm','N','order','duty','u','angle_deg','x_mm','I_over_I0'],scan.map(d=>[snap.lambda,snap.g,snap.L,n,scanOrder,duty,d.u,d.angle,d.x,d.y])));
 }
 function render(){
  if(renderFrame){cancelAnimationFrame(renderFrame);renderFrame=0}
+ const snap={...p};renderedParams=snap;current=[];
  $('difference')?.remove();$('doubleLegend')?.remove();$('compareTools')?.remove();
  const optics=$('optics'), results=$('results');
  optics.hidden=![0,1].includes(mode);results.hidden=false;$('chartCard').hidden=true;$('waveguideLab').hidden=mode!==5;
@@ -5638,7 +5660,7 @@ function render(){
   const l=windowX(p), r=l+p.D;
   results.innerHTML=stats([['探测器范围',fmtRange(Math.max(0,wavelength(l,p)),wavelength(r,p))+' nm'],['+1 级实测范围内的输入谱线',lines.filter(([v])=>{const x=position(v,p).x;return x>=l&&x<=r}).length+' / '+lines.length]])+
   '<p>元素波长取自共享物理规范的 NIST 特征线选摘，强度为教学相对权重。白炽灯用 2900 K 黑体近似，混合光源为自定义测试输入。<a href="'+reference+'">NIST 原子光谱手册</a></p>';
-  if(source==='mono')monoPanel(results);
+  if(source==='mono')monoPanel(results,snap);
  }
  if(mode===1){
   const signal=current, threshold=Math.max(...signal.map(d=>d.y))*.05;
@@ -5657,13 +5679,13 @@ function render(){
   const legend=ui('p',{id:'doubleLegend'});
   legend.innerHTML='<span style="color:#9a4e0b">┄ '+v[0]+' nm</span>　<span style="color:#8442bf">┄ '+v[1]+' nm</span>　<span style="color:#245fdb">━ 合成</span>　'+resolutionReason(res);
   $('chart').parentElement.before(legend);
-  resolutionMap(results,v);
-  btn('full',()=>csv('doublet.csv',['pair_nm','position_mm','wavelength_nm','relative_intensity','lines_per_mm','illuminated_mm','slit_mm','distance_mm','detector_mm','sample_count','detector_center_nm','first_y','second_y','power'],res.data.map(d=>[v.join('/'),d.x,d.l??'',d.y,p.g,p.width,p.slit,p.L,p.D,p.K,p.center,d.first,d.second,p.power])));
+  resolutionMap(results,v,snap);
+  btn('full',()=>csv('doublet.csv',['pair_nm','position_mm','wavelength_nm','relative_intensity','lines_per_mm','illuminated_mm','slit_mm','distance_mm','detector_mm','sample_count','detector_center_nm','first_y','second_y','power'],res.data.map(d=>[v.join('/'),d.x,d.l??'',d.y,snap.g,snap.width,snap.slit,snap.L,snap.D,snap.K,snap.center,d.first,d.second,snap.power])));
  }
  if(mode===3){
   if(!rows){results.innerHTML='<h3>参考光谱库</h3>'+'<p>特征谱线分布 · 从左至右 380–780 nm，相邻谱线可能重叠。</p>'+Object.values(library).map(v=>
    '<div class="libraryRow"><b>'+v.name+'</b><div class="spectral" aria-hidden="true">'+v.lines.map(([l,intensity])=>
-    '<i style="left:'+((l-380)/4)+'%;color:'+color(l)+';opacity:'+Math.sqrt(intensity)+'"></i>').join('')+'</div><small>'+v.lines.map(x=>x[0]).join(' / ')+' nm</small></div>').join('')+'<p>谱线波长来自仓库共享物理规范的 NIST 选摘；相对强度为教学权重。<a href="'+reference+'">NIST 原子光谱手册</a></p>';noisePanel(results);return}
+    '<i style="left:'+((l-380)/4)+'%;color:'+color(l)+';opacity:'+Math.sqrt(intensity)+'"></i>').join('')+'</div><small>'+v.lines.map(x=>x[0]).join(' / ')+' nm</small></div>').join('')+'<p>谱线波长来自仓库共享物理规范的 NIST 选摘；相对强度为教学权重。<a href="'+reference+'">NIST 原子光谱手册</a></p>';noisePanel(results,snap);return}
   const r=rows[selected], known=rows.filter(v=>v.actual!=='?'), unknown=rows.filter(v=>v.actual==='?');
   const matches=known.filter(v=>v.actual===v.key).length;
   const rejected=unknown.filter(v=>v.key==='?').length;
@@ -5675,7 +5697,7 @@ function render(){
   chooser.append(ui('option',{value:'auto'},'首选候选 · '+name(r.ranks[0][0])),ui('option',{value:'off'},'只看原始测量'));
   for(const [key] of r.ranks)chooser.append(ui('option',{value:key},name(key)));
   chooser.value=comparison;
-  chooser.onchange=()=>{comparison=chooser.value;render();$('compareRef').focus()};
+  chooser.onchange=()=>{comparison=chooser.value;render();$('compareRef')?.focus()};
   tools.append(chooser);
   let display=view;
   if(candidate!=='off'){
@@ -5694,11 +5716,11 @@ function render(){
   table(['候选','联合评分','曲线余弦','峰位 F1'],r.ranks.map(([key,score,cosine,match])=>[name(key),fmt(score,3)+'<span class="score" style="--score:'+(score*100)+'%"></span>',fmt(cosine,3),fmt(match,3)]))+
   (revealed?table(['样本','算法判定','真实标签','结果'],rows.map((v,i)=>[i+1,name(v.key),v.actual==='?'?'库外混合光':name(v.actual),v.key===v.actual?'正确':'错误'])):'')+
   '<p>评分前用强度第 75 百分位估计稀疏线谱底噪并软阈值去噪，原始曲线保持不变。联合评分 = 75% 曲线余弦 + 25% 峰位 F1。取峰高至少为最大值 20% 的前 12 个局部峰，匹配容差取 0.12 nm 与 0.65 倍等效线宽中的较大值。最高分小于 0.50，或前两名差小于 0.04 时拒识。噪声以峰值为基准，波长有轻微偏移，强度也会变化。已知类准确率和库外拒识分别统计。</p>';
-  noisePanel(results);
+  noisePanel(results,snap);
   $('sample').value=String(selected);$('sample').onchange=e=>{selected=Number(e.target.value);inspect=0;render()};
-  btn('reveal',()=>{revealed=!revealed;render();$('reveal').focus()});
-  btn('scores',()=>csv('blind-test.csv',['trial','predicted','actual','score','seed','noise','position_mm','wavelength_nm','relative_intensity','lines_per_mm','illuminated_mm','slit_mm','distance_mm','detector_mm','sample_count','detector_center_nm'],
-   rows.flatMap((v,i)=>v.data.map(d=>[i+1,v.key,revealed?v.actual:'',v.score,p.seed,p.noise,d.x,d.l??'',d.y,p.g,p.width,p.slit,p.L,p.D,p.K,p.center]))));
+  btn('reveal',()=>{if(!rows)return;revealed=!revealed;render();$('reveal')?.focus()});
+  btn('scores',()=>{if(!rows)return;csv('blind-test.csv',['trial','predicted','actual','score','seed','noise','position_mm','wavelength_nm','relative_intensity','lines_per_mm','illuminated_mm','slit_mm','distance_mm','detector_mm','sample_count','detector_center_nm'],
+   rows.flatMap((v,i)=>v.data.map(d=>[i+1,v.key,revealed?v.actual:'',v.score,snap.seed,snap.noise,d.x,d.l??'',d.y,snap.g,snap.width,snap.slit,snap.L,snap.D,snap.K,snap.center])))});
  }
  if(mode===4){
   const designs=[...plans.map(plan=>({...base,...plan})),{...p,name:'当前工作点'}];
@@ -5734,7 +5756,7 @@ function render(){
   });
   results.querySelector('.subhead').after(bands);
   btn('recommendation',()=>{Object.assign(p,recommendation.params);rows=null;show(4)});
-  btn('coverage-csv',()=>csv('coverage.csv',['distance_mm','detector_mm','lines_per_mm','center_nm','start_nm','end_nm','required_width_mm','covered_fraction','fwhm_at_589_3_nm'],[[p.L,p.D,recommendation.params.g,recommendation.params.center,recommendation.low,recommendation.high,recommendation.required,recommendation.span/400,recommendation.fwhm]]));
+  btn('coverage-csv',()=>csv('coverage.csv',['distance_mm','detector_mm','lines_per_mm','center_nm','start_nm','end_nm','required_width_mm','covered_fraction','fwhm_at_589_3_nm'],[[snap.L,snap.D,recommendation.params.g,recommendation.params.center,recommendation.low,recommendation.high,recommendation.required,recommendation.span/400,recommendation.fwhm]]));
   btn('plans',()=>csv('engineering.csv',heads,all));
   btn('sweep-csv',()=>csv('factor-sweep.csv',sweepHeads,sweep));
   btn('matrix',()=>csv('doublet-matrix.csv',matrixHeads,matrix));
@@ -5782,8 +5804,8 @@ function render(){
    setupControls();render();
   };
   btn('pathCsv',()=>csv('ray-path.csv',['wavelength_nm','status','end','segment','kind','x0_mm','y0_mm','x1_mm','y1_mm','incidence_deg','period_nm','index','order','thickness_mm','length_mm'],
-   traces.flatMap((t,i)=>t.segments.map(({from,to,kind},j)=>[rgb[i][1],t.status,t.end,j+1,kind,from.x,from.y,to.x,to.y,p.angle,p.gap,p.n,p.order,p.wgThickness,p.wgLength]))));
-  btn('wave-csv',()=>csv('waveguide.csv',['incidence_deg','blue','green','red','period_nm','index','order','ambient_blue_deg','ambient_green_deg','ambient_red_deg'],samples.map((v,i)=>[sweep[i],...v,p.gap,p.n,p.order,...rgb.map(([,l])=>rainbow(l,{...p,angle:sweep[i]})??'')])));
+   traces.flatMap((t,i)=>t.segments.map(({from,to,kind},j)=>[rgb[i][1],t.status,t.end,j+1,kind,from.x,from.y,to.x,to.y,snap.angle,snap.gap,snap.n,snap.order,snap.wgThickness,snap.wgLength]))));
+  btn('wave-csv',()=>csv('waveguide.csv',['incidence_deg','blue','green','red','period_nm','index','order','ambient_blue_deg','ambient_green_deg','ambient_red_deg'],samples.map((v,i)=>[sweep[i],...v,snap.gap,snap.n,snap.order,...rgb.map(([,l])=>rainbow(l,{...snap,angle:sweep[i]})??'')])));
  }
 }
 const glyphs={
