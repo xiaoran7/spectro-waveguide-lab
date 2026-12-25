@@ -53,6 +53,8 @@ html[data-theme="dark"] {
 }
 * { box-sizing: border-box; }
 html { background: var(--bg); scroll-padding-top: 20px; scrollbar-gutter: stable; }
+html[data-guide-bar="true"] { scroll-padding-bottom: var(--guide-bar-clearance, 96px); }
+html[data-guide-bar="true"] .app-shell { padding-bottom: var(--guide-bar-clearance, 96px); }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.6 var(--sans); -webkit-font-smoothing: antialiased; }
 h1, h2, h3, h4, p { margin-top: 0; }
 h1, h2, h3, h4 { color: var(--ink-strong); font-weight: 650; }
@@ -630,6 +632,8 @@ body[data-presentation="true"] .btn.mobile-nav-toggle { display: none; }
   .modal-head h2 { font-size: 20px; }
   .guide-actions .btn { padding-left: 10px; padding-right: 10px; }
   .app-toast { top: 12px; left: 12px; right: 12px; transform: none; max-width: none; }
+  html[data-guide-bar="true"] { scroll-padding-bottom: var(--guide-bar-clearance, 128px); }
+  html[data-guide-bar="true"] .app-shell { padding-bottom: var(--guide-bar-clearance, 128px); }
   .guide-bar-host { bottom: 10px; padding: 0 10px; }
   .guide-bar { padding: 10px 12px; gap: 8px; }
   .guide-bar-info { flex-basis: 100%; }
