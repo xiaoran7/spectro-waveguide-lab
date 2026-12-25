@@ -70,8 +70,16 @@ jobs:
       - name: Run stage 2 checks
         run: python3 entries/v3/checks/check_stage2.py
 
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+
       - name: Run stage 2 HTTP checks
         run: python3 entries/v3/checks/check_stage2_http.py
+
+      - name: Run web state checks
+        run: node entries/v3/checks/check_web_state.mjs
 
   verify-v4:
     name: Verify v4

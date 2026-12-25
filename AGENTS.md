@@ -10,5 +10,5 @@
 
 - `entries/v1`：`cd entries/v1 && npm ci && npm test && npm run build`
 - `entries/v2`：`node --test entries/v2/physics.test.cjs`
-- `entries/v3`：`python3 entries/v3/checks/check_stage2.py && python3 entries/v3/checks/check_stage2_http.py`（仅使用 Python 3 标准库，无需安装第三方包）
+- `entries/v3`：`python3 entries/v3/checks/check_stage2.py && python3 entries/v3/checks/check_stage2_http.py && node entries/v3/checks/check_web_state.mjs`（仅使用 Python 3 标准库与 Node 22，无需安装第三方包）
 - `entries/v4`：`node entries/v4/tests/verify.cjs`
