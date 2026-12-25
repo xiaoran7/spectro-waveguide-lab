@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- **v3 CI & 文档同步**：将 `#33` 新增的 `node entries/v3/checks/check_web_state.mjs` 接入 `.github/workflows/ci.yml`（`verify-v3`）并同步 `AGENTS.md` 本地验证命令。
+
 ### Fixed & Improved (2026-12-25 Round 4 PR Review Integration: `#36`, `#37`, `#38`)
 - **`entries/v2` 光学辅助域保护 (`#38`)**：为 `coupling`、`traceWaveguide`、`gratingScan`、`orderRows`、`visibleCoverage` 补齐零厚度、反射步数上限（`maxWaveguideSteps=2000`）与非正/非有限定义域守卫，修复波导结果表 `null` 角度隐式转换与降序 `resolve` 像素间隔并补充回归测试。
 - **`entries/v3` 接口载荷校验与几何波长保留 (`#37`)**：为 `server.py`、`physics.py`、`advanced.py`、`research.py` 补齐 `parameters`/`options`/标定结构类型校验与严格 `custom` 自定义谱线校验，拒绝小数 `degree`/`seed` 截断，重复标定时保留并校验元素级 `geometric_wavelength_nm`，补齐单元与 HTTP 回归校验。
