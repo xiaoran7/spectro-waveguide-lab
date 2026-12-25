@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed & Improved (2026-12-25 Round 4 PR Review Integration: `#36`, `#37`, `#38`)
+- **`entries/v2` 光学辅助域保护 (`#38`)**：为 `coupling`、`traceWaveguide`、`gratingScan`、`orderRows`、`visibleCoverage` 补齐零厚度、反射步数上限（`maxWaveguideSteps=2000`）与非正/非有限定义域守卫，修复波导结果表 `null` 角度隐式转换与降序 `resolve` 像素间隔并补充回归测试。
+- **`entries/v3` 接口载荷校验与几何波长保留 (`#37`)**：为 `server.py`、`physics.py`、`advanced.py`、`research.py` 补齐 `parameters`/`options`/标定结构类型校验与严格 `custom` 自定义谱线校验，拒绝小数 `degree`/`seed` 截断，重复标定时保留并校验元素级 `geometric_wavelength_nm`，补齐单元与 HTTP 回归校验。
+- **`entries/v4` 负级次反演与输入范围守卫 (`#36`)**：修复 `lambdaAtY` 负级次波长反演与符号错配负波长问题，为 `doubleSlit`/`gratingScreen` 补齐非正/非有限参数 `RangeError` 守卫，同步重建 `entries/v4/光栅光谱分析虚拟实验室-单文件.html` 并新增第 18 组验证用例。
+
 ### Fixed & Improved (2026-12-25 PR Review Integration)
 - **CI & Engineering**: 新增四条目并行 CI 工作流（`entries/v1`–`v4`）并同步 `AGENTS.md` 本地验证命令（`#30`）；修复 `entries/v1` 与 `entries/v4` 可达性对比度、导航与控件语义（`#31`）。
 - **`entries/v1` 3D 与界面重构**: 抽离共享 `CanvasOverlayToolbar`、`ScenePopoverCloseButton`、`useSyncedCanvasTexture` 与 `useWebGLViewportResize` 清理重复代码（`#29`、`#34`）；清理 3D 视口标题与图例重复冗余（`#25`）；修复 Tab 2/Tab 3 控件溢出与移动端表格横向滚动提示（`#28`）。
