@@ -4811,6 +4811,7 @@ function createStudio(id){
  key.shadow.normalBias=.008;key.shadow.bias=-.0003;
  const rim=new T.DirectionalLight(0xb3dfff,1.75);rim.position.set(3,3,-5);
  scene.add(key,rim,new T.HemisphereLight(0xc9e5ff,0x1b2530,.53));
+ const labelVec=vector();
  studio.request=()=>{
   if(studio.frame)return;
   studio.frame=requestAnimationFrame(()=>{
@@ -4818,9 +4819,10 @@ function createStudio(id){
    if(!canvas.clientWidth||!canvas.clientHeight)return;
    renderer.render(scene,camera);
    for(const label of studio.labels){
-    const v=label.at.clone().project(camera);
-    label.el.hidden=Math.abs(v.x)>.95||Math.abs(v.y)>.91||v.z>1;
-    label.el.style.left=(v.x+1)*50+'%';label.el.style.top=(1-v.y)*50+'%';
+    if(label.active===false){label.el.hidden=true;continue}
+    labelVec.copy(label.at).project(camera);
+    label.el.hidden=Math.abs(labelVec.x)>.95||Math.abs(labelVec.y)>.91||labelVec.z>1;
+    label.el.style.left=(labelVec.x+1)*50+'%';label.el.style.top=(1-labelVec.y)*50+'%';
    }
   });
  };
@@ -4882,208 +4884,467 @@ function createStudio(id){
  studio.screenX=1.5;studio.preset('orbit');studio.resize();
  scenes.set(id,studio);return studio;
 }
-function rebuild(studio){
- if(studio.group){
-  studio.scene.remove(studio.group);
-  const resources=new Set();
-  studio.group.traverse(o=>{
-   if(o.geometry)resources.add(o.geometry);
-   if(o.material){resources.add(o.material);if(o.material.map)resources.add(o.material.map)}
-  });
-  resources.forEach(item=>item.dispose());
- }
- for(const tag of studio.labels)tag.el.remove();
- studio.labels=[];studio.handles=[];
+const UP=vector(0,1,0);
+const beamLayers=[[1,.95,T.NormalBlending],[2.4,.16,T.AdditiveBlending],[5,.049,T.AdditiveBlending]];
+function initScene(studio){
  const group=new T.Group();studio.scene.add(group);studio.group=group;
- const metal=(color,roughness=.33,metalness=.8)=>new T.MeshStandardMaterial({color,roughness,metalness});
+ studio.labels=[];studio.handles=[];
+ const metal=(col,roughness=.33,metalness=.8)=>new T.MeshStandardMaterial({color:col,roughness,metalness});
  const silver=metal(0x9daeba,.25),black=metal(0x273039,.38),brass=metal(0xd9a45b,.24);
- const luminous=(color,opacity=1)=>new T.MeshBasicMaterial({color,transparent:opacity<1,opacity,toneMapped:false,depthWrite:opacity===1});
- function mesh(geometry,material,x,y,z){
+ const luminous=(col,opacity=1)=>new T.MeshBasicMaterial({color:col,transparent:opacity<1,opacity,toneMapped:false,depthWrite:opacity===1});
+ const unitCylinder=new T.CylinderGeometry(1,1,1,8);
+ const unitSphere=new T.SphereGeometry(1,12,8);
+ const unitBox=new T.BoxGeometry(1,1,1);
+ function mesh(geometry,material,x,y,z,parent=group){
   const object=new T.Mesh(geometry,material);object.position.set(x,y,z);
   object.castShadow=object.receiveShadow=!material.transparent&&!material.isMeshBasicMaterial;
-  group.add(object);return object;
+  parent.add(object);return object;
  }
- function box(x,y,z,w,h,d,material,radius=0){
-  return mesh(radius?new T.RoundedBoxGeometry(w,h,d,2,radius):new T.BoxGeometry(w,h,d),material,x,y,z);
+ function box(x,y,z,w,h,d,material,radius=0,parent=group){
+  return mesh(radius?new T.RoundedBoxGeometry(w,h,d,2,radius):new T.BoxGeometry(w,h,d),material,x,y,z,parent);
  }
- function cylinder(x,y,z,r,h,material,horizontal=false){
-  const obj=mesh(new T.CylinderGeometry(r,r,h,48),material,x,y,z);
+ function cylinder(x,y,z,r,h,material,horizontal=false,parent=group){
+  const obj=mesh(new T.CylinderGeometry(r,r,h,48),material,x,y,z,parent);
   if(horizontal)obj.rotation.z=Math.PI/2;return obj;
  }
- function ring(x,y,z,r,t,material){
-  const obj=mesh(new T.TorusGeometry(r,t,12,64),material,x,y,z);
+ function ring(x,y,z,r,t,material,parent=group){
+  const obj=mesh(new T.TorusGeometry(r,t,12,64),material,x,y,z,parent);
   obj.rotation.y=Math.PI/2;return obj;
  }
- function beam(a,b,col,brightness=1,radius=.009){
-  const dir=b.clone().sub(a),length=dir.length();if(length<1e-7)return;
-  const center=a.clone().lerp(b,.5);
-  for(const [scale,alpha] of [[1,.95],[2.4,.16],[5,.049]]){
-   const material=luminous(col,Math.min(.99,brightness*alpha));
-   if(scale===1)material.color.multiplyScalar(.92);
-   material.blending=scale===1?T.NormalBlending:T.AdditiveBlending;
-   const tube=mesh(new T.CylinderGeometry(radius*scale,radius*scale,length,8),material,center.x,center.y,center.z);
-   tube.quaternion.setFromUnitVectors(vector(0,1,0),dir.clone().normalize());
-   tube.renderOrder=3;
-  }
- }
  function tag(at,text){
-  const el=ui('span',{class:'scene-tag'},text);studio.canvas.parentElement.append(el);studio.labels.push({el,at});
+  const el=ui('span',{class:'scene-tag'},text);studio.canvas.parentElement.append(el);
+  const label={el,at,active:true};studio.labels.push(label);return label;
  }
- return {mesh,box,cylinder,ring,beam,tag,metal,black,silver,brass,luminous,group};
+ function setTag(label,text,active=true,x,y,z){
+  label.active=active;
+  if(x!==undefined)label.at.set(x,y,z);
+  if(active&&label.el.textContent!==text)label.el.textContent=text;
+ }
+ return {group,mesh,box,cylinder,ring,tag,setTag,metal,black,silver,brass,luminous,unitCylinder,unitSphere,unitBox};
 }
-function makeBench(studio,lines,data,double){
- const {mesh,box,cylinder,ring,beam,tag,metal,black,silver,brass,luminous,group}=rebuild(studio);
- const y=1.05,sourceX=-2.46,screenX=p.L/100,gratingX=0;
- studio.screenX=screenX;
- const width=screenX+3.52,center=(screenX-2.65)/2;
- box(center,-.17,0,width,.28,3.5,black,.065);
- box(center,-.025,0,width-.025,.055,3.47,metal(0x293541,.57,.65),.024);
- const cols=Math.floor((width-.22)/.21),rows=16;
- const holes=new T.InstancedMesh(new T.CylinderGeometry(.024,.023,.006,12),metal(0x10151a,.74,.3),cols*rows);
- for(let i=0;i<cols;i++)for(let j=0;j<rows;j++){
-  holes.setMatrixAt(i*rows+j,new T.Matrix4().makeTranslation(center+(i-(cols-1)/2)*.21,.002,(j-7.5)*.21));
+function createBeamPool(group,unitCylinder){
+ const pool=[],dir=vector(),center=vector();
+ let used=0,active=0;
+ return {
+  begin(){used=0},
+  add(a,b,col,brightness=1,radius=.009){
+   dir.subVectors(b,a);const length=dir.length();if(length<1e-7)return;
+   dir.divideScalar(length);center.addVectors(a,b).multiplyScalar(.5);
+   let entry=pool[used];
+   if(!entry){
+    entry=beamLayers.map(([,alpha,blending])=>{
+     const mat=new T.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:alpha,toneMapped:false,depthWrite:false,blending});
+     const tube=new T.Mesh(unitCylinder,mat);tube.renderOrder=3;group.add(tube);return tube;
+    });
+    pool.push(entry);
+   }
+   for(let k=0;k<3;k++){
+    const [scale,alpha]=beamLayers[k],tube=entry[k],mat=tube.material;
+    tube.visible=true;tube.position.copy(center);
+    tube.quaternion.setFromUnitVectors(UP,dir);
+    tube.scale.set(radius*scale,length,radius*scale);
+    mat.color.set(col);if(k===0)mat.color.multiplyScalar(.92);
+    mat.opacity=Math.min(.99,brightness*alpha);
+   }
+   used++;
+  },
+  end(){
+   for(let i=used;i<active;i++)for(let k=0;k<3;k++)pool[i][k].visible=false;
+   active=used;
+  }
+ };
+}
+function createInstancedBeams(group,unitCylinder,initialCap=512){
+ const materials=beamLayers.map(([,alpha,blending])=>
+  new T.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:alpha,toneMapped:false,depthWrite:false,blending})
+ );
+ const dir=vector(),center=vector(),quat=new T.Quaternion(),scl=vector(),mat4=new T.Matrix4(),tint=new T.Color(),coreTint=new T.Color();
+ let cap=initialCap,count=0;
+ const makeMeshes=n=>materials.map(mat=>{
+  const im=new T.InstancedMesh(unitCylinder,mat,n);
+  im.renderOrder=3;im.frustumCulled=false;im.count=0;im.visible=false;group.add(im);return im;
+ });
+ let meshes=makeMeshes(cap);
+ function ensure(needed){
+  if(needed<=cap)return;
+  const nextCap=Math.max(needed,cap*2);
+  const next=makeMeshes(nextCap);
+  const prevMat=new T.Matrix4(),prevCol=new T.Color();
+  for(let k=0;k<3;k++){
+   for(let i=0;i<count;i++){
+    meshes[k].getMatrixAt(i,prevMat);next[k].setMatrixAt(i,prevMat);
+    if(meshes[k].instanceColor){meshes[k].getColorAt(i,prevCol);next[k].setColorAt(i,prevCol)}
+   }
+   group.remove(meshes[k]);meshes[k].dispose();
+  }
+  meshes=next;cap=nextCap;
  }
- group.add(holes);
+ return {
+  begin(){count=0},
+  add(a,b,col,radius=.012){
+   dir.subVectors(b,a);const length=dir.length();if(length<1e-7)return;
+   dir.divideScalar(length);center.addVectors(a,b).multiplyScalar(.5);
+   quat.setFromUnitVectors(UP,dir);
+   ensure(count+1);
+   tint.set(col);coreTint.copy(tint).multiplyScalar(.92);
+   for(let k=0;k<3;k++){
+    const r=radius*beamLayers[k][0];
+    scl.set(r,length,r);mat4.compose(center,quat,scl);
+    meshes[k].setMatrixAt(count,mat4);
+    meshes[k].setColorAt(count,k===0?coreTint:tint);
+   }
+   count++;
+  },
+  end(){
+   for(let k=0;k<3;k++){
+    const im=meshes[k];im.count=count;im.visible=count>0;
+    if(count>0){im.instanceMatrix.needsUpdate=true;if(im.instanceColor)im.instanceColor.needsUpdate=true}
+   }
+  }
+ };
+}
+function createInstancedReflections(group,unitSphere,initialCap=512){
+ const coreMat=new T.MeshBasicMaterial({color:0xefffff,toneMapped:false});
+ const haloMat=new T.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.32,toneMapped:false,depthWrite:false});
+ const mat4=new T.Matrix4(),quat=new T.Quaternion(),sclCore=vector(.026,.026,.026),sclHalo=vector(.056,.056,.056),tint=new T.Color();
+ let cap=initialCap,count=0;
+ const makePair=n=>{
+  const core=new T.InstancedMesh(unitSphere,coreMat,n);
+  const halo=new T.InstancedMesh(unitSphere,haloMat,n);
+  core.frustumCulled=false;halo.frustumCulled=false;
+  core.count=0;halo.count=0;core.visible=false;halo.visible=false;
+  group.add(core,halo);return {core,halo};
+ };
+ let pair=makePair(cap);
+ function ensure(needed){
+  if(needed<=cap)return;
+  const nextCap=Math.max(needed,cap*2);
+  const next=makePair(nextCap);
+  const prevMat=new T.Matrix4(),prevCol=new T.Color();
+  for(let i=0;i<count;i++){
+   pair.core.getMatrixAt(i,prevMat);next.core.setMatrixAt(i,prevMat);
+   pair.halo.getMatrixAt(i,prevMat);next.halo.setMatrixAt(i,prevMat);
+   if(pair.halo.instanceColor){pair.halo.getColorAt(i,prevCol);next.halo.setColorAt(i,prevCol)}
+  }
+  group.remove(pair.core,pair.halo);pair.core.dispose();pair.halo.dispose();
+  pair=next;cap=nextCap;
+ }
+ return {
+  begin(){count=0},
+  add(pt,col){
+   ensure(count+1);
+   mat4.compose(pt,quat,sclCore);pair.core.setMatrixAt(count,mat4);
+   mat4.compose(pt,quat,sclHalo);pair.halo.setMatrixAt(count,mat4);
+   pair.halo.setColorAt(count,tint.set(col));
+   count++;
+  },
+  end(){
+   pair.core.count=count;pair.core.visible=count>0;
+   pair.halo.count=count;pair.halo.visible=count>0;
+   if(count>0){
+    pair.core.instanceMatrix.needsUpdate=true;
+    pair.halo.instanceMatrix.needsUpdate=true;
+    if(pair.halo.instanceColor)pair.halo.instanceColor.needsUpdate=true;
+   }
+  }
+ };
+}
+function initBench(studio){
+ const s=initScene(studio);
+ const {group,mesh,box,cylinder,ring,tag,setTag,metal,black,silver,brass,luminous,unitCylinder,unitBox}=s;
+ const y=1.05,sourceX=-2.46,baseWidth=5.02;
+ const breadBase=box(0,-.17,0,baseWidth,.28,3.5,black,.065);
+ const breadTop=box(0,-.025,0,baseWidth-.025,.055,3.47,metal(0x293541,.57,.65),.024);
+ const holes=new T.InstancedMesh(new T.CylinderGeometry(.024,.023,.006,12),metal(0x10151a,.74,.3),640);
+ holes.frustumCulled=false;holes.count=0;group.add(holes);
+ const rails=[];
  for(const z of [-.16,.16]){
-  box(center,.055,z,width-.38,.104,.13,silver,.018);
-  box(center,.109,z,width-.42,.01,.032,black);
+  rails.push([
+   box(0,.055,z,baseWidth-.38,.104,.13,silver,.018),
+   mesh(unitBox,black,0,.109,z)
+  ]);
+  rails.at(-1)[1].scale.set(baseWidth-.42,.01,.032);
  }
- for(let i=0;i<Math.floor((width-.49)/.05);i++){
-  box(center-width/2+.25+i*.05,.112,.203,.006,.007,i%5===0?.05:.022,black);
- }
- function stand(x){
-  box(x,.165,0,.38,.13,.54,black,.022);
-  box(x,.233,0,.32,.028,.46,silver,.009);
-  for(const z of [-.18,.18])cylinder(x,.258,z,.032,.026,black);
-  cylinder(x,.40,0,.092,.32,black);
-  cylinder(x,.56,0,.096,.035,brass);
-  cylinder(x,.69,0,.053,.28,silver);
-  cylinder(x,.46,.097,.04,.096,silver).rotation.x=Math.PI/2;
+ const ticks=new T.InstancedMesh(new T.BoxGeometry(.006,.007,1),black,256);
+ ticks.castShadow=ticks.receiveShadow=true;ticks.frustumCulled=false;ticks.count=0;group.add(ticks);
+ function stand(x,parent=group){
+  box(x,.165,0,.38,.13,.54,black,.022,parent);
+  box(x,.233,0,.32,.028,.46,silver,.009,parent);
+  for(const z of [-.18,.18])cylinder(x,.258,z,.032,.026,black,false,parent);
+  cylinder(x,.40,0,.092,.32,black,false,parent);
+  cylinder(x,.56,0,.096,.035,brass,false,parent);
+  cylinder(x,.69,0,.053,.28,silver,false,parent);
+  cylinder(x,.46,.097,.04,.096,silver,false,parent).rotation.x=Math.PI/2;
  }
  stand(sourceX);cylinder(sourceX,y,0,.22,.63,black,true);
  for(let i=0;i<10;i++)cylinder(sourceX-.28+i*.05,y,0,.241,.021,black,true);
  for(const [dx,r,mat] of [[.22,.24,silver],[.255,.236,brass],[.285,.225,black]])cylinder(sourceX+dx,y,0,r,.034,mat,true);
  cylinder(sourceX+.32,y,0,.165,.025,luminous('#fff6d4'),true);
  const lamp=new T.PointLight(0xffe8c7,1.4,1.3);lamp.position.set(sourceX+.405,y,0);group.add(lamp);
- tag(vector(sourceX,1.49,0),'光源');
- function blades(x,gap){
-  for(const side of [-1,1])box(x,y,side*(.31+gap/2)/2,.041,.68,.31-gap/2,black,.006);
-  for(const sign of [-1,1])box(x,y+sign*.36,0,.094,.069,.68,silver,.01);
-  cylinder(x,y+.45,0,.064,.13,silver);
-  cylinder(x,y+.51,0,.076,.055,black);
- }
- if(!double){
-  stand(-1.58);blades(-1.58,.012+p.slit*.17);
-  tag(vector(-1.58,1.79,0),'狭缝 '+fmt(p.slit,2)+' mm');
-  stand(-.83);ring(-.83,y,0,.345,.046,black);
-  ring(-.87,y,0,.33,.009,brass);ring(-.79,y,0,.335,.014,silver);
-  const optic=new T.MeshPhysicalMaterial({color:0x9bdadf,metalness:0,roughness:.08,ior:1.51,transparent:true,opacity:.37,clearcoat:1,iridescence:.6,depthWrite:false});
-  const lens=mesh(new T.SphereGeometry(.33,48,32),optic,-.83,y,0);lens.scale.x=.20;
-  tag(vector(-.83,1.54,0),'准直镜');
- }
- stand(gratingX);
- const grating=new T.MeshPhysicalMaterial({color:0x91cad1,iridescence:1,roughness:.19,metalness:.45,transparent:true,opacity:.58,depthWrite:false});
- box(0,y,0,.028,.78,.62,grating);
+ const spectroGroup=new T.Group();group.add(spectroGroup);
+ stand(-1.58,spectroGroup);
+ const slitBladeGeo=new T.RoundedBoxGeometry(.041,.68,.30,2,.006);
+ const slitBlades=[-1,1].map(side=>mesh(slitBladeGeo,black,-1.58,y,side*.15,spectroGroup));
+ for(const sign of [-1,1])box(-1.58,y+sign*.36,0,.094,.069,.68,silver,.01,spectroGroup);
+ cylinder(-1.58,y+.45,0,.064,.13,silver,false,spectroGroup);
+ cylinder(-1.58,y+.51,0,.076,.055,black,false,spectroGroup);
+ stand(-.83,spectroGroup);ring(-.83,y,0,.345,.046,black,spectroGroup);
+ ring(-.87,y,0,.33,.009,brass,spectroGroup);ring(-.79,y,0,.335,.014,silver,spectroGroup);
+ const optic=new T.MeshPhysicalMaterial({color:0x9bdadf,metalness:0,roughness:.08,ior:1.51,transparent:true,opacity:.37,clearcoat:1,iridescence:.6,depthWrite:false});
+ const lens=mesh(new T.SphereGeometry(.33,48,32),optic,-.83,y,0,spectroGroup);lens.scale.x=.20;
+ stand(0);
+ const gratingMat=new T.MeshPhysicalMaterial({color:0x91cad1,iridescence:1,roughness:.19,metalness:.45,transparent:true,opacity:.58,depthWrite:false});
+ box(0,y,0,.028,.78,.62,gratingMat);
  for(const sign of [-1,1]){
   box(0,y+sign*.406,0,.105,.056,.72,black,.012);
   box(0,y,sign*.339,.105,.84,.046,silver,.009);
  }
- const pitch=double?.048+p.sep*.25:0;
- if(double){
-  for(const sign of [-1,1])box(0,y,sign*(.315+pitch/2)/2,.032,.78,.315-pitch/2-.009,black);
-  box(0,y,0,.032,.78,pitch-.016,black);
- }else{
-  const count=Math.round(p.g/20);
-  for(let i=0;i<count;i++)box(-.017,y,(i/(count-1)-.5)*.606,.005,.77,.0035,metal(0x95cfdc,.16));
- }
- tag(vector(0,1.70,0),double?'双缝':'光栅 '+p.g+' 条/mm');
- const rays=double?[]:lines.flatMap(([l,w])=>orderSet(maxOrder).map(m=>({l,w,m,hit:position(l,p,m)}))).filter(r=>r.hit);
- const limit=Math.max(90,...rays.map(r=>Math.abs(r.hit.x)),Math.abs(windowX(p)),Math.abs(windowX(p)+p.D));
- const scale=1.55/limit;
- const left=double?-1.34:windowX(p)*scale,right=double?1.34:(windowX(p)+p.D)*scale;
- box(screenX,.162,0,.17,.12,.5,black,.018);
- box(screenX+.041,.31,0,.086,.21,.13,silver,.01);
- const carrier=box(screenX+.065,y,0,.12,1.32,3.32,black,.038);
+ const doubleGroup=new T.Group();group.add(doubleGroup);
+ const doubleOuter=[-1,1].map(()=>{const m=mesh(unitBox,black,0,y,0,doubleGroup);m.scale.set(.032,.78,.2);return m});
+ const doubleMid=mesh(unitBox,black,0,y,0,doubleGroup);doubleMid.scale.set(.032,.78,.05);
+ const grooves=new T.InstancedMesh(new T.BoxGeometry(.005,.77,.0035),metal(0x95cfdc,.16),128);
+ grooves.castShadow=grooves.receiveShadow=true;grooves.frustumCulled=false;grooves.count=0;group.add(grooves);
+ const screenGroup=new T.Group();group.add(screenGroup);
+ box(0,.162,0,.17,.12,.5,black,.018,screenGroup);
+ box(.041,.31,0,.086,.21,.13,silver,.01,screenGroup);
+ const carrier=box(.065,y,0,.12,1.32,3.32,black,.038,screenGroup);
  studio.handles.push(carrier);
- box(screenX-.002,y,0,.015,1.19,3.18,metal(0x344351,.62,.28));
+ box(-.002,y,0,.015,1.19,3.18,metal(0x344351,.62,.28),0,screenGroup);
  const image=document.createElement('canvas');image.width=1536;image.height=128;
- const ctx=image.getContext('2d'),max=Math.max(1e-10,...data.map(v=>v.y));
- ctx.fillStyle='#020811';ctx.fillRect(0,0,image.width,image.height);
- data.forEach((v,i)=>{
-  ctx.fillStyle=color(double?p.lambda:v.l??0);ctx.globalAlpha=Math.sqrt(v.y/max);
-  ctx.fillRect(i/data.length*image.width,0,Math.max(1.2,image.width/data.length),128);
- });
+ const ctx=image.getContext('2d');
  const texture=new T.CanvasTexture(image);texture.colorSpace=T.SRGBColorSpace;
- const screen=mesh(new T.PlaneGeometry(right-left,1.1),new T.MeshBasicMaterial({map:texture,toneMapped:false}),screenX-.012,y,(left+right)/2);
+ const screen=mesh(new T.PlaneGeometry(1,1.1),new T.MeshBasicMaterial({map:texture,toneMapped:false}),-.012,y,0,screenGroup);
  screen.rotation.y=-Math.PI/2;studio.handles.push(screen);
- for(const z of [left,right])box(screenX-.015,y,z,.01,1.12,.012,luminous('#a7e2df'));
- tag(vector(screenX,1.89,0),'观察屏 '+p.L+' mm');
- const incident=double?color(p.lambda):lines.length===1?color(lines[0][0]):'#fff1ce';
- beam(vector(sourceX+.33,y,0),vector(0,y,0),incident,.87,.014);
- if(double){
-  for(const side of [-1,1])for(const z of [-1,-.5,0,.5,1])beam(vector(.02,y,side*pitch/2),vector(screenX-.02,y,z),incident,.33);
+ const winMat=luminous('#a7e2df');
+ const winGeo=new T.BoxGeometry(.01,1.12,.012);
+ const winLeft=mesh(winGeo,winMat,-.015,y,-1,screenGroup);
+ const winRight=mesh(winGeo,winMat,-.015,y,1,screenGroup);
+ const outMarkers=new T.InstancedMesh(new T.BoxGeometry(.01,.36,.012),new T.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.62,toneMapped:false,depthWrite:false}),256);
+ outMarkers.frustumCulled=false;outMarkers.count=0;outMarkers.visible=false;group.add(outMarkers);
+ const labels={
+  source:tag(vector(sourceX,1.49,0),'光源'),
+  slit:tag(vector(-1.58,1.79,0),''),
+  lens:tag(vector(-.83,1.54,0),'准直镜'),
+  grating:tag(vector(0,1.70,0),''),
+  screen:tag(vector(1.5,1.89,0),'')
+ };
+ const beams=createBeamPool(group,unitCylinder);
+ return {
+  baseWidth,breadBase,breadTop,holes,rails,ticks,spectroGroup,slitBlades,doubleGroup,doubleOuter,doubleMid,grooves,
+  screenGroup,image,ctx,texture,screen,winLeft,winRight,outMarkers,labels,setTag,beams,
+  mat4:new T.Matrix4(),tint:new T.Color(),va:vector(),vb:vector(),
+  lastWidth:NaN,lastSlit:NaN,lastSep:NaN,lastG:NaN
+ };
+}
+function makeBench(studio,lines,data,double){
+ const st=studio.bench||(studio.bench=initBench(studio));
+ const y=1.05,sourceX=-2.46,screenX=p.L/100;
+ studio.screenX=screenX;
+ const width=screenX+3.52,center=(screenX-2.65)/2;
+ if(st.lastWidth!==width){
+  st.lastWidth=width;
+  st.breadBase.position.x=center;st.breadBase.scale.x=width/st.baseWidth;
+  st.breadTop.position.x=center;st.breadTop.scale.x=(width-.025)/(st.baseWidth-.025);
+  for(const [bar,slot] of st.rails){
+   bar.position.x=center;bar.scale.x=(width-.38)/(st.baseWidth-.38);
+   slot.position.x=center;slot.scale.x=width-.42;
+  }
+  const cols=Math.floor((width-.22)/.21),rows=16;
+  let idx=0;
+  for(let i=0;i<cols;i++)for(let j=0;j<rows;j++){
+   st.mat4.makeTranslation(center+(i-(cols-1)/2)*.21,.002,(j-7.5)*.21);
+   st.holes.setMatrixAt(idx++,st.mat4);
+  }
+  st.holes.count=idx;st.holes.instanceMatrix.needsUpdate=true;
+  const tickCount=Math.floor((width-.49)/.05);
+  for(let i=0;i<tickCount;i++){
+   st.mat4.makeScale(1,1,i%5===0?.05:.022);
+   st.mat4.setPosition(center-width/2+.25+i*.05,.112,.203);
+   st.ticks.setMatrixAt(i,st.mat4);
+  }
+  st.ticks.count=tickCount;st.ticks.instanceMatrix.needsUpdate=true;
+ }
+ st.spectroGroup.visible=!double;
+ st.doubleGroup.visible=double;
+ st.grooves.visible=!double;
+ const pitch=double?.048+p.sep*.25:0;
+ if(!double){
+  if(st.lastSlit!==p.slit){
+   st.lastSlit=p.slit;
+   const gap=.012+p.slit*.17;
+   for(let i=0;i<2;i++){
+    const side=i?1:-1;
+    st.slitBlades[i].position.z=side*(.31+gap/2)/2;
+    st.slitBlades[i].scale.z=(.31-gap/2)/.30;
+   }
+  }
+  if(st.lastG!==p.g){
+   st.lastG=p.g;
+   const count=Math.round(p.g/20);
+   for(let i=0;i<count;i++){
+    st.mat4.makeTranslation(-.017,y,(i/(count-1)-.5)*.606);
+    st.grooves.setMatrixAt(i,st.mat4);
+   }
+   st.grooves.count=count;st.grooves.instanceMatrix.needsUpdate=true;
+  }
+  st.setTag(st.labels.slit,'狭缝 '+fmt(p.slit,2)+' mm',true);
+  st.setTag(st.labels.lens,'准直镜',true);
+  st.setTag(st.labels.grating,'光栅 '+p.g+' 条/mm',true);
  }else{
-  beam(vector(.02,y,0),vector(screenX-.02,y,0),incident,.56);
+  if(st.lastSep!==p.sep){
+   st.lastSep=p.sep;
+   for(let i=0;i<2;i++){
+    const sign=i?1:-1;
+    st.doubleOuter[i].position.z=sign*(.315+pitch/2)/2;
+    st.doubleOuter[i].scale.z=Math.max(1e-4,.315-pitch/2-.009);
+   }
+   st.doubleMid.scale.z=Math.max(1e-4,pitch-.016);
+  }
+  st.setTag(st.labels.slit,'',false);
+  st.setTag(st.labels.lens,'',false);
+  st.setTag(st.labels.grating,'双缝',true);
+ }
+ const rays=double?[]:lines.flatMap(([l,w])=>orderSet(maxOrder).map(m=>({l,w,m,hit:position(l,p,m)}))).filter(r=>r.hit);
+ let maxRay=90;
+ for(let i=0;i<rays.length;i++){const ax=Math.abs(rays[i].hit.x);if(ax>maxRay)maxRay=ax}
+ const wx=windowX(p);
+ const limit=Math.max(maxRay,Math.abs(wx),Math.abs(wx+p.D));
+ const scale=1.55/limit;
+ const left=double?-1.34:wx*scale,right=double?1.34:(wx+p.D)*scale;
+ st.screenGroup.position.x=screenX;
+ let max=1e-10;
+ for(let i=0;i<data.length;i++)if(data[i].y>max)max=data[i].y;
+ const ctx=st.ctx,wImg=st.image.width,hImg=st.image.height,stepW=Math.max(1.2,wImg/data.length);
+ ctx.globalAlpha=1;ctx.fillStyle='#020811';ctx.fillRect(0,0,wImg,hImg);
+ if(double){
+  ctx.fillStyle=color(p.lambda);
+  for(let i=0;i<data.length;i++){
+   ctx.globalAlpha=Math.sqrt(data[i].y/max);
+   ctx.fillRect(i/data.length*wImg,0,stepW,hImg);
+  }
+ }else{
+  for(let i=0;i<data.length;i++){
+   const v=data[i];
+   ctx.fillStyle=color(v.l??0);ctx.globalAlpha=Math.sqrt(v.y/max);
+   ctx.fillRect(i/data.length*wImg,0,stepW,hImg);
+  }
+ }
+ ctx.globalAlpha=1;
+ st.texture.needsUpdate=true;
+ st.screen.position.z=(left+right)/2;
+ st.screen.scale.x=Math.max(1e-4,right-left);
+ st.winLeft.position.z=left;st.winRight.position.z=right;
+ st.setTag(st.labels.screen,'观察屏 '+p.L+' mm',true,screenX,1.89,0);
+ const incident=double?color(p.lambda):lines.length===1?color(lines[0][0]):'#fff1ce';
+ st.beams.begin();
+ st.beams.add(st.va.set(sourceX+.33,y,0),st.vb.set(0,y,0),incident,.87,.014);
+ let outCount=0;
+ if(double){
+  for(const side of [-1,1])for(const z of [-1,-.5,0,.5,1])st.beams.add(st.va.set(.02,y,side*pitch/2),st.vb.set(screenX-.02,y,z),incident,.33);
+ }else{
+  st.beams.add(st.va.set(.02,y,0),st.vb.set(screenX-.02,y,0),incident,.56);
   for(const ray of rays)if(ray.m!==0){
    const z=ray.hit.x*scale;
    const intensity=Math.min(1,Math.sqrt(ray.w*p.power));
-   beam(vector(.02,y,0),vector(screenX-.02,y,z),color(ray.l),.32+.62*intensity);
-   if(z<left||z>right)box(screenX-.018,y,z,.01,.36,.012,luminous(color(ray.l),.62));
+   const col=color(ray.l);
+   st.beams.add(st.va.set(.02,y,0),st.vb.set(screenX-.02,y,z),col,.32+.62*intensity);
+   if((z<left||z>right)&&outCount<256){
+    st.mat4.makeTranslation(screenX-.018,y,z);
+    st.outMarkers.setMatrixAt(outCount,st.mat4);
+    st.outMarkers.setColorAt(outCount,st.tint.set(col));
+    outCount++;
+   }
   }
  }
+ st.beams.end();
+ st.outMarkers.count=outCount;st.outMarkers.visible=outCount>0;
+ if(outCount>0){st.outMarkers.instanceMatrix.needsUpdate=true;if(st.outMarkers.instanceColor)st.outMarkers.instanceColor.needsUpdate=true}
+ studio.group.updateMatrixWorld(true);
  if(studio.active==='screen')studio.preset('screen');
 }
 
-function makeWave(studio,traces){
- const {mesh,box,beam,tag,metal,black,silver,luminous,group}=rebuild(studio);
- const sx=5.5/p.wgLength,sy=.75/p.wgThickness;
+function initWave(studio){
+ const s=initScene(studio);
+ const {group,mesh,box,tag,setTag,black,silver,luminous,unitCylinder,unitSphere}=s;
  const glass=new T.MeshPhysicalMaterial({color:0x4396b5,roughness:.12,transparent:true,opacity:.16,
   metalness:.12,ior:p.n,clearcoat:1,clearcoatRoughness:.08,iridescence:.36,
   side:T.DoubleSide,depthWrite:false,envMapIntensity:1.2});
  const plate=box(0,0,0,5.5,.75,2.46,glass,.085);
  const edge=new T.LineSegments(new T.EdgesGeometry(plate.geometry,16),new T.LineBasicMaterial({color:0x9fdef0,transparent:true,opacity:.24}));
  group.add(edge);
- for(const z of [-1.22,1.22])for(const h of [-.34,.34])box(0,h,z,5.39,.018,.016,luminous('#9bdaec',.57));
+ const edgeGlow=luminous('#9bdaec',.57);
+ const edgeGeo=new T.BoxGeometry(5.39,.018,.016);
+ for(const z of [-1.22,1.22])for(const h of [-.34,.34])mesh(edgeGeo,edgeGlow,0,h,z);
  const film=new T.MeshPhysicalMaterial({color:0xa6dbeb,iridescence:1,metalness:.48,roughness:.16,transparent:true,opacity:.32,depthWrite:false});
  box(0,.384,0,.48,.015,2.18,film,.006);
- for(let i=-15;i<=15;i++)box(i*.015,.396,0,.004,.005,2.16,silver);
+ const grooves=new T.InstancedMesh(new T.BoxGeometry(.004,.005,2.16),silver,31);
+ grooves.castShadow=grooves.receiveShadow=true;grooves.frustumCulled=false;
+ const m4=new T.Matrix4();
+ for(let i=-15;i<=15;i++){m4.makeTranslation(i*.015,.396,0);grooves.setMatrixAt(i+15,m4)}
+ grooves.instanceMatrix.needsUpdate=true;group.add(grooves);
+ const footBaseGeo=new T.RoundedBoxGeometry(.42,.23,.32,2,.045);
+ const footPadGeo=new T.RoundedBoxGeometry(.34,.046,.29,2,.012);
+ const footCylGeo=new T.CylinderGeometry(.11,.13,.10,24);
  for(const sign of [-1,1]){
   const x=sign*2.46;
   for(const z of [-1.10,1.10]){
-   box(x,-.51,z,.42,.23,.32,black,.045);
-   box(x,-.396,z,.34,.046,.29,silver,.012);
-   cylinderFoot(x,z);
+   mesh(footBaseGeo,black,x,-.51,z);
+   mesh(footPadGeo,silver,x,-.396,z);
+   mesh(footCylGeo,black,x,-.67,z);
   }
  }
- function cylinderFoot(x,z){mesh(new T.CylinderGeometry(.11,.13,.10,24),black,x,-.67,z)}
- tag(vector(0,.70,-1.06),'耦入光栅 · '+p.gap+' nm');
- tag(vector(-2.16,.54,-.87),'折射率 '+fmt(p.n,2));
- tag(vector(2.30,.58,-.87),'厚度 '+fmt(p.wgThickness,1)+' mm');
+ const visGeo=new T.SphereGeometry(.087,20,14);
+ const hitGeo=new T.SphereGeometry(.17,12,8);
+ const handles=waveChannels.map(([, ,col])=>{
+  const vis=mesh(visGeo,luminous(col),0,0,0);
+  const hit=mesh(hitGeo,luminous(col,0),0,0,0);
+  studio.handles.push(vis,hit);
+  return {vis,hit};
+ });
+ const labels={
+  grating:tag(vector(0,.70,-1.06),''),
+  index:tag(vector(-2.16,.54,-.87),''),
+  thickness:tag(vector(2.30,.58,-.87),'')
+ };
+ const beams=createInstancedBeams(group,unitCylinder,512);
+ const reflections=createInstancedReflections(group,unitSphere,512);
+ return {glass,handles,labels,setTag,beams,reflections,va:vector(),vb:vector(),vc:vector()};
+}
+function makeWave(studio,traces){
+ const st=studio.wave||(studio.wave=initWave(studio));
+ const sx=5.5/p.wgLength,sy=.75/p.wgThickness;
+ if(st.glass.ior!==p.n)st.glass.ior=p.n;
+ st.setTag(st.labels.grating,'耦入光栅 · '+p.gap+' nm',true);
+ st.setTag(st.labels.index,'折射率 '+fmt(p.n,2),true);
+ st.setTag(st.labels.thickness,'厚度 '+fmt(p.wgThickness,1)+' mm',true);
+ st.beams.begin();st.reflections.begin();
  traces.forEach((trace,i)=>{
   const col=waveChannels[i][2],z=(i-1)*.68;
-  const at=pt=>vector(pt.x*sx,pt.y*sy,z);
+  let hasHandle=false;
   for(const segment of trace.segments){
-   let a=at(segment.from),b=at(segment.to);
+   st.va.set(segment.from.x*sx,segment.from.y*sy,z);
+   st.vb.set(segment.to.x*sx,segment.to.y*sy,z);
    // Shorten the external display rays evenly in both axes to frame the slab.
-   if(segment.kind==='入射')a=b.clone().add(a.sub(b).clampLength(0,1.24));
-   if(segment.kind==='漏出')b=a.clone().add(b.sub(a).clampLength(0,1.24));
-   beam(a,b,col,1,.012);
+   if(segment.kind==='入射')st.va.sub(st.vb).clampLength(0,1.24).add(st.vb);
+   if(segment.kind==='漏出')st.vb.sub(st.va).clampLength(0,1.24).add(st.va);
+   st.beams.add(st.va,st.vb,col,.012);
    if(segment.kind==='入射'){
-    const handle=mesh(new T.SphereGeometry(.087,20,14),luminous(col),...a.toArray());
-    studio.handles.push(handle);
-    const hit=mesh(new T.SphereGeometry(.17,12,8),luminous(col,0),...a.toArray());
-    studio.handles.push(hit);
+    hasHandle=true;
+    st.handles[i].vis.position.copy(st.va);st.handles[i].vis.visible=true;
+    st.handles[i].hit.position.copy(st.va);st.handles[i].hit.visible=true;
    }
   }
+  if(!hasHandle){st.handles[i].vis.visible=false;st.handles[i].hit.visible=false}
   for(const point of trace.reflections){
-   const pt=at(point);
-   mesh(new T.SphereGeometry(.026,12,8),luminous('#efffff'),...pt.toArray());
-   mesh(new T.SphereGeometry(.056,12,8),luminous(col,.32),...pt.toArray());
+   st.vc.set(point.x*sx,point.y*sy,z);
+   st.reflections.add(st.vc,col);
   }
   if(trace.status==='截止'){
-   for(const sign of [-1,1])beam(vector(-.062,.41,z-sign*.062),vector(.062,.41,z+sign*.062),col,1,.012);
+   for(const sign of [-1,1])st.beams.add(st.va.set(-.062,.41,z-sign*.062),st.vb.set(.062,.41,z+sign*.062),col,.012);
   }
  });
+ st.beams.end();st.reflections.end();
+ studio.group.updateMatrixWorld(true);
 }
 function displayStudio(id,build){
  let studio=scenes.get(id);
@@ -5142,8 +5403,22 @@ function csv(name,headers,data){
  const url=URL.createObjectURL(new Blob(['\ufeff'+[headers,...data].map(row=>row.map(encode).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
  const a=ui('a',{href:url,download:name});a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
-$('export').onclick=()=>csv('curve.csv',['position_mm','wavelength_nm','relative_intensity','lines_per_mm','illuminated_mm','slit_mm','distance_mm','detector_mm','sample_count','source_wavelength_nm','double_slit_separation_mm','input_intensity','source_or_pair','detector_center_nm','slit_envelope','single_slit_mm','reference_y','reference_lambda_nm','reference_sep_mm','reference_L_mm','reference_power','reference_envelope','reference_aperture_mm'],
- current.map(v=>[v.x,v.l??'',v.y,p.g,p.width,p.slit,p.L,p.D,p.K,p.lambda,p.sep,p.power,mode===2?pairs[pair].join('/'):mode===1?(source==='mix'?JSON.stringify(parseMix(mixed)):source):titles[mode],p.center,p.envelope,p.aperture,...(mode===0&&baseline?[slitI(v.x,baseline),baseline.lambda,baseline.sep,baseline.L,baseline.power,baseline.envelope,baseline.aperture]:Array(7).fill(''))]));
+let renderFrame=0, renderedParams={...p};
+function flushRender(){
+ if(!renderFrame)return false;
+ cancelAnimationFrame(renderFrame);renderFrame=0;render();return true;
+}
+function scheduleRender(){
+ if(renderFrame)return;
+ renderFrame=requestAnimationFrame(()=>{renderFrame=0;render()});
+}
+$('export').onclick=()=>{
+ flushRender();
+ if($('chartCard').hidden||!current.length)return;
+ const snap=renderedParams;
+ csv('curve.csv',['position_mm','wavelength_nm','relative_intensity','lines_per_mm','illuminated_mm','slit_mm','distance_mm','detector_mm','sample_count','source_wavelength_nm','double_slit_separation_mm','input_intensity','source_or_pair','detector_center_nm','slit_envelope','single_slit_mm','reference_y','reference_lambda_nm','reference_sep_mm','reference_L_mm','reference_power','reference_envelope','reference_aperture_mm'],
+  current.map(v=>[v.x,v.l??'',v.y,snap.g,snap.width,snap.slit,snap.L,snap.D,snap.K,snap.lambda,snap.sep,snap.power,mode===2?pairs[pair].join('/'):mode===1?(source==='mix'?JSON.stringify(parseMix(mixed)):source):titles[mode],snap.center,snap.envelope,snap.aperture,...(mode===0&&baseline?[slitI(v.x,baseline),baseline.lambda,baseline.sep,baseline.L,baseline.power,baseline.envelope,baseline.aperture]:Array(7).fill(''))]));
+};
 function setupControls(){
  const list=[(p.envelope?['lambda','power','sep','L','aperture']:['lambda','power','sep','L']),(source==='mono'?['lambda','power',...spectro]:['power',...spectro]),spectro,[...spectro].filter(k=>k!=='width'),spectro,['angle','gap','n','order','wgThickness','wgLength']][mode];
  $('paramTitle').textContent=mode===5?'波导参数':'仪器参数';
@@ -5161,7 +5436,7 @@ function setupControls(){
   const out=ui('output',{for:id},p[key]+' '+unit);
   const input=ui('input',{type:'range',id,min,max,step,value:p[key]});
   const fill=()=>input.style.setProperty('--range-fill',100*(Number(input.value)-min)/(max-min)+'%');
-  fill();input.oninput=()=>{p[key]=Number(input.value);out.textContent=p[key]+' '+unit;fill();rows=null;render()};
+  fill();input.oninput=()=>{p[key]=Number(input.value);out.textContent=p[key]+' '+unit;fill();rows=null;scheduleRender()};
   label.append(out);row.append(label,input);parent.append(row);
  }
  const reset=ui('button',{class:'reset'},'重置本页参数');
@@ -5246,14 +5521,24 @@ function parseMix(value){
  const list=value.trim().split(/[,，\n]+/).map(s=>s.trim().split(/[:：]/).map(Number));
  return list.length<=30&&list.every(v=>v.length===2&&v[0]>=380&&v[0]<=780&&v[1]>0&&v[1]<=10)?list:null;
 }
-const btn=(id,fn)=>{$(id).onclick=fn};
+const btn=(id,fn)=>{
+ const el=$(id);if(!el)return;
+ el.onclick=(...args)=>{
+  if(flushRender()){
+   const fresh=$(id);
+   if(fresh&&fresh!==el&&fresh.onclick)return fresh.onclick(...args);
+   if(!fresh)return;
+  }
+  return fn(...args);
+ };
+};
 function available(data){return data.filter(v=>v.l>0)}
 function instrumentReadout(values){
  $('benchMetrics').innerHTML=values.map(([label,value])=>'<div class="stage-metric"><span>'+label+'</span><b>'+value+'</b></div>').join('');
 }
 let mapCache;
-function resolutionMap(parent,v){
- const key=[...v,p.width,p.L,p.D,p.center,p.K,p.power].join('/');
+function resolutionMap(parent,v,snap=p){
+ const key=[...v,snap.width,snap.L,snap.D,snap.center,snap.K,snap.power].join('/');
  if(mapCache?.key!==key)mapCache={key,cells:[]};
  const gList=[300,400,500,600,700,800,900,1000],slits=[.05,.08,.10,.15,.20,.30,.50,1];
  const grid=ui('div',{class:'phase'});
@@ -5263,28 +5548,28 @@ function resolutionMap(parent,v){
   grid.append(ui('span',{},fmt(slit)));
   for(const g of gList){
    if(!mapCache.cells[data.length]){
-    const {ok,inside,pixels,dip}=resolve(v,{...p,g,slit});
+    const {ok,inside,pixels,dip}=resolve(v,{...snap,g,slit});
     mapCache.cells.push({ok,inside,pixels,dip});
    }
    const r=mapCache.cells[data.length];
    const status=r.ok?'可分辨':r.inside?'未分辨':'窗外';
    const label=g+' 条/mm，狭缝 '+slit+' mm，'+status+'，峰距 '+fmt(r.pixels,1)+' px，谷降 '+fmt(100*r.dip,1)+'%';
-   const b=ui('button',{title:label,'aria-label':label,'aria-pressed':String(g===p.g&&slit===p.slit),class:r.ok?'pass':r.inside?'merge':'outside'},r.ok?'✓':r.inside?'—':'×');
+   const b=ui('button',{title:label,'aria-label':label,'aria-pressed':String(g===snap.g&&slit===snap.slit),class:r.ok?'pass':r.inside?'merge':'outside'},r.ok?'✓':r.inside?'—':'×');
    b.onclick=()=>{p.g=g;p.slit=slit;rows=null;setupControls();render();$('chartCard').scrollIntoView({block:'center'})};
    grid.append(b);
-   data.push([v.join('/'),g,slit,p.width,p.L,p.D,p.center,p.K,r.pixels,r.dip,status]);
+   data.push([v.join('/'),g,slit,snap.width,snap.L,snap.D,snap.center,snap.K,r.pixels,r.dip,status]);
   }
  }
  parent.insertAdjacentHTML('beforeend','<h3 class="subhead">分辨参数图 · '+v.join(' / ')+' nm</h3><p>横轴为刻线密度（条/mm），纵轴为狭缝宽度（mm）。点击格子查看实测曲线。✓ 可分辨　— 未分辨　× 窗外</p>');
- const download=ui('button',{},'导出 64 组参数');
- download.onclick=()=>csv('resolution-map.csv',['pair_nm','lines_per_mm','slit_mm','illuminated_mm','distance_mm','detector_mm','center_nm','samples','separation_px','dip_fraction','status'],data);
+ const download=ui('button',{id:'resolutionMapCsv'},'导出 64 组参数');
  parent.append(grid,download);
+ btn('resolutionMapCsv',()=>csv('resolution-map.csv',['pair_nm','lines_per_mm','slit_mm','illuminated_mm','distance_mm','detector_mm','center_nm','samples','separation_px','dip_fraction','status'],data));
 }
 let noiseRun;
-function noisePanel(parent){
- const key=JSON.stringify([...spectro.map(k=>p[k]),p.power,p.seed]);
+function noisePanel(parent,snap=p){
+ const key=JSON.stringify([...spectro.map(k=>snap[k]),snap.power,snap.seed]);
  const panel=ui('div');
- const coverage=visibleCoverage(p);
+ const coverage=visibleCoverage(snap);
  if(!coverage.full){
   const alert=ui('p',{role:'status'},'当前窗口仅覆盖可见光的 '+fmt(coverage.span/4,1)+'%，部分参考峰可能丢失。 ');
   const reset=ui('button',{},'恢复均衡全波段采集');
@@ -5294,28 +5579,30 @@ function noisePanel(parent){
  panel.innerHTML='<h3 class="subhead">识别稳定性 · 五档噪声</h3><p>固定仪器和种子，每档用相同的 15 份已知光源与 5 份库外混合光。独立统计，不揭晓当前盲测。</p><button id="noiseRun">运行 100 次识别</button><div id="noiseData"></div>';
  parent.append(panel);
  function draw(){
+  const np=noiseRun.params;
   $('noiseData').innerHTML=table(['噪声','已知类正确率','库外拒识率'],noiseRun.data.map(([noise,hits,rejects])=>[fmt(noise*100,0)+'%',fmt(hits/15*100,1)+'% · '+hits+'/15',rejects*20+'% · '+rejects+'/5']))+'<button id="noiseCsv">导出噪声实验</button> <button id="noiseLogs">导出 100 次判定</button>';
-  btn('noiseLogs',()=>csv('noise-trials.csv',['noise','sample','prediction','best_score','next_score','cosine','peak_f1','seed','power','lines_per_mm','illuminated_mm','slit_mm','distance_mm','detector_mm','center_nm','samples'],noiseRun.logs.map(row=>[...row,p.seed,p.power,...spectro.map(k=>p[k])])));
-  btn('noiseCsv',()=>csv('noise.csv',['noise','correct_of_15','rejected_of_5','seed','power','lines_per_mm','illuminated_mm','slit_mm','distance_mm','detector_mm','center_nm','samples'],noiseRun.data.map(row=>[...row,p.seed,p.power,...spectro.map(k=>p[k])])));
+  btn('noiseLogs',()=>csv('noise-trials.csv',['noise','sample','prediction','best_score','next_score','cosine','peak_f1','seed','power','lines_per_mm','illuminated_mm','slit_mm','distance_mm','detector_mm','center_nm','samples'],noiseRun.logs.map(row=>[...row,np.seed,np.power,...spectro.map(k=>np[k])])));
+  btn('noiseCsv',()=>csv('noise.csv',['noise','correct_of_15','rejected_of_5','seed','power','lines_per_mm','illuminated_mm','slit_mm','distance_mm','detector_mm','center_nm','samples'],noiseRun.data.map(row=>[...row,np.seed,np.power,...spectro.map(k=>np[k])])));
  }
  btn('noiseRun',()=>{
+  const params={...p}, runKey=JSON.stringify([...spectro.map(k=>params[k]),params.power,params.seed]);
   const logs=[];
   const data=[0,.01,.05,.15,.30].map(noise=>{
-   const sample=trial({...p,noise},true);
+   const sample=trial({...params,noise},true);
    sample.forEach((r,i)=>logs.push([noise,i+1,r.key,r.score,r.ranks[1][1],r.ranks[0][2],r.ranks[0][3]]));
    return [noise,sample.filter(r=>r.actual!=='?'&&r.key===r.actual).length,sample.filter(r=>r.actual==='?'&&r.key==='?').length];
   });
-  noiseRun={key,data,logs};draw();
+  noiseRun={key:runKey,params,data,logs};draw();
  });
  if(noiseRun?.key===key)draw();
 }
 let maxOrder=1, scanOrder=1, duty=.25;
-function monoPanel(parent){
- const rows=orderRows(p.lambda,p,maxOrder);
- const scan=gratingScan(p,scanOrder,duty);
- const n=widths(p.lambda,p).n;
+function monoPanel(parent,snap=p){
+ const rows=orderRows(snap.lambda,snap,maxOrder);
+ const scan=gratingScan(snap,scanOrder,duty);
+ const n=widths(snap.lambda,snap).n;
  const panel=ui('section',{class:'fineScan'});
- panel.innerHTML='<h3 class="subhead">各级主极大 · '+p.lambda+' nm</h3>'+
+ panel.innerHTML='<h3 class="subhead">各级主极大 · '+snap.lambda+' nm</h3>'+
   table(['级次 m','角度 °','位置 mm','探测器'],rows.map(r=>[r.m,fmt(r.angle,3),fmt(r.x,3),r.status]))+
   '<h3 class="subhead">有限多缝衍射 · '+n+' 条刻线</h3>'+
   '<div class="tools"><label>放大级次 <select id="scanOrder">'+rows.map(r=>'<option value="'+r.m+'">'+r.m+' 级</option>').join('')+'</select></label>'+
@@ -5325,9 +5612,9 @@ function monoPanel(parent){
   '<button id="ordersCsv">导出各级位置</button> '+(scan.length?'<button id="fineCsv">导出局部衍射</button>':'');
  parent.append(panel);
  $('scanOrder').value=scanOrder;$('duty').value=duty;
- $('scanOrder').onchange=e=>{scanOrder=Number(e.target.value);render();$('scanOrder').focus()};
- $('duty').onchange=e=>{duty=Number(e.target.value);render();$('duty').focus()};
- btn('ordersCsv',()=>csv('orders.csv',['lambda_nm','g_mm_inv','L_mm','D_mm','center_nm','order','angle_deg','x_mm','status'],rows.map(r=>[p.lambda,p.g,p.L,p.D,p.center,r.m,r.angle??'',r.x??'',r.status])));
+ $('scanOrder').onchange=e=>{scanOrder=Number(e.target.value);render();$('scanOrder')?.focus()};
+ $('duty').onchange=e=>{duty=Number(e.target.value);render();$('duty')?.focus()};
+ btn('ordersCsv',()=>csv('orders.csv',['lambda_nm','g_mm_inv','L_mm','D_mm','center_nm','order','angle_deg','x_mm','status'],rows.map(r=>[snap.lambda,snap.g,snap.L,snap.D,snap.center,r.m,r.angle??'',r.x??'',r.status])));
  if(!scan.length)return;
  const {ctx,w,h}=surface('finePlot'),xx=u=>40+(u+6)*(w-56)/12,yy=y=>h-32-y*(h-60);
  const center=scan.find(v=>v.u===0);
@@ -5343,9 +5630,11 @@ function monoPanel(parent){
  }
  ctx.beginPath();ctx.strokeStyle='#7ce9dd';ctx.lineWidth=2;
  scan.forEach(({u,y},i)=>i?ctx.lineTo(xx(u),yy(y)):ctx.moveTo(xx(u),yy(y)));ctx.stroke();
- btn('fineCsv',()=>csv('grating.csv',['lambda_nm','g_mm_inv','L_mm','N','order','duty','u','angle_deg','x_mm','I_over_I0'],scan.map(d=>[p.lambda,p.g,p.L,n,scanOrder,duty,d.u,d.angle,d.x,d.y])));
+ btn('fineCsv',()=>csv('grating.csv',['lambda_nm','g_mm_inv','L_mm','N','order','duty','u','angle_deg','x_mm','I_over_I0'],scan.map(d=>[snap.lambda,snap.g,snap.L,n,scanOrder,duty,d.u,d.angle,d.x,d.y])));
 }
 function render(){
+ if(renderFrame){cancelAnimationFrame(renderFrame);renderFrame=0}
+ const snap={...p};renderedParams=snap;current=[];
  $('difference')?.remove();$('doubleLegend')?.remove();$('compareTools')?.remove();
  const optics=$('optics'), results=$('results');
  optics.hidden=![0,1].includes(mode);results.hidden=false;$('chartCard').hidden=true;$('waveguideLab').hidden=mode!==5;
@@ -5371,7 +5660,7 @@ function render(){
   const l=windowX(p), r=l+p.D;
   results.innerHTML=stats([['探测器范围',fmtRange(Math.max(0,wavelength(l,p)),wavelength(r,p))+' nm'],['+1 级实测范围内的输入谱线',lines.filter(([v])=>{const x=position(v,p).x;return x>=l&&x<=r}).length+' / '+lines.length]])+
   '<p>元素波长取自共享物理规范的 NIST 特征线选摘，强度为教学相对权重。白炽灯用 2900 K 黑体近似，混合光源为自定义测试输入。<a href="'+reference+'">NIST 原子光谱手册</a></p>';
-  if(source==='mono')monoPanel(results);
+  if(source==='mono')monoPanel(results,snap);
  }
  if(mode===1){
   const signal=current, threshold=Math.max(...signal.map(d=>d.y))*.05;
@@ -5390,13 +5679,13 @@ function render(){
   const legend=ui('p',{id:'doubleLegend'});
   legend.innerHTML='<span style="color:#9a4e0b">┄ '+v[0]+' nm</span>　<span style="color:#8442bf">┄ '+v[1]+' nm</span>　<span style="color:#245fdb">━ 合成</span>　'+resolutionReason(res);
   $('chart').parentElement.before(legend);
-  resolutionMap(results,v);
-  btn('full',()=>csv('doublet.csv',['pair_nm','position_mm','wavelength_nm','relative_intensity','lines_per_mm','illuminated_mm','slit_mm','distance_mm','detector_mm','sample_count','detector_center_nm','first_y','second_y','power'],res.data.map(d=>[v.join('/'),d.x,d.l??'',d.y,p.g,p.width,p.slit,p.L,p.D,p.K,p.center,d.first,d.second,p.power])));
+  resolutionMap(results,v,snap);
+  btn('full',()=>csv('doublet.csv',['pair_nm','position_mm','wavelength_nm','relative_intensity','lines_per_mm','illuminated_mm','slit_mm','distance_mm','detector_mm','sample_count','detector_center_nm','first_y','second_y','power'],res.data.map(d=>[v.join('/'),d.x,d.l??'',d.y,snap.g,snap.width,snap.slit,snap.L,snap.D,snap.K,snap.center,d.first,d.second,snap.power])));
  }
  if(mode===3){
   if(!rows){results.innerHTML='<h3>参考光谱库</h3>'+'<p>特征谱线分布 · 从左至右 380–780 nm，相邻谱线可能重叠。</p>'+Object.values(library).map(v=>
    '<div class="libraryRow"><b>'+v.name+'</b><div class="spectral" aria-hidden="true">'+v.lines.map(([l,intensity])=>
-    '<i style="left:'+((l-380)/4)+'%;color:'+color(l)+';opacity:'+Math.sqrt(intensity)+'"></i>').join('')+'</div><small>'+v.lines.map(x=>x[0]).join(' / ')+' nm</small></div>').join('')+'<p>谱线波长来自仓库共享物理规范的 NIST 选摘；相对强度为教学权重。<a href="'+reference+'">NIST 原子光谱手册</a></p>';noisePanel(results);return}
+    '<i style="left:'+((l-380)/4)+'%;color:'+color(l)+';opacity:'+Math.sqrt(intensity)+'"></i>').join('')+'</div><small>'+v.lines.map(x=>x[0]).join(' / ')+' nm</small></div>').join('')+'<p>谱线波长来自仓库共享物理规范的 NIST 选摘；相对强度为教学权重。<a href="'+reference+'">NIST 原子光谱手册</a></p>';noisePanel(results,snap);return}
   const r=rows[selected], known=rows.filter(v=>v.actual!=='?'), unknown=rows.filter(v=>v.actual==='?');
   const matches=known.filter(v=>v.actual===v.key).length;
   const rejected=unknown.filter(v=>v.key==='?').length;
@@ -5408,7 +5697,7 @@ function render(){
   chooser.append(ui('option',{value:'auto'},'首选候选 · '+name(r.ranks[0][0])),ui('option',{value:'off'},'只看原始测量'));
   for(const [key] of r.ranks)chooser.append(ui('option',{value:key},name(key)));
   chooser.value=comparison;
-  chooser.onchange=()=>{comparison=chooser.value;render();$('compareRef').focus()};
+  chooser.onchange=()=>{comparison=chooser.value;render();$('compareRef')?.focus()};
   tools.append(chooser);
   let display=view;
   if(candidate!=='off'){
@@ -5427,11 +5716,11 @@ function render(){
   table(['候选','联合评分','曲线余弦','峰位 F1'],r.ranks.map(([key,score,cosine,match])=>[name(key),fmt(score,3)+'<span class="score" style="--score:'+(score*100)+'%"></span>',fmt(cosine,3),fmt(match,3)]))+
   (revealed?table(['样本','算法判定','真实标签','结果'],rows.map((v,i)=>[i+1,name(v.key),v.actual==='?'?'库外混合光':name(v.actual),v.key===v.actual?'正确':'错误'])):'')+
   '<p>评分前用强度第 75 百分位估计稀疏线谱底噪并软阈值去噪，原始曲线保持不变。联合评分 = 75% 曲线余弦 + 25% 峰位 F1。取峰高至少为最大值 20% 的前 12 个局部峰，匹配容差取 0.12 nm 与 0.65 倍等效线宽中的较大值。最高分小于 0.50，或前两名差小于 0.04 时拒识。噪声以峰值为基准，波长有轻微偏移，强度也会变化。已知类准确率和库外拒识分别统计。</p>';
-  noisePanel(results);
+  noisePanel(results,snap);
   $('sample').value=String(selected);$('sample').onchange=e=>{selected=Number(e.target.value);inspect=0;render()};
-  btn('reveal',()=>{revealed=!revealed;render();$('reveal').focus()});
-  btn('scores',()=>csv('blind-test.csv',['trial','predicted','actual','score','seed','noise','position_mm','wavelength_nm','relative_intensity','lines_per_mm','illuminated_mm','slit_mm','distance_mm','detector_mm','sample_count','detector_center_nm'],
-   rows.flatMap((v,i)=>v.data.map(d=>[i+1,v.key,revealed?v.actual:'',v.score,p.seed,p.noise,d.x,d.l??'',d.y,p.g,p.width,p.slit,p.L,p.D,p.K,p.center]))));
+  btn('reveal',()=>{if(!rows)return;revealed=!revealed;render();$('reveal')?.focus()});
+  btn('scores',()=>{if(!rows)return;csv('blind-test.csv',['trial','predicted','actual','score','seed','noise','position_mm','wavelength_nm','relative_intensity','lines_per_mm','illuminated_mm','slit_mm','distance_mm','detector_mm','sample_count','detector_center_nm'],
+   rows.flatMap((v,i)=>v.data.map(d=>[i+1,v.key,revealed?v.actual:'',v.score,snap.seed,snap.noise,d.x,d.l??'',d.y,snap.g,snap.width,snap.slit,snap.L,snap.D,snap.K,snap.center])))});
  }
  if(mode===4){
   const designs=[...plans.map(plan=>({...base,...plan})),{...p,name:'当前工作点'}];
@@ -5467,7 +5756,7 @@ function render(){
   });
   results.querySelector('.subhead').after(bands);
   btn('recommendation',()=>{Object.assign(p,recommendation.params);rows=null;show(4)});
-  btn('coverage-csv',()=>csv('coverage.csv',['distance_mm','detector_mm','lines_per_mm','center_nm','start_nm','end_nm','required_width_mm','covered_fraction','fwhm_at_589_3_nm'],[[p.L,p.D,recommendation.params.g,recommendation.params.center,recommendation.low,recommendation.high,recommendation.required,recommendation.span/400,recommendation.fwhm]]));
+  btn('coverage-csv',()=>csv('coverage.csv',['distance_mm','detector_mm','lines_per_mm','center_nm','start_nm','end_nm','required_width_mm','covered_fraction','fwhm_at_589_3_nm'],[[snap.L,snap.D,recommendation.params.g,recommendation.params.center,recommendation.low,recommendation.high,recommendation.required,recommendation.span/400,recommendation.fwhm]]));
   btn('plans',()=>csv('engineering.csv',heads,all));
   btn('sweep-csv',()=>csv('factor-sweep.csv',sweepHeads,sweep));
   btn('matrix',()=>csv('doublet-matrix.csv',matrixHeads,matrix));
@@ -5515,8 +5804,8 @@ function render(){
    setupControls();render();
   };
   btn('pathCsv',()=>csv('ray-path.csv',['wavelength_nm','status','end','segment','kind','x0_mm','y0_mm','x1_mm','y1_mm','incidence_deg','period_nm','index','order','thickness_mm','length_mm'],
-   traces.flatMap((t,i)=>t.segments.map(({from,to,kind},j)=>[rgb[i][1],t.status,t.end,j+1,kind,from.x,from.y,to.x,to.y,p.angle,p.gap,p.n,p.order,p.wgThickness,p.wgLength]))));
-  btn('wave-csv',()=>csv('waveguide.csv',['incidence_deg','blue','green','red','period_nm','index','order','ambient_blue_deg','ambient_green_deg','ambient_red_deg'],samples.map((v,i)=>[sweep[i],...v,p.gap,p.n,p.order,...rgb.map(([,l])=>rainbow(l,{...p,angle:sweep[i]})??'')])));
+   traces.flatMap((t,i)=>t.segments.map(({from,to,kind},j)=>[rgb[i][1],t.status,t.end,j+1,kind,from.x,from.y,to.x,to.y,snap.angle,snap.gap,snap.n,snap.order,snap.wgThickness,snap.wgLength]))));
+  btn('wave-csv',()=>csv('waveguide.csv',['incidence_deg','blue','green','red','period_nm','index','order','ambient_blue_deg','ambient_green_deg','ambient_red_deg'],samples.map((v,i)=>[sweep[i],...v,snap.gap,snap.n,snap.order,...rgb.map(([,l])=>rainbow(l,{...snap,angle:sweep[i]})??'')])));
  }
 }
 const glyphs={

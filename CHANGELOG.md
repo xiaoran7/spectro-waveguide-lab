@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed & Improved (2026-12-25 Round 6 PR Review Integration: `#47`)
+- **`entries/v2` 持久 3D 场景与 RAF 导出原子性 (`#47`)**：将 `entries/v2/index.html` 的 3D 光具座与 AR 光波导改为持久化场景对象与 `InstancedMesh`/光束对象池复用，输入滑块经 `requestAnimationFrame` 合批渲染；补齐 `flushRender()`、`renderedParams` 不可变参数快照与按钮重委派，彻底消除 RAF 间隔内导出陈旧采样或盲测 `rows=null` 异常，新增 2 组无浏览器 RAF 间隔回归测试（`physics.test.cjs` 12/12 通过）。
+
 ### Fixed & Improved (2026-12-25 Round 5 PR Review Integration: `#41`, `#42`, `#43`, `#44`)
 - **`entries/v1` 物理输入守卫 (`#41`)**：为 `grating.ts`、`spectrometer.ts`、`waveguide.ts` 及 Eye-Box HUD 派生指标补齐非有限/非正/溢出参数校验（`RangeError` 与安全边界回退），同步补齐物理单元测试。
 - **`entries/v1` 3D 视口隐藏标注无障碍同步 (`#42`)**：为 3D 场景 `.scene-pin` 隐藏态同步设置 `hidden`/`disabled`/`tabIndex=-1`/`aria-hidden="true"` 与 CSS `display: none`，隐藏聚焦标注时将焦点恢复至 `.accessible-canvas-interactive` 并补齐单测。
