@@ -4505,6 +4505,7 @@ function coupling(lambda,angle,p){
  return {s,status:Math.abs(s)>=1?'截止':Math.abs(s)>1/p.n?'导通':'漏出'};
 }
 
+const maxWaveguideSteps=2000;
 function traceWaveguide(lambda,p){
  if(!Number.isFinite(p?.wgLength)||p.wgLength<=0||!Number.isFinite(p?.wgThickness)||p.wgThickness<=0||!Number.isFinite(p?.angle)){
   return {s:null,status:'截止',segments:[],reflections:[],end:'入射光已截止'};
@@ -4521,10 +4522,13 @@ function traceWaveguide(lambda,p){
  let from=here, toBottom=true;
  // Every full traverse advances by thickness × tan(theta). Stop at the side if reached first.
  const step=Math.abs(p.wgThickness*slope);
- if(!Number.isFinite(slope)||!Number.isFinite(step)||(r.status==='导通'&&(!(step>0)||!Number.isFinite(half/step)))){
+ if(!Number.isFinite(slope)||!Number.isFinite(step)){
   return {s:null,status:'截止',segments,reflections,end:'入射光已截止'};
  }
- const limit=r.status==='导通'?Math.ceil(half/step)+1:1;
+ const limit=r.status==='导通'?(step>0?Math.ceil(half/step)+1:Infinity):1;
+ if(r.status==='导通'&&(!Number.isFinite(limit)||limit>maxWaveguideSteps)){
+  return {...r,status:'截断',truncated:true,segments,reflections,end:'反射次数超出绘制上限'};
+ }
  for(let i=0;i<limit;i++){
   const y=toBottom?bottom:top;
   const dx=slope*Math.abs(y-from.y);

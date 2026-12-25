@@ -138,6 +138,27 @@ test('coupling 与 traceWaveguide 拦截零厚度、非有限值及非正域输�
    assert.ok(Number.isFinite(seg.to.x)&&Number.isFinite(seg.to.y));
   }
  }
+ for(const params of [
+  {...base,wgThickness:1e-12},
+  {...base,wgThickness:0.005},
+  {...base,wgThickness:1e-320},
+  {...base,wgLength:1e12}
+ ]){
+  const res=traceWaveguide(532,params);
+  assert.equal(res.status,'截断');
+  assert.equal(res.truncated,true);
+  assert.equal(res.end,'反射次数超出绘制上限');
+  assert.notEqual(res.end,'到达镜片侧边');
+  assert.ok(Number.isFinite(res.s)&&Math.abs(res.s)<1);
+  assert.equal(res.segments.length,1);
+  assert.equal(res.reflections.length,0);
+  assert.ok(Number.isFinite(res.segments[0].from.x)&&Number.isFinite(res.segments[0].from.y));
+  assert.ok(Number.isFinite(res.segments[0].to.x)&&Number.isFinite(res.segments[0].to.y));
+ }
+ const withinBudget=traceWaveguide(532,{...base,wgThickness:0.006});
+ assert.equal(withinBudget.status,'导通');
+ assert.equal(withinBudget.end,'到达镜片侧边');
+ assert.ok(withinBudget.reflections.length>0&&withinBudget.reflections.length<2000);
 });
 test('gratingScan、orderRows、visibleCoverage 与降序 resolve 域保护',()=>{
  assert.deepEqual(gratingScan({...base,width:0},1,.5),[]);
