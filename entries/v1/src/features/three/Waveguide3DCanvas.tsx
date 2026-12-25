@@ -9,6 +9,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useId, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { ChoiceTileButton } from "../../components/ChoiceTileButton";
 import { Frac, MathEq, Var } from "../../components/FormulaMath";
 import { HelpTip } from "../../components/HelpTip";
 import { ScenePopoverCloseButton } from "../../components/ScenePopoverCloseButton";
@@ -989,6 +990,7 @@ export function Waveguide3DCanvas({
           aria-hidden="true"
           style={{ opacity: 0 }}
           onClick={() => openPopoverNearPart(id)}
+          aria-expanded={activePart === id}
         >
           <span className="scene-pin-dot" style={{ background: dotColor }} />
           <span>{text}</span>
@@ -1080,34 +1082,31 @@ export function Waveguide3DCanvas({
                   />
                 </div>
                 <div className="choice-grid-2">
-                  <button
-                    type="button"
-                    className={`choice-tile ${!wgConfig.multiLayerMode ? "active" : ""}`}
+                  <ChoiceTileButton
+                    active={!wgConfig.multiLayerMode}
                     style={{ height: 28, fontSize: 12 }}
                     onClick={() => onWgConfigChange((p) => ({ ...p, multiLayerMode: false }))}
                   >
                     单层波导
-                  </button>
-                  <button
-                    type="button"
-                    className={`choice-tile ${wgConfig.multiLayerMode ? "active" : ""}`}
+                  </ChoiceTileButton>
+                  <ChoiceTileButton
+                    active={wgConfig.multiLayerMode}
                     style={{ height: 28, fontSize: 12 }}
                     onClick={() => onWgConfigChange((p) => ({ ...p, multiLayerMode: true }))}
                   >
                     三层分色
-                  </button>
+                  </ChoiceTileButton>
                 </div>
                 <div className="choice-grid-2">
                   {WAVEGUIDE_SUBSTRATES.map((mat) => (
-                    <button
+                    <ChoiceTileButton
                       key={mat.id}
-                      type="button"
-                      className={`choice-tile ${Math.abs(wgConfig.substrateRefractiveIndex - mat.nd) < 0.02 ? "active" : ""}`}
+                      active={Math.abs(wgConfig.substrateRefractiveIndex - mat.nd) < 0.02}
                       style={{ height: 27, fontSize: 11.5 }}
                       onClick={() => onWgConfigChange((p) => ({ ...p, substrateRefractiveIndex: mat.nd }))}
                     >
                       {mat.label}
-                    </button>
+                    </ChoiceTileButton>
                   ))}
                 </div>
                 <SliderControl
@@ -1154,15 +1153,14 @@ export function Waveguide3DCanvas({
                       ["rgb-laser", "RGB 激光"]
                     ] as const
                   ).map(([id, label]) => (
-                    <button
+                    <ChoiceTileButton
                       key={id}
-                      type="button"
-                      className={`choice-tile ${lightPreset === id ? "active" : ""}`}
+                      active={lightPreset === id}
                       style={{ height: 28, fontSize: 11.5 }}
                       onClick={() => onLightPresetChange(id)}
                     >
                       {label}
-                    </button>
+                    </ChoiceTileButton>
                   ))}
                 </div>
               </>

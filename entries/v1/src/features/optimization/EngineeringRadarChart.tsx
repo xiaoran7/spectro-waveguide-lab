@@ -227,6 +227,7 @@ export function EngineeringRadarChart({ rows }: EngineeringRadarChartProps) {
             <button
               key={s.id}
               type="button"
+              aria-pressed={lockedId === s.id}
               onClick={() => setLockedId((cur) => (cur === s.id ? null : s.id))}
               onMouseEnter={() => setHoverId(s.id)}
               onMouseLeave={() => setHoverId(null)}

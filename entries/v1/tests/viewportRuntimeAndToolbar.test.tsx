@@ -326,6 +326,12 @@ describe("CanvasOverlayToolbar", () => {
       "空间虚像：关",
       "就近调参"
     ]);
+    expect(buttons.map((b) => b.getAttribute("aria-pressed"))).toEqual([
+      "true",
+      "false",
+      "false",
+      "true"
+    ]);
 
     act(() => {
       buttons[1].click();
@@ -336,5 +342,35 @@ describe("CanvasOverlayToolbar", () => {
     expect(onSelectPreset).toHaveBeenCalledWith("top");
     expect(onToggleExtra).toHaveBeenCalledTimes(1);
     expect(onTogglePins).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      root!.render(
+        <CanvasOverlayToolbar
+          presets={presets}
+          activePreset="top"
+          onSelectPreset={onSelectPreset}
+          showPins={false}
+          onTogglePins={onTogglePins}
+          pinsActiveLabel="就近调参"
+          pinsPosition="end"
+        >
+          <CanvasOverlayToggleButton
+            active={true}
+            onClick={onToggleExtra}
+            icon={<span data-testid="extra-icon" />}
+            label="空间虚像：开"
+            borderAlpha={0.16}
+          />
+        </CanvasOverlayToolbar>
+      );
+    });
+
+    const updatedButtons = Array.from(container.querySelectorAll("button"));
+    expect(updatedButtons.map((b) => b.getAttribute("aria-pressed"))).toEqual([
+      "false",
+      "true",
+      "true",
+      "false"
+    ]);
   });
 });

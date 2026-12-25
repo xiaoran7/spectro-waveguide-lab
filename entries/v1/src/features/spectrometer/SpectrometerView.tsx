@@ -8,6 +8,7 @@ import {
   Trash
 } from "@phosphor-icons/react";
 import { useCallback, useMemo, useRef, useState } from "react";
+import { ChoiceTileButton } from "../../components/ChoiceTileButton";
 import { Frac, MathEq, Sqrt, Var } from "../../components/FormulaMath";
 import { HelpTip } from "../../components/HelpTip";
 import { LiveStatusRegion } from "../../components/LiveStatusRegion";
@@ -760,14 +761,13 @@ export function SpectrometerView({
                   <span className="slider-label">衍射级次 m</span>
                   <div className="choice-grid-4">
                     {[-1, 0, 1, 2].map((m) => (
-                      <button
+                      <ChoiceTileButton
                         key={m}
-                        type="button"
-                        className={`choice-tile ${config.orders.includes(m) ? "active" : ""}`}
+                        active={config.orders.includes(m)}
                         onClick={() => toggleOrder(m)}
                       >
                         {m > 0 ? `+${m}` : `${m}`}
-                      </button>
+                      </ChoiceTileButton>
                     ))}
                   </div>
                 </div>

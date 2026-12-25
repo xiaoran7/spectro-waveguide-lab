@@ -35,6 +35,7 @@ export function CanvasOverlayToggleButton({
   return (
     <button
       type="button"
+      aria-pressed={active}
       onClick={onClick}
       style={{
         height: 32, padding: "0 10px", borderRadius: 9,
@@ -83,6 +84,7 @@ export function CanvasOverlayToolbar<TPreset extends string>({
           <button
             key={key}
             type="button"
+            aria-pressed={activePreset === key}
             onClick={() => onSelectPreset(key)}
             style={{
               height: 26, padding: "0 10px", borderRadius: 6, border: "none",
