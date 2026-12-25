@@ -983,6 +983,10 @@ export function Waveguide3DCanvas({
           }}
           type="button"
           className={`scene-pin ${activePart === id ? "active" : ""}`}
+          hidden
+          disabled
+          tabIndex={-1}
+          aria-hidden="true"
           style={{ opacity: 0 }}
           onClick={() => openPopoverNearPart(id)}
         >

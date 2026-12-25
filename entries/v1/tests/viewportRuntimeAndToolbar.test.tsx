@@ -51,58 +51,127 @@ describe("Shared 3D viewport runtime helpers", () => {
     });
   });
 
-  it("projects floating pins and clamps visibility to x in [28, w-28] and y in [52, canvasH-42]", () => {
+  it("projects floating pins, syncs focus/a11y attributes, and recovers focus when a focused pin hides", () => {
     const container = document.createElement("div");
     Object.defineProperty(container, "clientWidth", { value: 800, configurable: true });
+    const canvas = document.createElement("canvas");
+    canvas.tabIndex = 0;
+    canvas.classList.add("accessible-canvas", "accessible-canvas-interactive");
+    container.appendChild(canvas);
+    document.body.appendChild(container);
+
     const camera = new THREE.PerspectiveCamera(45, 800 / 440, 0.1, 100);
     camera.position.set(0, 0, 10);
     camera.lookAt(0, 0, 0);
     camera.updateMatrixWorld();
     camera.updateProjectionMatrix();
 
-    const centerEl = document.createElement("button");
-    const edgeEl = document.createElement("button");
-    const hiddenEl = document.createElement("button");
-
-    const anchors = {
-      center: new THREE.Vector3(0, 0, 0),
-      edge: new THREE.Vector3(8, 0, 0),
-      hud: new THREE.Vector3(0, 0, 0)
+    const createInitialPin = () => {
+      const btn = document.createElement("button");
+      btn.hidden = true;
+      btn.disabled = true;
+      btn.tabIndex = -1;
+      btn.setAttribute("aria-hidden", "true");
+      btn.style.opacity = "0";
+      container.appendChild(btn);
+      return btn;
     };
-    const pinElements = { center: centerEl, edge: edgeEl, hud: hiddenEl };
 
-    updateProjectedFloatingPins({
-      container,
-      camera,
-      canvasHeight: 440,
-      anchors,
-      pinElements,
-      showPins: true,
-      isPinVisible: (key) => key !== "hud"
-    });
+    const centerEl = createInitialPin();
+    const edgeEl = createInitialPin();
+    const hiddenEl = createInitialPin();
+    const unrelatedBtn = document.createElement("button");
+    document.body.appendChild(unrelatedBtn);
 
-    expect(centerEl.style.opacity).toBe("1");
-    expect(centerEl.style.pointerEvents).toBe("auto");
-    expect(parseFloat(centerEl.style.left)).toBeCloseTo(400, 1);
-    expect(parseFloat(centerEl.style.top)).toBeCloseTo(220, 1);
+    try {
+      const anchors = {
+        center: new THREE.Vector3(0, 0, 0),
+        edge: new THREE.Vector3(8, 0, 0),
+        hud: new THREE.Vector3(0, 0, 0)
+      };
+      const pinElements = { center: centerEl, edge: edgeEl, hud: hiddenEl };
 
-    expect(edgeEl.style.opacity).toBe("0");
-    expect(edgeEl.style.pointerEvents).toBe("none");
+      // Focus an unrelated button to ensure hiding non-focused pins does not steal focus
+      unrelatedBtn.focus();
+      expect(document.activeElement).toBe(unrelatedBtn);
 
-    expect(hiddenEl.style.opacity).toBe("0");
-    expect(hiddenEl.style.pointerEvents).toBe("none");
+      updateProjectedFloatingPins({
+        container,
+        camera,
+        canvasHeight: 440,
+        anchors,
+        pinElements,
+        showPins: true,
+        isPinVisible: (key) => key !== "hud"
+      });
 
-    // Hiding all pins hides the previously visible center pin
-    updateProjectedFloatingPins({
-      container,
-      camera,
-      canvasHeight: 440,
-      anchors,
-      pinElements,
-      showPins: false
-    });
-    expect(centerEl.style.opacity).toBe("0");
-    expect(centerEl.style.pointerEvents).toBe("none");
+      expect(document.activeElement).toBe(unrelatedBtn);
+
+      expect(centerEl.hidden).toBe(false);
+      expect(centerEl.disabled).toBe(false);
+      expect(centerEl.tabIndex).toBe(0);
+      expect(centerEl.getAttribute("aria-hidden")).toBeNull();
+      expect(centerEl.style.opacity).toBe("1");
+      expect(centerEl.style.pointerEvents).toBe("auto");
+      expect(parseFloat(centerEl.style.left)).toBeCloseTo(400, 1);
+      expect(parseFloat(centerEl.style.top)).toBeCloseTo(220, 1);
+
+      expect(edgeEl.hidden).toBe(true);
+      expect(edgeEl.disabled).toBe(true);
+      expect(edgeEl.tabIndex).toBe(-1);
+      expect(edgeEl.getAttribute("aria-hidden")).toBe("true");
+      expect(edgeEl.style.opacity).toBe("0");
+      expect(edgeEl.style.pointerEvents).toBe("none");
+
+      expect(hiddenEl.hidden).toBe(true);
+      expect(hiddenEl.disabled).toBe(true);
+      expect(hiddenEl.tabIndex).toBe(-1);
+      expect(hiddenEl.getAttribute("aria-hidden")).toBe("true");
+      expect(hiddenEl.style.opacity).toBe("0");
+      expect(hiddenEl.style.pointerEvents).toBe("none");
+
+      // Focus the visible center pin, then hide all pins and verify focus recovers to the canvas
+      centerEl.focus();
+      expect(document.activeElement).toBe(centerEl);
+
+      updateProjectedFloatingPins({
+        container,
+        camera,
+        canvasHeight: 440,
+        anchors,
+        pinElements,
+        showPins: false
+      });
+
+      expect(document.activeElement).toBe(canvas);
+      expect(centerEl.hidden).toBe(true);
+      expect(centerEl.disabled).toBe(true);
+      expect(centerEl.tabIndex).toBe(-1);
+      expect(centerEl.getAttribute("aria-hidden")).toBe("true");
+      expect(centerEl.style.opacity).toBe("0");
+      expect(centerEl.style.pointerEvents).toBe("none");
+
+      // Re-showing pins restores visibility and keyboard focusability
+      updateProjectedFloatingPins({
+        container,
+        camera,
+        canvasHeight: 440,
+        anchors,
+        pinElements,
+        showPins: true,
+        isPinVisible: (key) => key !== "hud"
+      });
+
+      expect(centerEl.hidden).toBe(false);
+      expect(centerEl.disabled).toBe(false);
+      expect(centerEl.tabIndex).toBe(0);
+      expect(centerEl.getAttribute("aria-hidden")).toBeNull();
+      expect(centerEl.style.opacity).toBe("1");
+      expect(centerEl.style.pointerEvents).toBe("auto");
+    } finally {
+      container.remove();
+      unrelatedBtn.remove();
+    }
   });
 
   it("delegates pulse animation when motion is enabled and hides pulses under reduced motion", () => {
