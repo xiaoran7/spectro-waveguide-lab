@@ -534,5 +534,103 @@ require('../js/labs.js');
   }
 }
 
+/* 18. 负级次波长反演与 doubleSlit/gratingScreen 输入边界守卫。 */
+{
+  let rtTotal = 0;
+  let rtPass = 0;
+  let maxErrNm = 0;
+  for (const linesPerMm of [300, 600, 1000, 1200]) {
+    for (const centerNm of [450, 580, 700]) {
+      const p = base({ linesPerMm, centerNm, distanceMm: 200 });
+      for (const order of [-1, -2]) {
+        for (const lam of [400, 500, 589, 656.28, 750]) {
+          const y = P.yForLambda(p, lam, order);
+          if (y === null) continue;
+          rtTotal++;
+          const inv = P.lambdaAtY(p, y, order);
+          if (Number.isFinite(inv)) {
+            const err = Math.abs(inv - lam);
+            maxErrNm = Math.max(maxErrNm, err);
+            if (err < 1e-9) rtPass++;
+          }
+        }
+      }
+    }
+  }
+  check('负级次 lambdaAtY 与 yForLambda 精确互逆',
+    rtTotal > 0 && rtPass === rtTotal,
+    rtPass + '/' + rtTotal + ' pass, max err=' + maxErrNm.toExponential(2) + ' nm');
+
+  const p600 = base({ linesPerMm: 600, centerNm: 580, distanceMm: 200 });
+  const negTilt = Object.assign({}, p600, { thetaC: -0.5 });
+  const yNeg1 = P.yForLambda(p600, 580, -1);
+  const yPos1 = P.yForLambda(p600, 580, 1);
+  check('lambdaAtY 拒绝符号不匹配、非有限坐标及越界角',
+    Number.isNaN(P.lambdaAtY(p600, 0, -1)) &&
+    Number.isNaN(P.lambdaAtY(p600, yPos1, -1)) &&
+    Number.isNaN(P.lambdaAtY(p600, yNeg1, 1)) &&
+    Number.isNaN(P.lambdaAtY(p600, NaN, -1)) &&
+    Number.isNaN(P.lambdaAtY(p600, Infinity, 1)) &&
+    Number.isNaN(P.lambdaAtY(p600, -Infinity, -1)) &&
+    Number.isNaN(P.lambdaAtY(p600, 0, Infinity)) &&
+    Number.isNaN(P.lambdaAtY(p600, 0, -Infinity)) &&
+    Number.isNaN(P.lambdaAtY(p600, 1e18, 1)) &&
+    Number.isNaN(P.lambdaAtY(negTilt, -1e18, -1)));
+
+  function throwsRange(fn) {
+    try { fn(); return false; } catch (e) { return e instanceof RangeError; }
+  }
+  const dsZeroSlit = P.doubleSlit({ slitWidthMm: 0 });
+  const dsDefault = P.doubleSlit({
+    wavelengthNm: undefined,
+    separationMm: null,
+    distanceMm: undefined,
+    screenWidthMm: null,
+    slitWidthMm: undefined
+  });
+  check('doubleSlit 拒绝非正/非有限光学几何参数并保留零狭缝与默认值',
+    throwsRange(() => P.doubleSlit({ wavelengthNm: 0 })) &&
+    throwsRange(() => P.doubleSlit({ wavelengthNm: -632.8 })) &&
+    throwsRange(() => P.doubleSlit({ wavelengthNm: NaN })) &&
+    throwsRange(() => P.doubleSlit({ separationMm: 0 })) &&
+    throwsRange(() => P.doubleSlit({ separationMm: -0.25 })) &&
+    throwsRange(() => P.doubleSlit({ separationMm: Infinity })) &&
+    throwsRange(() => P.doubleSlit({ distanceMm: 0 })) &&
+    throwsRange(() => P.doubleSlit({ distanceMm: -1500 })) &&
+    throwsRange(() => P.doubleSlit({ screenWidthMm: 0 })) &&
+    throwsRange(() => P.doubleSlit({ screenWidthMm: -40 })) &&
+    throwsRange(() => P.doubleSlit({ slitWidthMm: -0.01 })) &&
+    throwsRange(() => P.doubleSlit({ slitWidthMm: NaN })) &&
+    throwsRange(() => P.doubleSlit({ slitWidthMm: Infinity })) &&
+    dsZeroSlit.params.slitWidthMm === 0 &&
+    dsZeroSlit.I.every(Number.isFinite) &&
+    Number.isFinite(dsZeroSlit.theorySpacing) &&
+    dsDefault.params.wavelengthNm === 632.8 &&
+    dsDefault.params.separationMm === 0.25 &&
+    dsDefault.params.distanceMm === 1500 &&
+    dsDefault.params.slitWidthMm === 0.03 &&
+    dsDefault.x.length === 3000);
+
+  const gsDefault = P.gratingScreen({
+    wavelengthNm: undefined,
+    linesPerMm: null,
+    distanceMm: undefined,
+    screenWidthMm: null
+  });
+  check('gratingScreen 拒绝非正/非有限屏距与屏宽并保留默认值',
+    throwsRange(() => P.gratingScreen({ distanceMm: 0 })) &&
+    throwsRange(() => P.gratingScreen({ distanceMm: -200 })) &&
+    throwsRange(() => P.gratingScreen({ distanceMm: NaN })) &&
+    throwsRange(() => P.gratingScreen({ distanceMm: Infinity })) &&
+    throwsRange(() => P.gratingScreen({ screenWidthMm: 0 })) &&
+    throwsRange(() => P.gratingScreen({ screenWidthMm: -500 })) &&
+    throwsRange(() => P.gratingScreen({ screenWidthMm: NaN })) &&
+    throwsRange(() => P.gratingScreen({ screenWidthMm: -Infinity })) &&
+    gsDefault.wavelengthNm === 589 &&
+    gsDefault.linesPerMm === 600 &&
+    gsDefault.distanceMm === 200 &&
+    gsDefault.x.length === 4000);
+}
+
 console.log('\n' + (failures === 0 ? `ALL ${log.length} TESTS PASSED` : failures + ' TEST(S) FAILED'));
 process.exitCode = failures === 0 ? 0 : 1;

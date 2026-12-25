@@ -38,6 +38,61 @@ assert cal['monotonic']
 data=ph.simulate(p,False)['data']
 applied=re.apply_calibration(p,{'calibration':cal,'data':data})
 assert any(a is None for a in applied['data']['wavelength_nm'])
+assert applied['data']['geometric_wavelength_nm']==data['wavelength_nm']
+assert all(a is not None for a in applied['data']['geometric_wavelength_nm'])
+applied_twice=re.apply_calibration(p,{'calibration':cal,'data':applied['data']})
+assert applied_twice['data']['geometric_wavelength_nm']==data['wavelength_nm']
+assert all(a is not None for a in applied_twice['data']['geometric_wavelength_nm'])
+assert any(a is None for a in applied_twice['data']['wavelength_nm'])
+missing_wave_data={k:v for k,v in data.items() if k!='wavelength_nm'}
+try:re.apply_calibration(p,{'calibration':cal,'data':missing_wave_data})
+except ValueError:pass
+else:raise AssertionError('missing wavelength_nm accepted')
+partial_none_wave=[None]+data['wavelength_nm'][1:]
+applied_partial_none=re.apply_calibration(p,{'calibration':cal,'data':{**data,'wavelength_nm':partial_none_wave}})
+assert applied_partial_none['data']['geometric_wavelength_nm']==partial_none_wave
+applied_partial_none_twice=re.apply_calibration(p,{'calibration':cal,'data':applied_partial_none['data']})
+assert applied_partial_none_twice['data']['geometric_wavelength_nm']==partial_none_wave
+for bad_elem in ('not-a-wavelength','500',True,False,{},[],float('nan'),float('inf'),float('-inf')):
+    bad_first_wave=[bad_elem]+data['wavelength_nm'][1:]
+    try:re.apply_calibration(p,{'calibration':cal,'data':{**data,'wavelength_nm':bad_first_wave}})
+    except ValueError:pass
+    else:raise AssertionError(f'invalid initial wavelength_nm element accepted: {bad_elem!r}')
+    bad_repeat_geo=[bad_elem]+applied['data']['geometric_wavelength_nm'][1:]
+    try:re.apply_calibration(p,{'calibration':cal,'data':{**applied['data'],'geometric_wavelength_nm':bad_repeat_geo}})
+    except ValueError:pass
+    else:raise AssertionError(f'invalid repeated geometric_wavelength_nm element accepted: {bad_elem!r}')
+for bad_arr in (['not-a-wavelength']*p['pixels'],):
+    try:re.apply_calibration(p,{'calibration':cal,'data':{**data,'wavelength_nm':bad_arr}})
+    except ValueError:pass
+    else:raise AssertionError('all-string wavelength_nm accepted')
+    try:re.apply_calibration(p,{'calibration':cal,'data':{**applied['data'],'geometric_wavelength_nm':bad_arr}})
+    except ValueError:pass
+    else:raise AssertionError('all-string geometric_wavelength_nm accepted')
+for bad_obj in (None,[],'bad',123):
+    for label,fn in [
+        ('parameters',lambda b=bad_obj:ph.parameters(b)),
+        ('number',lambda b=bad_obj:ad.number(b,'low',380,380,780)),
+        ('scan',lambda b=bad_obj:ad.scan(p,b)),
+        ('calibration',lambda b=bad_obj:ad.calibration(p,b)),
+        ('evaluate_calibration',lambda b=bad_obj:re.evaluate_calibration(b,p,[0,1])),
+        ('evaluate_calibration.parameters',lambda b=bad_obj:re.evaluate_calibration({**cal,'parameters':b},p,[0,1])),
+        ('evaluate_calibration.normalization',lambda b=bad_obj:re.evaluate_calibration({**cal,'normalization':b},p,[0,1])),
+        ('apply_calibration',lambda b=bad_obj:re.apply_calibration(p,b)),
+        ('imported_spectrum',lambda b=bad_obj:re.imported_spectrum(p,b)),
+        ('experiment_bundle',lambda b=bad_obj:re.experiment_bundle(b)),
+    ]:
+        try:fn()
+        except ValueError:pass
+        else:raise AssertionError(f'non-dict input accepted by {label}: {bad_obj!r}')
+for bad_custom in ([[500,1],'bad'],[[500,1],[600]],[[500,1],[600,None]],[[500,1],[600,True]],[[500,1],[600,1,2]]):
+    try:ph.parameters({'source':'custom','custom':bad_custom})
+    except ValueError:pass
+    else:raise AssertionError(f'malformed custom accepted: {bad_custom!r}')
+for bad_opts in ({'degree':1.9},{'seed':42.7},{'degree':1.9,'seed':42.7}):
+    try:ad.calibration(p,bad_opts)
+    except ValueError:pass
+    else:raise AssertionError(f'non-integer calibration options accepted: {bad_opts!r}')
 try:re.apply_calibration({**p,'distance':10},{'calibration':cal,'data':data})
 except ValueError:pass
 else:raise AssertionError('stale calibration accepted')

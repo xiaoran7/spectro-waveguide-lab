@@ -1274,6 +1274,20 @@ THE SOFTWARE.
     const x = Number(v);
     return Number.isFinite(x) ? x : d;
   }
+  function assertPositive(v, label) {
+    if (v == null) return;
+    const x = Number(v);
+    if (!Number.isFinite(x) || x <= 0) {
+      throw new RangeError(label + '必须为正数');
+    }
+  }
+  function assertNonNegative(v, label) {
+    if (v == null) return;
+    const x = Number(v);
+    if (!Number.isFinite(x) || x < 0) {
+      throw new RangeError(label + '必须为非负数');
+    }
+  }
 
   function mulberry32(seed) {
     let a = seed >>> 0;
@@ -1331,12 +1345,12 @@ THE SOFTWARE.
 
   function lambdaAtY(p, yMm, order) {
     order = order == null ? 1 : Number(order);
-    if (!Number.isFinite(order) || order === 0) return NaN;
-    const th = p.thetaC + Math.atan(yMm / p.distanceMm);
-    if (th <= 0 || th >= Math.PI / 2) return NaN;
-    const s = Math.sin(th);
-    if (!(s > 0)) return NaN;
-    const lamMm = p.dMm * s / order;
+    const y = Number(yMm);
+    if (!Number.isFinite(order) || order === 0 || !Number.isFinite(y)) return NaN;
+    const th = p.thetaC + Math.atan(y / p.distanceMm);
+    if (!(th > -Math.PI / 2 && th < Math.PI / 2)) return NaN;
+    const lamMm = p.dMm * Math.sin(th) / order;
+    if (!(Number.isFinite(lamMm) && lamMm > 0)) return NaN;
     return lamMm * 1e6;
   }
 
@@ -1728,6 +1742,11 @@ THE SOFTWARE.
 
   function doubleSlit(o) {
     o = o || {};
+    assertPositive(o.wavelengthNm, '波长 wavelengthNm ');
+    assertPositive(o.separationMm, '双缝间距 separationMm ');
+    assertPositive(o.distanceMm, '屏距 distanceMm ');
+    assertPositive(o.screenWidthMm, '屏幕宽度 screenWidthMm ');
+    assertNonNegative(o.slitWidthMm, '狭缝宽度 slitWidthMm ');
     const lamNm = num(o.wavelengthNm, 632.8);
     const dMm = num(o.separationMm, 0.25);
     const LMm = num(o.distanceMm, 1500);
@@ -1781,18 +1800,10 @@ THE SOFTWARE.
 
   function gratingScreen(o) {
     o = o || {};
-    if (o.wavelengthNm != null) {
-      const rawLam = Number(o.wavelengthNm);
-      if (!Number.isFinite(rawLam) || rawLam <= 0) {
-        throw new RangeError('波长 wavelengthNm 必须为正数');
-      }
-    }
-    if (o.linesPerMm != null) {
-      const rawLpm = Number(o.linesPerMm);
-      if (!Number.isFinite(rawLpm) || rawLpm <= 0) {
-        throw new RangeError('刻线密度 linesPerMm 必须为正数');
-      }
-    }
+    assertPositive(o.wavelengthNm, '波长 wavelengthNm ');
+    assertPositive(o.linesPerMm, '刻线密度 linesPerMm ');
+    assertPositive(o.distanceMm, '屏距 distanceMm ');
+    assertPositive(o.screenWidthMm, '屏幕宽度 screenWidthMm ');
     const lamNm = num(o.wavelengthNm, 589);
     const linesPerMm = clamp(num(o.linesPerMm, 600), 50, 2000);
     const LMm = num(o.distanceMm, 200);

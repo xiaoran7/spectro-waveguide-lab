@@ -4396,7 +4396,7 @@ function resolve(pair,p,split=false){
  const xs=hits.map(h=>h.x);
  const inside=xs.every(x=>x>=lo&&x<=lo+p.D);
  const dip=pp.length>=2?1-Math.min(...data.filter(v=>v.x>=pp[0].x&&v.x<=pp[1].x).map(v=>v.y))/Math.min(pp[0].y,pp[1].y):0;
- const pixels=(xs[1]-xs[0])/(p.D/p.K);
+ const pixels=Math.abs(xs[1]-xs[0])/(p.D/p.K);
  return {data,pixels,dip,inside,peakCount:pp.length,ok:inside&&pixels>=2&&dip>=.15};
 }
 function rng(seed){
@@ -4407,17 +4407,20 @@ function norm(data){const n=Math.hypot(...data.map(v=>v.y))||1;return data.map(v
 function orderSet(limit){return range(2*limit+1,i=>i-limit)}
 function orderRows(lambda,q,limit){
  const lo=windowX(q);
+ const hasWindow=lo!==null&&Number.isFinite(q?.D)&&q.D>0;
  return orderSet(limit).map(m=>{
   const hit=position(lambda,q,m);
   return {m,angle:hit?deg(hit.theta):null,x:hit?.x??null,
-   status:!hit?'截止':hit.x<lo||hit.x>lo+q.D?'窗外':m===1?'采集':'窗内 · 未采集'};
+   status:!hit?'截止':!hasWindow||hit.x<lo||hit.x>lo+q.D?'窗外':m===1?'采集':'窗内 · 未采集'};
  });
 }
 // u is the offset from the principal maximum in first-null units.
 // Evaluate around mπ to avoid 0/0 and phase loss at the maximum.
 function gratingScan(q,m,duty){
- if(!position(q.lambda,q,m))return [];
- const n=widths(q.lambda,q).n;
+ if(!Number.isFinite(duty)||duty<=0||!position(q?.lambda,q,m))return [];
+ const w=widths(q.lambda,q);
+ if(!w)return [];
+ const n=w.n;
  const sinc=t=>Math.abs(t)<1e-10?1:Math.sin(t)/t;
  return range(601,i=>{
   const u=(i-300)/50, cycles=m+u/n, sin=cycles*q.lambda*q.g/1e6;
@@ -4496,11 +4499,17 @@ function trial(p,openSet=false){
  return rows;
 }
 function coupling(lambda,angle,p){
+ if(!Number.isFinite(lambda)||lambda<=0||!Number.isFinite(angle)||!Number.isFinite(p?.gap)||p.gap<=0||!Number.isFinite(p?.n)||p.n<=0||!Number.isFinite(p?.order))return {s:null,status:'截止'};
  const s=(Math.sin(rad(angle))+p.order*lambda/p.gap)/p.n;
+ if(!Number.isFinite(s))return {s:null,status:'截止'};
  return {s,status:Math.abs(s)>=1?'截止':Math.abs(s)>1/p.n?'导通':'漏出'};
 }
 
+const maxWaveguideSteps=2000;
 function traceWaveguide(lambda,p){
+ if(!Number.isFinite(p?.wgLength)||p.wgLength<=0||!Number.isFinite(p?.wgThickness)||p.wgThickness<=0||!Number.isFinite(p?.angle)){
+  return {s:null,status:'截止',segments:[],reflections:[],end:'入射光已截止'};
+ }
  const half=p.wgLength/2, top=p.wgThickness/2, bottom=-top;
  const r=coupling(lambda,p.angle,p);
  const incoming=rad(p.angle);
@@ -4513,7 +4522,13 @@ function traceWaveguide(lambda,p){
  let from=here, toBottom=true;
  // Every full traverse advances by thickness × tan(theta). Stop at the side if reached first.
  const step=Math.abs(p.wgThickness*slope);
- const limit=r.status==='导通'?Math.ceil(half/step)+1:1;
+ if(!Number.isFinite(slope)||!Number.isFinite(step)){
+  return {s:null,status:'截止',segments,reflections,end:'入射光已截止'};
+ }
+ const limit=r.status==='导通'?(step>0?Math.ceil(half/step)+1:Infinity):1;
+ if(r.status==='导通'&&(!Number.isFinite(limit)||limit>maxWaveguideSteps)){
+  return {...r,status:'截断',truncated:true,segments,reflections,end:'反射次数超出绘制上限'};
+ }
  for(let i=0;i<limit;i++){
   const y=toBottom?bottom:top;
   const dx=slope*Math.abs(y-from.y);
@@ -4540,7 +4555,11 @@ function traceWaveguide(lambda,p){
 }
 
 function visibleCoverage(p){
- const low=Math.max(0,wavelength(windowX(p),p)), high=wavelength(windowX(p)+p.D,p);
+ const lo=windowX(p);
+ if(lo===null||!Number.isFinite(p?.D)||p.D<=0)return {low:null,high:null,span:0,full:false};
+ const lowRaw=wavelength(lo,p), high=wavelength(lo+p.D,p);
+ if(lowRaw===null||high===null)return {low:null,high:null,span:0,full:false};
+ const low=Math.max(0,lowRaw);
  const span=Math.max(0,Math.min(high,780)-Math.max(low,380));
  return {low,high,span,full:low<=380&&high>=780};
 }
@@ -5468,7 +5487,7 @@ function render(){
   };
   const shared=spans(samples.map(v=>v.every(s=>s==='导通')));
   const measured=rgb.map(([name,l],i)=>{
-   const r=traces[i];return [name,l,r.status,Math.abs(r.s)<1?fmt(deg(Math.asin(r.s)),2):'—',r.reflections.length,r.end,spans(samples.map(v=>v[i]==='导通'))];
+   const r=traces[i];return [name,l,r.status,Number.isFinite(r.s)&&Math.abs(r.s)<1?fmt(deg(Math.asin(r.s)),2):'—',r.reflections.length,r.end,spans(samples.map(v=>v[i]==='导通'))];
   });
   results.innerHTML=stats([['三色共同导通区间',shared],['全反射临界角',fmt(deg(Math.asin(1/p.n)),2)+'°']])+
   '<p>角度图的亮色表示导通，灰色表示漏出，暗色表示截止；白线是当前入射角。</p><canvas id="angular" class="short" aria-label="蓝绿红入射角导通图"></canvas>'+
