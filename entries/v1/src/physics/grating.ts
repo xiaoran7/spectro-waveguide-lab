@@ -2,7 +2,7 @@ import type { DoubleSlitConfig, DoubleSlitSample, GratingLinePosition } from "./
 
 /** Grating period d in nanometers from groove density g (lines/mm). */
 export function gratingPeriodNm(grooveDensityPerMm: number): number {
-  if (grooveDensityPerMm <= 0) {
+  if (!Number.isFinite(grooveDensityPerMm) || grooveDensityPerMm <= 0) {
     throw new RangeError("grooveDensityPerMm must be > 0");
   }
   return 1e6 / grooveDensityPerMm;
@@ -10,6 +10,9 @@ export function gratingPeriodNm(grooveDensityPerMm: number): number {
 
 /** Normalized sinc(x) = sin(x) / x with removable singularity handled at x = 0. */
 export function sinc(x: number): number {
+  if (!Number.isFinite(x)) {
+    return 0;
+  }
   if (Math.abs(x) < 1e-9) {
     return 1;
   }
@@ -25,7 +28,14 @@ export function doubleSlitFringeSpacingMm(
   slitSeparationMm: number,
   screenDistanceMm: number
 ): number {
-  if (wavelengthNm <= 0 || slitSeparationMm <= 0 || screenDistanceMm <= 0) {
+  if (
+    !Number.isFinite(wavelengthNm) ||
+    !Number.isFinite(slitSeparationMm) ||
+    !Number.isFinite(screenDistanceMm) ||
+    wavelengthNm <= 0 ||
+    slitSeparationMm <= 0 ||
+    screenDistanceMm <= 0
+  ) {
     throw new RangeError("wavelengthNm, slitSeparationMm, and screenDistanceMm must be > 0");
   }
   return (wavelengthNm * 1e-6 * screenDistanceMm) / slitSeparationMm;
@@ -81,9 +91,13 @@ export function computeGratingLinePosition(
   detectorBoundsMm?: [number, number]
 ): GratingLinePosition {
   const dNm = gratingPeriodNm(grooveDensityPerMm);
-  const sinTheta = (order * wavelengthNm) / dNm;
+  const inputsFinite =
+    Number.isFinite(wavelengthNm) &&
+    Number.isFinite(order) &&
+    Number.isFinite(screenDistanceMm);
+  const sinTheta = inputsFinite ? (order * wavelengthNm) / dNm : Number.NaN;
 
-  if (Math.abs(sinTheta) >= 1) {
+  if (!inputsFinite || !Number.isFinite(sinTheta) || Math.abs(sinTheta) >= 1) {
     return {
       wavelengthNm,
       order,
@@ -150,7 +164,13 @@ export function theoreticalResolvingPower(
   grooveDensityPerMm: number,
   illuminatedWidthMm: number
 ): number {
-  if (grooveDensityPerMm <= 0 || illuminatedWidthMm <= 0) {
+  if (
+    !Number.isFinite(order) ||
+    !Number.isFinite(grooveDensityPerMm) ||
+    !Number.isFinite(illuminatedWidthMm) ||
+    grooveDensityPerMm <= 0 ||
+    illuminatedWidthMm <= 0
+  ) {
     throw new RangeError("grooveDensityPerMm and illuminatedWidthMm must be > 0");
   }
   return Math.abs(order) * grooveDensityPerMm * illuminatedWidthMm;
@@ -185,11 +205,17 @@ export function invertPositionToWavelengthNm(
   grooveDensityPerMm: number,
   screenDistanceMm: number
 ): number | null {
-  if (order === 0 || screenDistanceMm <= 0) {
+  if (
+    !Number.isFinite(positionMm) ||
+    !Number.isFinite(order) ||
+    !Number.isFinite(screenDistanceMm) ||
+    order === 0 ||
+    screenDistanceMm <= 0
+  ) {
     return null;
   }
   const dNm = gratingPeriodNm(grooveDensityPerMm);
   const thetaRad = Math.atan2(positionMm, screenDistanceMm);
   const wavelengthNm = (dNm / order) * Math.sin(thetaRad);
-  return wavelengthNm > 0 ? wavelengthNm : null;
+  return Number.isFinite(wavelengthNm) && wavelengthNm > 0 ? wavelengthNm : null;
 }
