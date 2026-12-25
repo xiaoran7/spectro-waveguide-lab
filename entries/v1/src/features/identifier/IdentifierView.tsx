@@ -8,6 +8,7 @@ import {
 } from "@phosphor-icons/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AccessibleCanvas } from "../../components/AccessibleCanvas";
+import { ChoiceTileButton } from "../../components/ChoiceTileButton";
 import { Frac, MathEq, Var } from "../../components/FormulaMath";
 import { HelpTip } from "../../components/HelpTip";
 import { LiveStatusRegion } from "../../components/LiveStatusRegion";
@@ -756,14 +757,13 @@ export function IdentifierView({ config }: IdentifierViewProps) {
               <span className="inspector-heading">测试批次</span>
               <div className="choice-grid-3">
                 {[10, 20, 40].map((cnt) => (
-                  <button
+                  <ChoiceTileButton
                     key={cnt}
-                    type="button"
-                    className={`choice-tile ${trialCount === cnt ? "active" : ""}`}
+                    active={trialCount === cnt}
                     onClick={() => setTrialCount(cnt)}
                   >
                     {cnt} 次
-                  </button>
+                  </ChoiceTileButton>
                 ))}
               </div>
               <StudioSwitch

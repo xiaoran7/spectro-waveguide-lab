@@ -64,17 +64,30 @@ export function computeWaveguideCoupling(
   enableMaterialDispersion = false
 ): WaveguideCouplingResult {
   const n1 = 1.0;
-  const n2 = Math.max(
-    1.1,
-    cauchyRefractiveIndex(config.substrateRefractiveIndex, wavelengthNm, enableMaterialDispersion)
+  const n2 = cauchyRefractiveIndex(
+    config.substrateRefractiveIndex,
+    wavelengthNm,
+    enableMaterialDispersion
   );
   const periodUsedNm = effectiveWaveguidePeriodNm(wavelengthNm, config);
   const thetaIRad = (config.incidentAngleDeg * Math.PI) / 180;
-  const sinThetaOut = (n1 * Math.sin(thetaIRad) + (config.order * wavelengthNm) / periodUsedNm) / n2;
-  const sinCritical = 1 / n2;
-  const criticalAngleDeg = (Math.asin(sinCritical) * 180) / Math.PI;
+  const inputsValid =
+    Number.isFinite(wavelengthNm) &&
+    wavelengthNm > 0 &&
+    Number.isFinite(config.order) &&
+    Number.isFinite(config.incidentAngleDeg) &&
+    Number.isFinite(n2) &&
+    n2 > 0 &&
+    Number.isFinite(periodUsedNm) &&
+    periodUsedNm > 0;
+  const sinThetaOut = inputsValid
+    ? (n1 * Math.sin(thetaIRad) + (config.order * wavelengthNm) / periodUsedNm) / n2
+    : Number.NaN;
+  const sinCritical = Number.isFinite(n2) && n2 > 0 ? 1 / n2 : Number.POSITIVE_INFINITY;
+  const criticalAngleDeg =
+    Number.isFinite(n2) && n2 > 1 ? (Math.asin(1 / n2) * 180) / Math.PI : 90;
 
-  if (Math.abs(sinThetaOut) >= 1 - GRAZING_EPSILON) {
+  if (!inputsValid || !Number.isFinite(sinThetaOut) || Math.abs(sinThetaOut) >= 1 - GRAZING_EPSILON) {
     return {
       wavelengthNm,
       order: config.order,
@@ -93,11 +106,15 @@ export function computeWaveguideCoupling(
 
   const thetaRad = Math.asin(sinThetaOut);
   const thetaDeg = (thetaRad * 180) / Math.PI;
-  const trappedByTir = Math.abs(sinThetaOut) > sinCritical;
+  const trappedByTir = n2 > 1 && Math.abs(sinThetaOut) > sinCritical;
   const status: WaveguideCouplingResult["status"] = trappedByTir ? "trapped" : "leaked";
 
-  const t = Math.max(0.2, config.substrateThicknessMm);
-  const L = Math.max(5, config.propagationLengthMm);
+  const t = Number.isFinite(config.substrateThicknessMm)
+    ? Math.max(0.2, config.substrateThicknessMm)
+    : 0.2;
+  const L = Number.isFinite(config.propagationLengthMm)
+    ? Math.max(5, config.propagationLengthMm)
+    : 5;
   const rayPoints: Array<{ xMm: number; yMm: number }> = [{ xMm: 0, yMm: 0 }];
 
   if (!trappedByTir) {
@@ -170,7 +187,12 @@ export function computeRgbFovWindows(
   commonFovDeg: number;
 } {
   const results: WaveguideFovWindow[] = channels.map(({ wavelengthNm, label }) => {
-    if (config.order === 0) {
+    if (
+      !Number.isFinite(config.order) ||
+      config.order === 0 ||
+      !Number.isFinite(wavelengthNm) ||
+      wavelengthNm <= 0
+    ) {
       return { wavelengthNm, label, minAngleDeg: null, maxAngleDeg: null, fovSpanDeg: 0 };
     }
     const n2 = cauchyRefractiveIndex(
@@ -179,11 +201,17 @@ export function computeRgbFovWindows(
       enableMaterialDispersion
     );
     const d = effectiveWaveguidePeriodNm(wavelengthNm, config, channels);
+    if (!Number.isFinite(n2) || n2 <= 1 || !Number.isFinite(d) || d <= 0) {
+      return { wavelengthNm, label, minAngleDeg: null, maxAngleDeg: null, fovSpanDeg: 0 };
+    }
     const shift = (config.order * wavelengthNm) / d;
+    if (!Number.isFinite(shift)) {
+      return { wavelengthNm, label, minAngleDeg: null, maxAngleDeg: null, fovSpanDeg: 0 };
+    }
     const sinMin = config.order > 0 ? Math.max(-1, 1 - shift) : Math.max(-1, -n2 - shift);
     const sinMax = config.order > 0 ? Math.min(1, n2 - shift) : Math.min(1, -1 - shift);
 
-    if (sinMin >= sinMax) {
+    if (!Number.isFinite(sinMin) || !Number.isFinite(sinMax) || sinMin >= sinMax) {
       return { wavelengthNm, label, minAngleDeg: null, maxAngleDeg: null, fovSpanDeg: 0 };
     }
 
@@ -198,7 +226,8 @@ export function computeRgbFovWindows(
     };
   });
 
-  const validAll = results.every((c) => c.minAngleDeg !== null && c.maxAngleDeg !== null);
+  const validAll =
+    results.length > 0 && results.every((c) => c.minAngleDeg !== null && c.maxAngleDeg !== null);
   if (!validAll) {
     return { channels: results, commonMinDeg: null, commonMaxDeg: null, commonFovDeg: 0 };
   }
@@ -328,6 +357,57 @@ export function computeEyeBoxHudMetrics(
   presetOrSource: WaveguideLightPreset | SpectrumSource,
   channels: WaveguideChannelSpec[] = DEFAULT_WAVEGUIDE_CHANNELS
 ): EyeBoxHudMetrics {
+  if (
+    channels.length < 3 ||
+    !Number.isFinite(config.order) ||
+    !Number.isFinite(config.incidentAngleDeg) ||
+    !Number.isFinite(config.substrateRefractiveIndex) ||
+    config.substrateRefractiveIndex <= 0
+  ) {
+    throw new RangeError(
+      "computeEyeBoxHudMetrics requires finite order, incidentAngleDeg, positive substrateRefractiveIndex, and at least 3 channels"
+    );
+  }
+
+  const chB = channels[0].wavelengthNm;
+  const chG = channels[1].wavelengthNm;
+  const chR = channels[2].wavelengthNm;
+  if (
+    !Number.isFinite(chB) ||
+    chB <= 0 ||
+    !Number.isFinite(chG) ||
+    chG <= 0 ||
+    !Number.isFinite(chR) ||
+    chR <= 0
+  ) {
+    throw new RangeError("computeEyeBoxHudMetrics requires finite positive channel wavelengths");
+  }
+
+  const dB = effectiveWaveguidePeriodNm(chB, config, channels);
+  const dG = effectiveWaveguidePeriodNm(chG, config, channels);
+  const dR = effectiveWaveguidePeriodNm(chR, config, channels);
+  const nB = cauchyRefractiveIndex(config.substrateRefractiveIndex, chB, true);
+  const nG = cauchyRefractiveIndex(config.substrateRefractiveIndex, chG, true);
+  const nR = cauchyRefractiveIndex(config.substrateRefractiveIndex, chR, true);
+  if (
+    !Number.isFinite(dB) ||
+    dB <= 0 ||
+    !Number.isFinite(dG) ||
+    dG <= 0 ||
+    !Number.isFinite(dR) ||
+    dR <= 0 ||
+    !Number.isFinite(nB) ||
+    nB <= 0 ||
+    !Number.isFinite(nG) ||
+    nG <= 0 ||
+    !Number.isFinite(nR) ||
+    nR <= 0
+  ) {
+    throw new RangeError(
+      "computeEyeBoxHudMetrics requires finite positive effective grating periods and refractive indices"
+    );
+  }
+
   const fov = computeRgbFovWindows(config, channels, true);
   const rainbow = simulateRainbowEffect(presetOrSource, config, channels);
   const mapAngle = (deg: number) => Math.max(0, Math.min(1, (deg + 40) / 80));
@@ -337,25 +417,13 @@ export function computeEyeBoxHudMetrics(
       ? [mapAngle(ch.minAngleDeg), mapAngle(ch.maxAngleDeg)]
       : null;
 
-  const chB = channels[0].wavelengthNm;
-  const chG = channels[1].wavelengthNm;
-  const chR = channels[2].wavelengthNm;
-
-  const dB = effectiveWaveguidePeriodNm(chB, config, channels);
-  const dG = effectiveWaveguidePeriodNm(chG, config, channels);
-  const dR = effectiveWaveguidePeriodNm(chR, config, channels);
-
   const radToDeg = 180 / Math.PI;
   const cosI = Math.max(0.35, Math.cos((config.incidentAngleDeg * Math.PI) / 180));
-  // Exact first-order angular dispersion of the grating coupler: d(theta)/d(lambda) = m / (d * cos(theta_i))
+  // Exact first-order angular dispersion of the grating coupler: d(theta)/d(lambda) = |m| / (d * cos(theta_i))
   const linewidthBlurDeg =
-    ((config.order * rainbow.effectiveFwhmNm) / (dG * cosI)) * radToDeg * 0.4;
+    ((Math.abs(config.order) * rainbow.effectiveFwhmNm) / (dG * cosI)) * radToDeg * 0.4;
 
   // Compute physical out-coupler chromatic mismatch caused by Cauchy index difference n(lambda) - n(green)
-  const nB = cauchyRefractiveIndex(config.substrateRefractiveIndex, chB, true);
-  const nG = cauchyRefractiveIndex(config.substrateRefractiveIndex, chG, true);
-  const nR = cauchyRefractiveIndex(config.substrateRefractiveIndex, chR, true);
-
   const redShiftDeg = config.multiLayerMode
     ? ((config.order * (rainbow.effectiveFwhmNm * 0.1)) / dR) * radToDeg
     : ((nR - nG) * Math.sin((Math.abs(config.incidentAngleDeg) + 12) * (Math.PI / 180)) +
@@ -369,9 +437,26 @@ export function computeEyeBoxHudMetrics(
       radToDeg;
 
   const rainbowGlareFactor = Math.max(0, Math.min(1, rainbow.angularSpreadDeg / 36));
-  const fovScore = Math.min(1, fov.commonFovDeg / 45);
-  const clarityScore = Math.max(0, 1 - (Math.abs(redShiftDeg) + linewidthBlurDeg) / 8.5);
-  const visualQualityScore = Math.round((0.5 * fovScore + 0.5 * clarityScore) * 100);
+  const fovScore = Math.max(0, Math.min(1, fov.commonFovDeg / 45));
+  const clarityScore = Math.max(0, Math.min(1, 1 - (Math.abs(redShiftDeg) + linewidthBlurDeg) / 8.5));
+  const visualQualityScore = Math.max(
+    0,
+    Math.min(100, Math.round((0.5 * fovScore + 0.5 * clarityScore) * 100))
+  );
+
+  if (
+    !Number.isFinite(fov.commonFovDeg) ||
+    !Number.isFinite(rainbow.angularSpreadDeg) ||
+    !Number.isFinite(rainbow.effectiveFwhmNm) ||
+    rainbow.effectiveFwhmNm < 0 ||
+    !Number.isFinite(linewidthBlurDeg) ||
+    !Number.isFinite(redShiftDeg) ||
+    !Number.isFinite(blueShiftDeg) ||
+    !Number.isFinite(rainbowGlareFactor) ||
+    !Number.isFinite(visualQualityScore)
+  ) {
+    throw new RangeError("computeEyeBoxHudMetrics produced non-finite derived metrics");
+  }
 
   return {
     commonFovDeg: fov.commonFovDeg,

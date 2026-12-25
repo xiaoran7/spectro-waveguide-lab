@@ -1,6 +1,7 @@
 import { Camera, Cube, DownloadSimple, Sparkle, Stack } from "@phosphor-icons/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AccessibleCanvas } from "../../components/AccessibleCanvas";
+import { ChoiceTileButton } from "../../components/ChoiceTileButton";
 import { Frac, MathEq, Var } from "../../components/FormulaMath";
 import { HelpTip } from "../../components/HelpTip";
 import { LiveStatusRegion } from "../../components/LiveStatusRegion";
@@ -752,31 +753,28 @@ export function WaveguideView({
           <div className="inspector-section">
             <span className="inspector-heading">波导架构与基底</span>
             <div className="choice-grid-2">
-              <button
-                type="button"
-                className={`choice-tile ${!wgConfig.multiLayerMode ? "active" : ""}`}
+              <ChoiceTileButton
+                active={!wgConfig.multiLayerMode}
                 onClick={() => setWgConfig({ ...wgConfig, multiLayerMode: false })}
               >
                 单层固定周期
-              </button>
-              <button
-                type="button"
-                className={`choice-tile ${wgConfig.multiLayerMode ? "active" : ""}`}
+              </ChoiceTileButton>
+              <ChoiceTileButton
+                active={wgConfig.multiLayerMode}
                 onClick={() => setWgConfig({ ...wgConfig, multiLayerMode: true })}
               >
                 三层 R/G/B 分色
-              </button>
+              </ChoiceTileButton>
             </div>
             <div className="choice-grid-2">
               {WAVEGUIDE_SUBSTRATES.map((mat) => (
-                <button
+                <ChoiceTileButton
                   key={mat.id}
-                  type="button"
-                  className={`choice-tile ${Math.abs(wgConfig.substrateRefractiveIndex - mat.nd) < 0.02 ? "active" : ""}`}
+                  active={Math.abs(wgConfig.substrateRefractiveIndex - mat.nd) < 0.02}
                   onClick={() => setWgConfig({ ...wgConfig, substrateRefractiveIndex: mat.nd })}
                 >
                   {mat.label}
-                </button>
+                </ChoiceTileButton>
               ))}
             </div>
             <StudioSwitch
@@ -831,27 +829,24 @@ export function WaveguideView({
           <div className="inspector-section">
             <span className="inspector-heading">彩虹效应光源</span>
             <div className="choice-grid-3">
-              <button
-                type="button"
-                className={`choice-tile ${lightPreset === "broadband-led" ? "active" : ""}`}
+              <ChoiceTileButton
+                active={lightPreset === "broadband-led"}
                 onClick={() => setLightPreset("broadband-led")}
               >
                 宽带 LED
-              </button>
-              <button
-                type="button"
-                className={`choice-tile ${lightPreset === "micro-oled" ? "active" : ""}`}
+              </ChoiceTileButton>
+              <ChoiceTileButton
+                active={lightPreset === "micro-oled"}
                 onClick={() => setLightPreset("micro-oled")}
               >
                 OLED
-              </button>
-              <button
-                type="button"
-                className={`choice-tile ${lightPreset === "rgb-laser" ? "active" : ""}`}
+              </ChoiceTileButton>
+              <ChoiceTileButton
+                active={lightPreset === "rgb-laser"}
                 onClick={() => setLightPreset("rgb-laser")}
               >
                 RGB 激光
-              </button>
+              </ChoiceTileButton>
             </div>
             <div className="callout">
               <strong>色散评估：</strong>

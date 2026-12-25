@@ -7,8 +7,10 @@ import {
 import {
   computeGratingLinePosition,
   doubleSlitFringeSpacingMm,
+  gratingPeriodNm,
   invertPositionToWavelengthNm,
   multiSlitCoherentIntensity,
+  sinc,
   theoreticalResolvingPower
 } from "../src/physics/grating";
 import {
@@ -693,5 +695,196 @@ describe("6. Reference Template Caching, Planck Peak Cache & Shared Sweep Parity
     } finally {
       spy.mockRestore();
     }
+  });
+});
+
+describe("7. Waveguide HUD Bounds, Non-TIR Substrates & Non-Finite Physics Guards", () => {
+  const baseWg: WaveguideConfig = {
+    gratingPeriodNm: 420,
+    substrateRefractiveIndex: 1.8,
+    substrateThicknessMm: 0.75,
+    propagationLengthMm: 22,
+    incidentAngleDeg: 0,
+    order: 1,
+    multiLayerMode: false
+  };
+
+  it("keeps negative-order Eye-Box HUD linewidthBlurDeg non-negative and symmetric with positive order, clamping visualQualityScore to [0, 100]", () => {
+    for (const n of [1.8, 2.6]) {
+      for (const multiLayerMode of [false, true]) {
+        const posHud = computeEyeBoxHudMetrics(
+          { ...baseWg, substrateRefractiveIndex: n, order: 1, multiLayerMode },
+          "broadband-led"
+        );
+        const negHud = computeEyeBoxHudMetrics(
+          { ...baseWg, substrateRefractiveIndex: n, order: -1, multiLayerMode },
+          "broadband-led"
+        );
+
+        expect(posHud.linewidthBlurDeg).toBeGreaterThan(0);
+        expect(negHud.linewidthBlurDeg).toBeGreaterThan(0);
+        expect(negHud.linewidthBlurDeg).toBeCloseTo(posHud.linewidthBlurDeg, 9);
+        expect(negHud.visualQualityScore).toBe(posHud.visualQualityScore);
+        expect(posHud.visualQualityScore).toBeGreaterThanOrEqual(0);
+        expect(posHud.visualQualityScore).toBeLessThanOrEqual(100);
+        expect(negHud.visualQualityScore).toBeGreaterThanOrEqual(0);
+        expect(negHud.visualQualityScore).toBeLessThanOrEqual(100);
+      }
+    }
+
+    const zeroHud = computeEyeBoxHudMetrics({ ...baseWg, order: 0 }, "broadband-led");
+    expect(zeroHud.linewidthBlurDeg).toBe(0);
+    expect(Number.isFinite(zeroHud.visualQualityScore)).toBe(true);
+    expect(zeroHud.visualQualityScore).toBeGreaterThanOrEqual(0);
+    expect(zeroHud.visualQualityScore).toBeLessThanOrEqual(100);
+  });
+
+  it("never classifies n <= 1.0 substrates as TIR trapped and keeps criticalAngleDeg finite at 90 deg", () => {
+    for (const n of [1.0, 0.8]) {
+      // 450 nm with d = 420 nm previously produced trappedByTir=true via Math.max(1.1, n2)
+      const diffractedCase = computeWaveguideCoupling(
+        450,
+        { ...baseWg, substrateRefractiveIndex: n, order: 1 },
+        false
+      );
+      expect(diffractedCase.trappedByTir).toBe(false);
+      expect(diffractedCase.status).toBe("evanescent");
+      expect(diffractedCase.criticalAngleDeg).toBe(90);
+      expect(Number.isFinite(diffractedCase.criticalAngleDeg)).toBe(true);
+
+      // Zero-order normal incidence leaks through the slab without TIR
+      const leakedCase = computeWaveguideCoupling(
+        532,
+        { ...baseWg, substrateRefractiveIndex: n, order: 0 },
+        false
+      );
+      expect(leakedCase.trappedByTir).toBe(false);
+      expect(leakedCase.status).toBe("leaked");
+      expect(leakedCase.diffracted).toBe(true);
+      expect(leakedCase.criticalAngleDeg).toBe(90);
+      expect(Number.isFinite(leakedCase.thetaDeg)).toBe(true);
+    }
+  });
+
+  it("rejects non-finite and non-positive inputs cleanly in waveguide coupling and RGB FOV windows", () => {
+    const invalidCouplings = [
+      computeWaveguideCoupling(Number.NaN, baseWg, false),
+      computeWaveguideCoupling(Number.POSITIVE_INFINITY, baseWg, false),
+      computeWaveguideCoupling(0, baseWg, false),
+      computeWaveguideCoupling(-532, baseWg, false),
+      computeWaveguideCoupling(532, { ...baseWg, gratingPeriodNm: Number.NaN }, false),
+      computeWaveguideCoupling(532, { ...baseWg, gratingPeriodNm: 0 }, false),
+      computeWaveguideCoupling(532, { ...baseWg, substrateRefractiveIndex: Number.NaN }, false),
+      computeWaveguideCoupling(532, { ...baseWg, substrateRefractiveIndex: 0 }, false),
+      computeWaveguideCoupling(532, { ...baseWg, incidentAngleDeg: Number.NaN }, false),
+      computeWaveguideCoupling(532, { ...baseWg, order: Number.POSITIVE_INFINITY }, false)
+    ];
+
+    for (const res of invalidCouplings) {
+      expect(res.diffracted).toBe(false);
+      expect(res.status).toBe("evanescent");
+      expect(res.trappedByTir).toBe(false);
+      expect(res.thetaDeg).toBeNull();
+      expect(res.rayPoints).toEqual([]);
+      expect(Number.isFinite(res.criticalAngleDeg)).toBe(true);
+    }
+
+    const invalidFovConfigs: WaveguideConfig[] = [
+      { ...baseWg, gratingPeriodNm: Number.NaN },
+      { ...baseWg, gratingPeriodNm: Number.POSITIVE_INFINITY },
+      { ...baseWg, gratingPeriodNm: 0 },
+      { ...baseWg, substrateRefractiveIndex: Number.NaN },
+      { ...baseWg, substrateRefractiveIndex: 1.0 },
+      { ...baseWg, substrateRefractiveIndex: 0.8 },
+      { ...baseWg, order: Number.NaN },
+      { ...baseWg, order: Number.POSITIVE_INFINITY }
+    ];
+
+    for (const cfg of invalidFovConfigs) {
+      const fov = computeRgbFovWindows(cfg, undefined, false);
+      expect(fov.commonFovDeg).toBe(0);
+      expect(fov.commonMinDeg).toBeNull();
+      expect(fov.commonMaxDeg).toBeNull();
+      for (const ch of fov.channels) {
+        expect(ch.minAngleDeg).toBeNull();
+        expect(ch.maxAngleDeg).toBeNull();
+        expect(ch.fovSpanDeg).toBe(0);
+      }
+    }
+  });
+
+  it("guards NaN and Infinity inputs across grating.ts and spectrometer.ts", () => {
+    for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      expect(() => gratingPeriodNm(bad)).toThrow(RangeError);
+      expect(() => doubleSlitFringeSpacingMm(bad, 0.5, 1000)).toThrow(RangeError);
+      expect(() => doubleSlitFringeSpacingMm(550, bad, 1000)).toThrow(RangeError);
+      expect(() => doubleSlitFringeSpacingMm(550, 0.5, bad)).toThrow(RangeError);
+      expect(() => theoreticalResolvingPower(bad, 600, 6)).toThrow(RangeError);
+      expect(() => theoreticalResolvingPower(1, bad, 6)).toThrow(RangeError);
+      expect(() => theoreticalResolvingPower(1, 600, bad)).toThrow(RangeError);
+      expect(sinc(bad)).toBe(0);
+
+      const badWl = computeGratingLinePosition(bad, 1, 600, 200);
+      expect(badWl.valid).toBe(false);
+      expect(badWl.thetaRad).toBeNull();
+      expect(badWl.thetaDeg).toBeNull();
+      expect(badWl.screenPositionMm).toBeNull();
+      expect(badWl.inDetectorRange).toBe(false);
+
+      const badOrder = computeGratingLinePosition(550, bad, 600, 200);
+      expect(badOrder.valid).toBe(false);
+      expect(badOrder.screenPositionMm).toBeNull();
+
+      const badScreen = computeGratingLinePosition(550, 1, 600, bad);
+      expect(badScreen.valid).toBe(false);
+      expect(badScreen.screenPositionMm).toBeNull();
+
+      expect(invertPositionToWavelengthNm(bad, 1, 600, 200)).toBeNull();
+      expect(planckRelativeIntensity(550, bad)).toBe(0);
+      expect(planckRelativeIntensity(bad, 5500)).toBe(0);
+    }
+
+    expect(planckRelativeIntensity(0, 5500)).toBe(0);
+    expect(planckRelativeIntensity(-550, 5500)).toBe(0);
+    expect(planckRelativeIntensity(550, 0)).toBe(0);
+    expect(planckRelativeIntensity(550, -3000)).toBe(0);
+  });
+
+  it("rejects non-finite, non-positive, and overflowing Eye-Box HUD inputs with RangeError", () => {
+    const invalidHudConfigs: WaveguideConfig[] = [
+      { ...baseWg, order: Number.NaN },
+      { ...baseWg, order: Number.POSITIVE_INFINITY },
+      { ...baseWg, order: Number.NEGATIVE_INFINITY },
+      { ...baseWg, incidentAngleDeg: Number.NaN },
+      { ...baseWg, incidentAngleDeg: Number.POSITIVE_INFINITY },
+      { ...baseWg, gratingPeriodNm: Number.NaN },
+      { ...baseWg, gratingPeriodNm: Number.POSITIVE_INFINITY },
+      { ...baseWg, gratingPeriodNm: 0 },
+      { ...baseWg, gratingPeriodNm: -420 },
+      { ...baseWg, substrateRefractiveIndex: Number.NaN },
+      { ...baseWg, substrateRefractiveIndex: Number.POSITIVE_INFINITY },
+      { ...baseWg, substrateRefractiveIndex: 0 },
+      { ...baseWg, substrateRefractiveIndex: -1.8 },
+      // Extreme values that overflow derived dispersion metrics to Infinity
+      { ...baseWg, order: 1e308 },
+      { ...baseWg, gratingPeriodNm: 1e-308 }
+    ];
+
+    for (const cfg of invalidHudConfigs) {
+      expect(() => computeEyeBoxHudMetrics(cfg, "broadband-led")).toThrow(RangeError);
+    }
+
+    // Non-finite source band FWHM must also be rejected instead of producing NaN blur/score
+    expect(() =>
+      computeEyeBoxHudMetrics(baseWg, {
+        id: "bad-source",
+        name: "Invalid Band",
+        shortName: "Invalid",
+        kind: "continuous",
+        sourceRef: "Unit test",
+        inReferenceDb: false,
+        bands: [{ centerNm: 550, fwhmNm: Number.NaN, intensity: 1 }]
+      })
+    ).toThrow(RangeError);
   });
 });

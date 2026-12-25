@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed & Improved (2026-12-25 Round 5 PR Review Integration: `#41`, `#42`, `#43`, `#44`)
+- **`entries/v1` 物理输入守卫 (`#41`)**：为 `grating.ts`、`spectrometer.ts`、`waveguide.ts` 及 Eye-Box HUD 派生指标补齐非有限/非正/溢出参数校验（`RangeError` 与安全边界回退），同步补齐物理单元测试。
+- **`entries/v1` 3D 视口隐藏标注无障碍同步 (`#42`)**：为 3D 场景 `.scene-pin` 隐藏态同步设置 `hidden`/`disabled`/`tabIndex=-1`/`aria-hidden="true"` 与 CSS `display: none`，隐藏聚焦标注时将焦点恢复至 `.accessible-canvas-interactive` 并补齐单测。
+- **`entries/v1` 切换按钮与选项卡语义统一 (`#43`)**：抽取共享 `ChoiceTileButton` / `OptionCardButton` 补齐 `aria-pressed` 语义，为 3D 工具栏、雷达图系列锁定按钮与场景标注补齐 `aria-pressed`/`aria-expanded` 并新增回归测试。
+- **`entries/v4` 底部引导栏防遮挡与焦点保持 (`#44`)**：新增 `--guide-bar-clearance` 底部留白与 `scroll-padding-bottom` 避免底部引导栏遮挡控件，修复主页面按 `Escape` 关闭引导栏时的焦点偏移，同步更新单文件产物与回归验证。
+
 - **v3 CI & 文档同步**：将 `#33` 新增的 `node entries/v3/checks/check_web_state.mjs` 接入 `.github/workflows/ci.yml`（`verify-v3`）并同步 `AGENTS.md` 本地验证命令。
 
 ### Fixed & Improved (2026-12-25 Round 4 PR Review Integration: `#36`, `#37`, `#38`)

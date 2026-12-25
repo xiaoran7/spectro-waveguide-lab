@@ -7,6 +7,7 @@ import {
   FileText
 } from "@phosphor-icons/react";
 import { useMemo, useState } from "react";
+import { ChoiceTileButton, OptionCardButton, type OptionCardStatus } from "../../components/ChoiceTileButton";
 import { Frac, MathEq, Var } from "../../components/FormulaMath";
 import { HelpTip } from "../../components/HelpTip";
 import { LiveStatusRegion } from "../../components/LiveStatusRegion";
@@ -487,15 +488,14 @@ export function OptimizationView({ config, wgConfig, onApplyPreset }: Optimizati
 
         <div className="row-inline" style={{ marginBottom: 14 }}>
           {challenges.map((ch, idx) => (
-            <button
+            <ChoiceTileButton
               key={ch.id}
-              type="button"
-              className={`choice-tile ${idx === drillIdx ? "active" : ""}`}
+              active={idx === drillIdx}
               style={{ padding: "0 11px" }}
               onClick={() => handleSelectDrill(idx)}
             >
               {idx + 1}. {ch.topic}
-            </button>
+            </ChoiceTileButton>
           ))}
         </div>
 
@@ -505,24 +505,22 @@ export function OptimizationView({ config, wgConfig, onApplyPreset }: Optimizati
 
         <div className="stack-sm" style={{ marginBottom: 14 }}>
           {currentDrill.options.map((opt) => {
-            let extra = "";
+            let status: OptionCardStatus | undefined;
             if (verified) {
-              if (opt.id === currentDrill.correctOptionId) extra = "correct";
-              else if (opt.id === selectedOption) extra = "wrong";
-            } else if (opt.id === selectedOption) {
-              extra = "selected";
+              if (opt.id === currentDrill.correctOptionId) status = "correct";
+              else if (opt.id === selectedOption) status = "wrong";
             }
             return (
-              <button
+              <OptionCardButton
                 key={opt.id}
-                type="button"
-                className={`option-card ${extra}`}
+                selected={opt.id === selectedOption}
+                status={status}
                 onClick={() => {
                   if (!verified) setSelectedOption(opt.id);
                 }}
               >
                 {opt.label}
-              </button>
+              </OptionCardButton>
             );
           })}
         </div>

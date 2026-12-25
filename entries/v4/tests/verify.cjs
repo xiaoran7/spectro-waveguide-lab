@@ -632,5 +632,124 @@ require('../js/labs.js');
     gsDefault.x.length === 4000);
 }
 
+/* 19. 演示向导底栏滚动净空与 Esc 焦点保持（WCAG 2.2 SC 2.4.11 / Technique C43）。 */
+{
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const vm = require('node:vm');
+  const rootDir = path.resolve(__dirname, '..');
+  const stylesCss = fs.readFileSync(path.join(rootDir, 'styles.css'), 'utf8');
+  const appJs = fs.readFileSync(path.join(rootDir, 'js/app.js'), 'utf8');
+  const singleHtml = fs.readFileSync(path.join(rootDir, '光栅光谱分析虚拟实验室-单文件.html'), 'utf8');
+
+  const scrollPadDesktopRe = /html\[data-guide-bar="true"\]\s*\{\s*scroll-padding-bottom:\s*var\(--guide-bar-clearance,\s*96px\)/;
+  const shellPadDesktopRe = /html\[data-guide-bar="true"\]\s+\.app-shell\s*\{\s*padding-bottom:\s*var\(--guide-bar-clearance,\s*96px\)/;
+  const scrollPadMobileRe = /html\[data-guide-bar="true"\]\s*\{\s*scroll-padding-bottom:\s*var\(--guide-bar-clearance,\s*128px\)/;
+  const shellPadMobileRe = /html\[data-guide-bar="true"\]\s+\.app-shell\s*\{\s*padding-bottom:\s*var\(--guide-bar-clearance,\s*128px\)/;
+  check('v4 styles.css 与单文件包均包含演示向导底栏滚动与布局净空规则',
+    scrollPadDesktopRe.test(stylesCss) && shellPadDesktopRe.test(stylesCss) &&
+    scrollPadMobileRe.test(stylesCss) && shellPadMobileRe.test(stylesCss) &&
+    scrollPadDesktopRe.test(singleHtml) && shellPadDesktopRe.test(singleHtml) &&
+    scrollPadMobileRe.test(singleHtml) && shellPadMobileRe.test(singleHtml));
+
+  function verifyGuideBarBehavior(sourceText, sourceName) {
+    const syncMatch = sourceText.match(/function syncGuideBarClearance\s*\(\)\s*\{[\s\S]*?\n  \}/);
+    const closeMatch = sourceText.match(/function closeGuide\s*\(completed\)\s*\{[\s\S]*?\n  \}/);
+    if (!syncMatch || !closeMatch) {
+      return { ok: false, detail: sourceName + ': missing syncGuideBarClearance() or closeGuide()' };
+    }
+    const attrs = new Map();
+    const styles = new Map();
+    const root = {
+      setAttribute(k, v) { attrs.set(k, String(v)); },
+      removeAttribute(k) { attrs.delete(k); },
+      getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+      style: {
+        setProperty(k, v) { styles.set(k, String(v)); },
+        removeProperty(k) { styles.delete(k); },
+        getPropertyValue(k) { return styles.has(k) ? styles.get(k) : ''; }
+      }
+    };
+    function makeClassList(initial) {
+      const set = new Set(initial || []);
+      return {
+        add(c) { set.add(c); },
+        remove(c) { set.delete(c); },
+        contains(c) { return set.has(c); }
+      };
+    }
+    let focused = null;
+    const body = { dataset: { navOpen: 'false' } };
+    const guideBtn = { id: 'guideBtn', disabled: false, focus() { focused = guideBtn; } };
+    const queryBtn = { id: 'queryBtn', disabled: false, focus() { focused = queryBtn; } };
+    const barCloseBtn = { id: 'guideBarClose', disabled: false, focus() { focused = barCloseBtn; } };
+    const workspaceTitle = { id: 'workspaceTitle', focus() { focused = workspaceTitle; } };
+    const guideModal = { classList: makeClassList(['hidden']) };
+    const guideBar = {
+      classList: makeClassList(),
+      contains(el) { return el === barCloseBtn; },
+      querySelector(sel) {
+        return sel === '.guide-bar' ? { getBoundingClientRect() { return { height: 56 }; } } : null;
+      }
+    };
+    const sandbox = {
+      guideMode: 'bar',
+      guideCompleted: false,
+      guideIndex: 1,
+      guideReturnFocus: guideBtn,
+      document: { documentElement: root, body, activeElement: queryBtn },
+      window: { getComputedStyle() { return { bottom: '16px' }; } },
+      $(id) {
+        return { guideModal, guideBar, workspaceTitle }[id] || null;
+      },
+      isGuideActive() { return sandbox.guideMode !== 'closed'; },
+      isGuideModalOpen() { return sandbox.guideMode === 'modal'; },
+      isElementVisible() { return true; },
+      setNavOpen() {}
+    };
+    vm.runInNewContext(syncMatch[0] + '\n' + closeMatch[0] + '\nsyncGuideBarClearance();', sandbox);
+    const activeClearanceOk = root.getAttribute('data-guide-bar') === 'true' &&
+      root.style.getPropertyValue('--guide-bar-clearance') === '88px';
+
+    // Case 1: Escape while focus is on main page (#queryBtn) -> keep focus on #queryBtn and clear clearance
+    focused = queryBtn;
+    sandbox.document.activeElement = queryBtn;
+    vm.runInNewContext('closeGuide(false);', sandbox);
+    const pageFocusPreserved = focused === queryBtn &&
+      root.getAttribute('data-guide-bar') === null &&
+      root.style.getPropertyValue('--guide-bar-clearance') === '';
+
+    // Case 2: Closing from inside #guideBar (#guideBarClose) -> restore focus to #guideBtn
+    sandbox.guideMode = 'bar';
+    sandbox.guideReturnFocus = guideBtn;
+    guideBar.classList.remove('hidden');
+    focused = barCloseBtn;
+    sandbox.document.activeElement = barCloseBtn;
+    vm.runInNewContext('closeGuide(false);', sandbox);
+    const barCloseRestoresFocus = focused === guideBtn;
+
+    // Case 3: Closing #guideModal -> restore focus to #guideBtn
+    sandbox.guideMode = 'modal';
+    sandbox.guideReturnFocus = guideBtn;
+    guideModal.classList.remove('hidden');
+    focused = queryBtn;
+    sandbox.document.activeElement = queryBtn;
+    vm.runInNewContext('closeGuide(false);', sandbox);
+    const modalCloseRestoresFocus = focused === guideBtn;
+
+    const ok = activeClearanceOk && pageFocusPreserved && barCloseRestoresFocus && modalCloseRestoresFocus;
+    return {
+      ok,
+      detail: sourceName + ': clearance=' + activeClearanceOk + ', keepPageFocus=' + pageFocusPreserved +
+        ', barCloseRestore=' + barCloseRestoresFocus + ', modalRestore=' + modalCloseRestoresFocus
+    };
+  }
+
+  const appGuideCheck = verifyGuideBarBehavior(appJs, 'js/app.js');
+  const singleGuideCheck = verifyGuideBarBehavior(singleHtml, '单文件.html');
+  check('演示向导底栏净空同步与 Esc 焦点保持在 app.js 与单文件包中一致通过',
+    appGuideCheck.ok && singleGuideCheck.ok, appGuideCheck.detail + '; ' + singleGuideCheck.detail);
+}
+
 console.log('\n' + (failures === 0 ? `ALL ${log.length} TESTS PASSED` : failures + ' TEST(S) FAILED'));
 process.exitCode = failures === 0 ? 0 : 1;
