@@ -1,5 +1,22 @@
 # Spectro-Waveguide Lab
 
+**Interactive virtual optics experiments for university physics: spectroscopy, diffraction, resolution, spectral recognition and AR display waveguides.**
+
+This MIT-licensed educational project lets students vary optical parameters, compare calculated results with theory, and export experiment data. Four independently built implementations explore different approaches to the same coursework.
+
+**Start here:** [Download the source ZIP](https://github.com/xiaoran7/spectro-waveguide-lab/archive/refs/heads/main.zip) and extract it. No account or optical hardware is required for the virtual experiments.
+
+| Implementation | What to explore | How to run |
+| --- | --- | --- |
+| [v1 · SpectroLab](entries/v1/README.md) | 3D/2D spectrometer, resolution maps, spectral recognition, AR waveguide and HUD preview | `cd entries/v1`, `npm ci`, `npm run dev` |
+| [v2 · 棱谱](entries/v2/README.md) | Double-slit interference, spectrometer, resolution, recognition and waveguide | Open [`entries/v2/index.html`](entries/v2/index.html) locally in a modern browser |
+| [v3 · Python lab](entries/v3/README.md) | Spectrometry, calibration, convergence, design and experiment bundles; no AR module | Python 3.10+: `python entries/v3/server.py`; browse to `http://127.0.0.1:8765` |
+| [v4 · Virtual lab](entries/v4/README.md) | Guided 3D workbench, diffraction, resolution, recognition and AR waveguide | Open the [offline single-file HTML](entries/v4/光栅光谱分析虚拟实验室-单文件.html) locally |
+
+**Teaching ideas:** vary slit spacing and screen distance, compare sodium double-line resolution as grating density changes, or explore how incidence angle affects total internal reflection. These are calculated teaching models, not calibrated physical instruments or measured optical performance. See the [shared physics specification](docs/PHYSICS_SPEC.md) and each implementation's documentation for assumptions and validation limits.
+
+## 项目简介
+
 智能光谱分析仪设计与虚拟实验室（大学物理电磁学与光学期末团队项目 · 课题四），并拓展集成 **AR 智能眼镜衍射光波导（Surface Relief Grating, SRG）色散与彩虹效应仿真模块**。
 
 ## 协作方式（4 人赛马 + 定稿提交）
