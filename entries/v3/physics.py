@@ -18,6 +18,7 @@ LIMITS = dict(density=(300,1000),slit=(0.05,1),illumination=(1,30),
               temperature=(2000,10000),separation=(0.05,1),noise=(0,0.2))
 
 def parameters(raw):
+    if not isinstance(raw,dict): raise ValueError('参数须为JSON对象')
     p = dict(DEFAULTS)
     for key,(lo,hi) in LIMITS.items():
         value = float(raw.get(key,p[key]))
@@ -43,9 +44,18 @@ def parameters(raw):
             if any(not math.isfinite(v) or not 380<=v<=780 for v in items): raise ValueError('双线波长须在380—780 nm')
         else:
             if not isinstance(items,list) or not 1<=len(items)<=40: raise ValueError('自定义谱线数量为1—40')
-            items = [[float(v[0]),float(v[1])] for v in items if isinstance(v,list) and len(v)==2]
-            if not items or any(not math.isfinite(w+a) or not 380<=w<=780 or not 0<a<=10 for w,a in items):
-                raise ValueError('自定义格式为 [[波长,强度],...]；波长380—780，强度0—10且非零')
+            parsed = []
+            for v in items:
+                if not isinstance(v,list) or len(v)!=2 or isinstance(v[0],bool) or isinstance(v[1],bool):
+                    raise ValueError('自定义格式为 [[波长,强度],...]；波长380—780，强度0—10且非零')
+                try:
+                    w, a = float(v[0]), float(v[1])
+                except (TypeError, ValueError) as exc:
+                    raise ValueError('自定义格式为 [[波长,强度],...]；波长380—780，强度0—10且非零') from exc
+                if not math.isfinite(w+a) or not 380<=w<=780 or not 0<a<=10:
+                    raise ValueError('自定义格式为 [[波长,强度],...]；波长380—780，强度0—10且非零')
+                parsed.append([w,a])
+            items = parsed
         p[key]=items
     return p
 

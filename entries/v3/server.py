@@ -64,17 +64,21 @@ class Handler(SimpleHTTPRequestHandler):
                 with LOCK: item=SESSIONS.get(body.get('token'))
                 if item is None: raise ValueError('样本已失效，请重新生成')
                 return self.send_json(dict(answer=REFERENCES[item]['name'],id=item))
-            p=parameters(body.get('parameters',{}))
+            raw_params=body.get('parameters',{})
+            if not isinstance(raw_params,dict): raise ValueError('parameters须为JSON对象')
+            raw_options=body.get('options',{})
+            if not isinstance(raw_options,dict): raise ValueError('options须为JSON对象')
+            p=parameters(raw_params)
             if path=='/api/simulate': result=simulate(p)
             elif path=='/api/double-slit': result=double_slit(p)
             elif path=='/api/compare': result=compare(p)
             elif path in ('/api/validation','/api/optimize','/api/scan','/api/calibration'):
                 import advanced
                 name=path.rsplit('/',1)[1]
-                result=advanced.validation(p) if name=='validation' else getattr(advanced,name)(p,body.get('options',{}))
+                result=advanced.validation(p) if name=='validation' else getattr(advanced,name)(p,raw_options)
             elif path in ('/api/pair_analysis','/api/convergence','/api/design','/api/calibration_fit','/api/apply_calibration','/api/imported_spectrum','/api/recognition_study'):
                 import research
-                result=getattr(research,path.rsplit('/',1)[1])(p,body.get('options',{}))
+                result=getattr(research,path.rsplit('/',1)[1])(p,raw_options)
             elif path=='/api/unknown':
                 # Only unlabelled detector data and recognition results leave the server.
                 key=secrets.choice(list(REFERENCES)); token=secrets.token_urlsafe(24)

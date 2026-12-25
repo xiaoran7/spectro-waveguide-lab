@@ -13,9 +13,15 @@ def stamp(result):
     return dict(version=VERSION,created_at=datetime.now(timezone.utc).isoformat(),**result)
 
 def number(raw,key,default,lo,hi):
+    if not isinstance(raw,dict): raise ValueError('选项须为JSON对象')
     v=float(raw.get(key,default))
     if not math.isfinite(v) or not lo<=v<=hi: raise ValueError(f'{key}需在{lo}—{hi}之间')
     return v
+
+def integer(raw,key,default,lo,hi):
+    v=number(raw,key,default,lo,hi)
+    if v!=int(v): raise ValueError(f'{key}必须为整数')
+    return int(v)
 
 @lru_cache(maxsize=12)
 def _kernel_tables(half,step):
@@ -155,6 +161,7 @@ def optimize(p,raw):
                       best=rows[0] if rows else None,note='固定探测器宽度、像素数、级次与模型；搜索243组离散候选。目标采用三点局部等效峰宽指标，不等同于严格瑞利分辨判定。中心自动定位；通量仅为狭缝比值代理。'))
 
 def scan(p,raw):
+    if not isinstance(raw,dict): raise ValueError('选项须为JSON对象')
     key=raw.get('key','slit')
     if key not in ('density','slit','illumination','distance','focal','pixels'): raise ValueError('不支持该扫描参数')
     values=raw.get('values',[.05,.1,.2,.5])
@@ -203,8 +210,8 @@ def least_squares(points,degree):
 
 def calibration(p,raw):
     if not p['order']: raise ValueError('零级无法进行波长标定')
-    degree=int(number(raw,'degree',2,1,3)); shift=number(raw,'shift',2,-20,20)
-    seed=int(number(raw,'seed',42,0,1000000)); jitter=number(raw,'jitter',.1,0,2)
+    degree=integer(raw,'degree',2,1,3); shift=number(raw,'shift',2,-20,20)
+    seed=integer(raw,'seed',42,0,1000000); jitter=number(raw,'jitter',.1,0,2)
     rng=random.Random(seed)
     # Distinct training and hold-out lines span the same calibration range.
     train=[404.66,435.83,546.07,576.96,667.82,706.52]
