@@ -216,6 +216,7 @@
     $('presentationBtn').setAttribute('aria-pressed', String(enabled));
     $('presentationBtn').querySelector('span').textContent = enabled ? '退出演示 · Esc' : '沉浸演示';
     window.scrollTo(0, 0);
+    syncGuideBarClearance();
     scheduleRender();
   }
 
@@ -1290,6 +1291,27 @@
     $('guideBarTitle').textContent = step.title;
     barPrevBtn.disabled = isFirst;
     $('guideBarNext').textContent = isLast ? '完成' : '下一步';
+    if (guideMode === 'bar') syncGuideBarClearance();
+  }
+
+  function syncGuideBarClearance() {
+    const root = document.documentElement;
+    const barHost = $('guideBar');
+    if (guideMode !== 'bar' || !barHost || barHost.classList.contains('hidden')) {
+      root.removeAttribute('data-guide-bar');
+      root.style.removeProperty('--guide-bar-clearance');
+      return;
+    }
+    root.setAttribute('data-guide-bar', 'true');
+    const bar = barHost.querySelector('.guide-bar') || barHost;
+    const rect = bar.getBoundingClientRect();
+    const bottom = parseFloat(window.getComputedStyle(barHost).bottom) || 0;
+    if (rect.height > 0) {
+      const clearance = Math.ceil(rect.height + bottom + 16);
+      root.style.setProperty('--guide-bar-clearance', clearance + 'px');
+    } else {
+      root.style.removeProperty('--guide-bar-clearance');
+    }
   }
 
   function openGuide() {
@@ -1307,6 +1329,7 @@
     }
     guideMode = 'modal';
     bar.classList.add('hidden');
+    syncGuideBarClearance();
     renderGuide();
     modal.classList.remove('hidden');
     setGuideBackgroundInert(true);
@@ -1318,15 +1341,21 @@
     $('guideModal').classList.add('hidden');
     renderGuide();
     $('guideBar').classList.remove('hidden');
+    syncGuideBarClearance();
     setNavOpen(document.body.dataset.navOpen === 'true');
     $('guideBarNext').focus();
   }
 
   function closeGuide(completed) {
     if (!isGuideActive()) return;
+    const wasModal = isGuideModalOpen();
+    const bar = $('guideBar');
+    const active = document.activeElement;
+    const shouldRestoreFocus = wasModal || !active || active === document.body || active === document.documentElement || (bar && bar.contains(active));
     guideMode = 'closed';
     $('guideModal').classList.add('hidden');
-    $('guideBar').classList.add('hidden');
+    bar.classList.add('hidden');
+    syncGuideBarClearance();
     if (completed) {
       guideCompleted = true;
       guideIndex = 0;
@@ -1334,6 +1363,7 @@
     setNavOpen(document.body.dataset.navOpen === 'true');
     const target = guideReturnFocus;
     guideReturnFocus = null;
+    if (!shouldRestoreFocus) return;
     if (target && isElementVisible(target) && !target.disabled) {
       target.focus();
     } else {
@@ -1404,6 +1434,7 @@
     setView(initial === 'bench' ? 'bench' : (LAB_META[initial] ? initial : 'physical'));
     window.addEventListener('resize', function () {
       setNavOpen(document.body.dataset.navOpen === 'true');
+      syncGuideBarClearance();
       clearTimeout(resizeTimer);
       resizeTimer = setTimeout(function () {
         invalidateCanvasCaches();
