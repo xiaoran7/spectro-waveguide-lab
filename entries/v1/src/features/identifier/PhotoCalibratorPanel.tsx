@@ -1,6 +1,7 @@
 import { DownloadSimple, UploadSimple } from "@phosphor-icons/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AccessibleCanvas } from "../../components/AccessibleCanvas";
+import { ChoiceTileButton } from "../../components/ChoiceTileButton";
 import { Frac, MathEq, Var } from "../../components/FormulaMath";
 import { HelpTip } from "../../components/HelpTip";
 import { LiveStatusRegion } from "../../components/LiveStatusRegion";
@@ -364,10 +365,9 @@ export function PhotoCalibratorPanel({ idConfig }: PhotoCalibratorPanelProps) {
 
       <div className="row-inline" style={{ marginBottom: 14 }}>
         {DEMO_PHOTO_SOURCES.map((d) => (
-          <button
+          <ChoiceTileButton
             key={d.id}
-            type="button"
-            className={`choice-tile ${!uploadedUrl && demoSourceId === d.id ? "active" : ""}`}
+            active={!uploadedUrl && demoSourceId === d.id}
             style={{ padding: "0 13px" }}
             onClick={() => {
               setUploadedUrl(null);
@@ -375,7 +375,7 @@ export function PhotoCalibratorPanel({ idConfig }: PhotoCalibratorPanelProps) {
             }}
           >
             {d.label}
-          </button>
+          </ChoiceTileButton>
         ))}
       </div>
 

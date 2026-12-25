@@ -10,6 +10,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { memo, useEffect, useId, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { ChoiceTileButton } from "../../components/ChoiceTileButton";
 import { Frac, MathEq, Var } from "../../components/FormulaMath";
 import { HelpTip } from "../../components/HelpTip";
 import { ScenePopoverCloseButton } from "../../components/ScenePopoverCloseButton";
@@ -1151,6 +1152,7 @@ export const Spectrometer3DCanvas = memo(function Spectrometer3DCanvas({
           }}
           type="button"
           className={`scene-pin ${activePart === id ? "active" : ""}`}
+          aria-expanded={activePart === id}
           style={{ opacity: 0 }}
           onClick={() => openPopoverNearPart(id)}
         >
@@ -1213,15 +1215,14 @@ export const Spectrometer3DCanvas = memo(function Spectrometer3DCanvas({
                 </div>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>
                   {availableSources.map((s) => (
-                    <button
+                    <ChoiceTileButton
                       key={s.id}
-                      type="button"
-                      className={`choice-tile ${sourceId === s.id ? "active" : ""}`}
+                      active={sourceId === s.id}
                       style={{ height: 28, padding: "0 9px", fontSize: 12 }}
                       onClick={() => onSourceChange(s.id)}
                     >
                       {s.shortName}
-                    </button>
+                    </ChoiceTileButton>
                   ))}
                 </div>
               </>

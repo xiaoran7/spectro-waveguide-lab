@@ -1,6 +1,7 @@
 import { Camera, DownloadSimple, Sparkle } from "@phosphor-icons/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AccessibleCanvas } from "../../components/AccessibleCanvas";
+import { ChoiceTileButton } from "../../components/ChoiceTileButton";
 import { Frac, MathEq, Sqrt, Var } from "../../components/FormulaMath";
 import { HelpTip } from "../../components/HelpTip";
 import { LiveStatusRegion } from "../../components/LiveStatusRegion";
@@ -888,14 +889,13 @@ export function ResolutionView({ config, onConfigChange }: ResolutionViewProps) 
             <span className="inspector-heading">衍射级次与光栅</span>
             <div className="choice-grid-2">
               {[1, 2].map((m) => (
-                <button
+                <ChoiceTileButton
                   key={m}
-                  type="button"
-                  className={`choice-tile ${order === m ? "active" : ""}`}
+                  active={order === m}
                   onClick={() => setOrder(m)}
                 >
                   第 {m} 级（R × {m}）
-                </button>
+                </ChoiceTileButton>
               ))}
             </div>
             <SliderControl
