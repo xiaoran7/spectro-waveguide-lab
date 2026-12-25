@@ -47,9 +47,40 @@ try:
             for term in expected_terms:assert term in model_header,(par,model_header)
             for term in forbidden_terms:assert term not in model_header,(par,model_header)
             if par.get('order')==0:assert all(row[2]=='' for row in rows[3:])
-    for name,opts,par in [('calibration_fit',{'training':[],'holdout':[]},{}),('apply_calibration',{'calibration':cal,'data':data},{'distance':10}),('recognition_study',{}, {'order':0})]:
+    for name,opts,par in [('calibration_fit',{'training':[],'holdout':[]},{}),('apply_calibration',{'calibration':cal,'data':data},{'distance':10}),('recognition_study',{}, {'order':0}),('simulate',{},{'source':'custom','custom':[[500,1],'bad']}),('calibration',{'degree':1.9,'seed':42.7},{})]:
         try:post(name,opts,par)
-        except urllib.error.HTTPError as e:assert e.code==400
+        except urllib.error.HTTPError as e:assert e.code==400,(name,e.code)
         else:raise AssertionError(name+' should reject')
-    print('HTTP checks passed:',','.join(checks+['calibration_fit','apply_calibration','imported_spectrum','bundle','export_model_headers','invalid inputs rejected']))
+    # Verify omitted parameters/options still default to {} for backward compatibility.
+    for path in ('/api/simulate','/api/design'):
+        req=urllib.request.Request(base+path,data=b'{}',headers={'Content-Type':'application/json'})
+        with urllib.request.urlopen(req) as r:assert r.status==200 and isinstance(json.load(r),dict)
+    # Verify repeated /api/apply_calibration preserves original geometric_wavelength_nm.
+    assert applied['data']['geometric_wavelength_nm']==data['wavelength_nm']
+    assert all(v is not None for v in applied['data']['geometric_wavelength_nm'])
+    applied_twice=post('apply_calibration',{'calibration':cal,'data':applied['data']})
+    assert applied_twice['data']['geometric_wavelength_nm']==data['wavelength_nm']
+    assert all(v is not None for v in applied_twice['data']['geometric_wavelength_nm'])
+    assert any(v is None for v in applied_twice['data']['wavelength_nm'])
+    # Verify all null / non-dict payload probes return HTTP 400 rather than HTTP 500.
+    malformed_probes=[
+        ('/api/simulate',{'parameters':None}),
+        ('/api/simulate',{'parameters':[]}),
+        ('/api/optimize',{'options':None}),
+        ('/api/scan',{'options':None}),
+        ('/api/calibration',{'options':None}),
+        ('/api/design',{'options':None}),
+        ('/api/calibration_fit',{'options':None}),
+        ('/api/apply_calibration',{'options':None}),
+        ('/api/apply_calibration',{'options':{'calibration':{**cal,'parameters':None},'data':data}}),
+        ('/api/apply_calibration',{'options':{'calibration':{**cal,'normalization':None},'data':data}}),
+        ('/api/imported_spectrum',{'options':None}),
+        ('/api/recognition_study',{'options':None}),
+    ]
+    for path,payload in malformed_probes:
+        req=urllib.request.Request(base+path,data=json.dumps(payload).encode(),headers={'Content-Type':'application/json'})
+        try:urllib.request.urlopen(req)
+        except urllib.error.HTTPError as e:assert e.code==400,(path,payload,e.code)
+        else:raise AssertionError(f'{path} should reject malformed payload')
+    print('HTTP checks passed:',','.join(checks+['calibration_fit','apply_calibration','repeated_apply_calibration','imported_spectrum','bundle','export_model_headers','invalid inputs rejected','malformed probes rejected']))
 finally:server.shutdown();server.server_close()

@@ -180,30 +180,47 @@ def calibration_fit(p,raw):
                          note='用户配对参考点；未自动验证元素归属。只在训练像素区间内应用，几何参数改变即失效。验证区间外点标记为外推。'))
 
 def evaluate_calibration(cal,p,pixels):
+    if not isinstance(cal,dict):raise ValueError('标定对象无效')
+    cal_params=cal.get('parameters')
+    if not isinstance(cal_params,dict):raise ValueError('标定参数无效')
     required=('density','distance','order','center','detector','pixels','focal','slit','illumination','model')
-    if any(cal['parameters'].get(k)!=p.get(k) for k in required):raise ValueError('仪器参数已改变，需重新标定')
+    if any(cal_params.get(k)!=p.get(k) for k in required):raise ValueError('仪器参数已改变，需重新标定')
     if not cal.get('monotonic'):raise ValueError('标定映射不单调，禁止应用')
-    coef=cal['coefficients'];norm=cal['normalization'];lo,hi=cal['pixel_interval']
+    coef=cal.get('coefficients');norm=cal.get('normalization');interval=cal.get('pixel_interval')
     if not isinstance(coef,list) or not 2<=len(coef)<=4 or any(not math.isfinite(float(v)) for v in coef):raise ValueError('标定系数无效')
-    if not math.isfinite(norm['center']) or not math.isfinite(norm['scale']) or norm['scale']<=0 or not 0<=lo<hi<p['pixels']:raise ValueError('标定区间或坐标归一化无效')
-    degree=len(coef)-1;ta=(lo-norm['center'])/norm['scale'];tb=(hi-norm['center'])/norm['scale'];probes=[ta,tb]
+    if not isinstance(norm,dict) or not isinstance(interval,(list,tuple)) or len(interval)!=2:raise ValueError('标定区间或坐标归一化无效')
+    try:
+        center=float(norm['center']);scale=float(norm['scale']);lo=float(interval[0]);hi=float(interval[1])
+    except (KeyError,TypeError,ValueError) as exc:
+        raise ValueError('标定区间或坐标归一化无效') from exc
+    if not math.isfinite(center) or not math.isfinite(scale) or scale<=0 or not 0<=lo<hi<p['pixels']:raise ValueError('标定区间或坐标归一化无效')
+    degree=len(coef)-1;ta=(lo-center)/scale;tb=(hi-center)/scale;probes=[ta,tb]
     if degree==3 and abs(coef[3])>1e-15:
         vertex=-coef[2]/(3*coef[3])
         if ta<vertex<tb:probes.append(vertex)
-    slopes=[sum(j*coef[j]*t**(j-1)/norm['scale'] for j in range(1,len(coef))) for t in probes]
+    slopes=[sum(j*coef[j]*t**(j-1)/scale for j in range(1,len(coef))) for t in probes]
     if not (all(v>0 for v in slopes) or all(v<0 for v in slopes)):raise ValueError('加载的映射不单调')
-    return [sum(c*((x-norm['center'])/norm['scale'])**j for j,c in enumerate(coef)) if lo<=x<=hi else None for x in pixels]
+    return [sum(c*((x-center)/scale)**j for j,c in enumerate(coef)) if lo<=x<=hi else None for x in pixels]
 
 def apply_calibration(p,raw):
+    if not isinstance(raw,dict):raise ValueError('选项须为JSON对象')
     cal=raw.get('calibration');data=raw.get('data')
     if not isinstance(cal,dict) or not isinstance(data,dict):raise ValueError('缺少标定或数据')
-    n=len(data.get('intensity',[]))
-    if n!=p['pixels'] or len(data.get('x_mm',[]))!=n:raise ValueError('曲线长度与仪器像素数不一致')
+    intensity=data.get('intensity');x_mm=data.get('x_mm')
+    if not isinstance(intensity,list) or not isinstance(x_mm,list) or len(intensity)!=p['pixels'] or len(x_mm)!=p['pixels']:raise ValueError('曲线长度与仪器像素数不一致')
+    n=len(intensity)
+    if 'geometric_wavelength_nm' in data and data['geometric_wavelength_nm'] is not None:
+        geometric=data['geometric_wavelength_nm']
+        if not isinstance(geometric,list) or len(geometric)!=n:raise ValueError('几何波长长度与仪器像素数不一致')
+    else:
+        geometric=data.get('wavelength_nm')
+        if not isinstance(geometric,list) or len(geometric)!=n:raise ValueError('缺少有效的原始波长数据')
     calibrated=evaluate_calibration(cal,p,list(range(n)))
-    return ad.stamp(dict(parameters=p,calibration=cal,data={**data,'geometric_wavelength_nm':data['wavelength_nm'],'wavelength_nm':calibrated},
+    return ad.stamp(dict(parameters=p,calibration=cal,data={**data,'geometric_wavelength_nm':list(geometric),'wavelength_nm':calibrated},
                          note='区间外像素波长设为空，禁止外推；原几何波长保留在geometric_wavelength_nm。'))
 
 def imported_spectrum(p,raw):
+    if not isinstance(raw,dict):raise ValueError('选项须为JSON对象')
     text=raw.get('csv','')
     if not isinstance(text,str) or len(text)>600000:raise ValueError('CSV大小超过限制')
     points=[]
@@ -266,6 +283,7 @@ def recognition_study(p,raw):
                          thresholds=dict(cosine=.8,margin=.05),note='固定阈值，开发/测试使用分离随机流；测试集仍与参考共享物理模型，仅验证合成闭集性能。不能把更换种子反复挑选的最高分当最终测试结果。外部样本仅3种，不代表完整拒识能力。'))
 
 def experiment_bundle(raw):
+    if not isinstance(raw,dict):raise ValueError('实验记录格式无效')
     record=raw.get('record')
     if not isinstance(record,dict) or record.get('schema')!='spectra.experiment.v2':raise ValueError('实验记录格式无效')
     record_json=json.dumps(record,ensure_ascii=False,indent=2,allow_nan=False)
