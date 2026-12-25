@@ -48,6 +48,27 @@ missing_wave_data={k:v for k,v in data.items() if k!='wavelength_nm'}
 try:re.apply_calibration(p,{'calibration':cal,'data':missing_wave_data})
 except ValueError:pass
 else:raise AssertionError('missing wavelength_nm accepted')
+partial_none_wave=[None]+data['wavelength_nm'][1:]
+applied_partial_none=re.apply_calibration(p,{'calibration':cal,'data':{**data,'wavelength_nm':partial_none_wave}})
+assert applied_partial_none['data']['geometric_wavelength_nm']==partial_none_wave
+applied_partial_none_twice=re.apply_calibration(p,{'calibration':cal,'data':applied_partial_none['data']})
+assert applied_partial_none_twice['data']['geometric_wavelength_nm']==partial_none_wave
+for bad_elem in ('not-a-wavelength','500',True,False,{},[],float('nan'),float('inf'),float('-inf')):
+    bad_first_wave=[bad_elem]+data['wavelength_nm'][1:]
+    try:re.apply_calibration(p,{'calibration':cal,'data':{**data,'wavelength_nm':bad_first_wave}})
+    except ValueError:pass
+    else:raise AssertionError(f'invalid initial wavelength_nm element accepted: {bad_elem!r}')
+    bad_repeat_geo=[bad_elem]+applied['data']['geometric_wavelength_nm'][1:]
+    try:re.apply_calibration(p,{'calibration':cal,'data':{**applied['data'],'geometric_wavelength_nm':bad_repeat_geo}})
+    except ValueError:pass
+    else:raise AssertionError(f'invalid repeated geometric_wavelength_nm element accepted: {bad_elem!r}')
+for bad_arr in (['not-a-wavelength']*p['pixels'],):
+    try:re.apply_calibration(p,{'calibration':cal,'data':{**data,'wavelength_nm':bad_arr}})
+    except ValueError:pass
+    else:raise AssertionError('all-string wavelength_nm accepted')
+    try:re.apply_calibration(p,{'calibration':cal,'data':{**applied['data'],'geometric_wavelength_nm':bad_arr}})
+    except ValueError:pass
+    else:raise AssertionError('all-string geometric_wavelength_nm accepted')
 for bad_obj in (None,[],'bad',123):
     for label,fn in [
         ('parameters',lambda b=bad_obj:ph.parameters(b)),

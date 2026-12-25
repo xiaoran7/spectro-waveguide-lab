@@ -74,6 +74,10 @@ try:
         ('/api/apply_calibration',{'options':None}),
         ('/api/apply_calibration',{'options':{'calibration':{**cal,'parameters':None},'data':data}}),
         ('/api/apply_calibration',{'options':{'calibration':{**cal,'normalization':None},'data':data}}),
+        ('/api/apply_calibration',{'options':{'calibration':cal,'data':{**data,'wavelength_nm':['not-a-wavelength']*p['pixels']}}}),
+        ('/api/apply_calibration',{'options':{'calibration':cal,'data':{**data,'wavelength_nm':[True]+data['wavelength_nm'][1:]}}}),
+        ('/api/apply_calibration',{'options':{'calibration':cal,'data':{**applied['data'],'geometric_wavelength_nm':['not-a-wavelength']*p['pixels']}}}),
+        ('/api/apply_calibration',{'options':{'calibration':cal,'data':{**applied['data'],'geometric_wavelength_nm':[{}]+applied['data']['geometric_wavelength_nm'][1:]}}}),
         ('/api/imported_spectrum',{'options':None}),
         ('/api/recognition_study',{'options':None}),
     ]

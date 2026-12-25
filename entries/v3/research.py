@@ -202,6 +202,18 @@ def evaluate_calibration(cal,p,pixels):
     if not (all(v>0 for v in slopes) or all(v<0 for v in slopes)):raise ValueError('加载的映射不单调')
     return [sum(c*((x-center)/scale)**j for j,c in enumerate(coef)) if lo<=x<=hi else None for x in pixels]
 
+def _validate_wavelengths(values,n,message):
+    if not isinstance(values,list) or len(values)!=n:raise ValueError(message)
+    validated=[]
+    for v in values:
+        if v is None:
+            validated.append(None)
+        elif isinstance(v,(int,float)) and not isinstance(v,bool) and math.isfinite(v):
+            validated.append(float(v))
+        else:
+            raise ValueError(message)
+    return validated
+
 def apply_calibration(p,raw):
     if not isinstance(raw,dict):raise ValueError('选项须为JSON对象')
     cal=raw.get('calibration');data=raw.get('data')
@@ -210,13 +222,11 @@ def apply_calibration(p,raw):
     if not isinstance(intensity,list) or not isinstance(x_mm,list) or len(intensity)!=p['pixels'] or len(x_mm)!=p['pixels']:raise ValueError('曲线长度与仪器像素数不一致')
     n=len(intensity)
     if 'geometric_wavelength_nm' in data and data['geometric_wavelength_nm'] is not None:
-        geometric=data['geometric_wavelength_nm']
-        if not isinstance(geometric,list) or len(geometric)!=n:raise ValueError('几何波长长度与仪器像素数不一致')
+        geometric=_validate_wavelengths(data['geometric_wavelength_nm'],n,'几何波长数据无效或长度与仪器像素数不一致')
     else:
-        geometric=data.get('wavelength_nm')
-        if not isinstance(geometric,list) or len(geometric)!=n:raise ValueError('缺少有效的原始波长数据')
+        geometric=_validate_wavelengths(data.get('wavelength_nm'),n,'缺少有效的原始波长数据')
     calibrated=evaluate_calibration(cal,p,list(range(n)))
-    return ad.stamp(dict(parameters=p,calibration=cal,data={**data,'geometric_wavelength_nm':list(geometric),'wavelength_nm':calibrated},
+    return ad.stamp(dict(parameters=p,calibration=cal,data={**data,'geometric_wavelength_nm':geometric,'wavelength_nm':calibrated},
                          note='区间外像素波长设为空，禁止外推；原几何波长保留在geometric_wavelength_nm。'))
 
 def imported_spectrum(p,raw):
